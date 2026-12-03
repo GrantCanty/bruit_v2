@@ -61,6 +61,14 @@ async fn cli_drains_buffered_bursts_and_shuts_down_in_both_polling_profiles() {
         );
         let report: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(report["events"], 300);
+        assert_eq!(report["metrics"]["market_sessions_started"], 1);
+        assert_eq!(report["metrics"]["market_sessions_ready"], 1);
+        assert!(
+            report["metrics"]["market_failures"]
+                .as_object()
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(report["metrics"]["book_updates"], 300);
         assert_eq!(report["metrics"]["queue_overflows"], 0);
         assert_eq!(report["metrics"]["reconnects"], 0);

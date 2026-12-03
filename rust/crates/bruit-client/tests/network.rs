@@ -142,9 +142,10 @@ async fn subscription_rejection_is_fatal_instead_of_retrying_forever() {
         .unwrap();
     });
     let (tx, _rx) = mpsc::channel(1);
+    let metrics = Arc::new(Metrics::default());
     let task = Session::new(
         config(url),
-        Arc::new(Metrics::default()),
+        metrics.clone(),
         Arc::new(AtomicU64::new(0)),
         tx,
         None,
@@ -157,6 +158,11 @@ async fn subscription_rejection_is_fatal_instead_of_retrying_forever() {
             .unwrap(),
         Err(Error::Exchange(_))
     ));
+    assert_eq!(
+        metrics.snapshot().market_failures.get("exchange_rejection"),
+        Some(&1)
+    );
+    assert_eq!(metrics.reconnects.load(Ordering::Relaxed), 0);
     server.await.unwrap();
 }
 async fn request(stream: &mut tokio::net::TcpStream) -> String {
@@ -591,6 +597,15 @@ async fn missing_snapshot_and_idle_connection_both_trigger_recovery() {
         })
         .await
         .unwrap();
+        let snapshot = metrics.snapshot();
+        let reason = if send_snapshot {
+            "idle_timeout"
+        } else {
+            "snapshot_timeout"
+        };
+        assert_eq!(snapshot.market_failures.get(reason), Some(&1));
+        assert_eq!(snapshot.market_sessions_ready, u64::from(send_snapshot));
+        assert!(!snapshot.market_ready);
         stop.cancel();
         let _ = release.send(());
         tokio::time::timeout(Duration::from_secs(2), task)
@@ -776,6 +791,17 @@ async fn repeated_fault_recovery_records_replayable_generations() {
         .unwrap();
     server.await.unwrap();
     assert_eq!(report.metrics.reconnects, 3);
+    assert_eq!(report.metrics.market_sessions_started, 4);
+    assert_eq!(report.metrics.market_sessions_ready, 3);
+    assert_eq!(
+        report.metrics.market_failures.get("checksum_failure"),
+        Some(&1)
+    );
+    assert_eq!(
+        report.metrics.market_failures.get("snapshot_required"),
+        Some(&1)
+    );
+    assert_eq!(report.metrics.market_failures.get("peer_close"), Some(&1));
     assert_eq!(report.metrics.book_updates, 6);
     assert_eq!(report.metrics.queue_overflows, 0);
     assert_eq!(
@@ -854,6 +880,54 @@ async fn slow_consumer_overload_recovers_only_after_a_new_snapshot() {
     assert_eq!(rebuilt.generation, epoch.load(Ordering::SeqCst));
     assert_eq!(metrics.queue_overflows.load(Ordering::Relaxed), 1);
     assert_eq!(metrics.reconnects.load(Ordering::Relaxed), 2);
+    stop.cancel();
+    let _ = release.send(());
+    tokio::time::timeout(Duration::from_secs(2), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn handshake_timeout_is_distinct_from_an_idle_established_connection() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (release, wait) = oneshot::channel();
+    let server = tokio::spawn(async move {
+        let (_socket, _) = listener.accept().await.unwrap();
+        let _ = wait.await;
+    });
+    let mut c = config(url);
+    c.idle_timeout_ms = 40;
+    c.reconnect_min_ms = 60_000;
+    c.reconnect_max_ms = 60_000;
+    let metrics = Arc::new(Metrics::default());
+    let stop = CancellationToken::new();
+    let (sender, _receiver) = mpsc::channel(10);
+    let task = tokio::spawn(
+        Session::new(
+            c,
+            metrics.clone(),
+            Arc::new(AtomicU64::new(0)),
+            sender,
+            None,
+            stop.clone(),
+        )
+        .run(),
+    );
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while metrics.reconnects.load(Ordering::Relaxed) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let snapshot = metrics.snapshot();
+    assert_eq!(snapshot.market_failures.get("connect_timeout"), Some(&1));
+    assert!(!snapshot.market_failures.contains_key("idle_timeout"));
+    assert_eq!(snapshot.market_sessions_ready, 0);
     stop.cancel();
     let _ = release.send(());
     tokio::time::timeout(Duration::from_secs(2), task)

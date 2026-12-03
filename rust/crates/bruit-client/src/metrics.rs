@@ -11,6 +11,10 @@ pub struct Metrics {
     pub candles: AtomicU64,
     pub book_updates: AtomicU64,
     pub reconnects: AtomicU64,
+    pub market_sessions_started: AtomicU64,
+    pub market_sessions_ready: AtomicU64,
+    pub market_ready: AtomicBool,
+    market_failures: Mutex<std::collections::BTreeMap<String, u64>>,
     pub invalidations: AtomicU64,
     pub queue_overflows: AtomicU64,
     pub stale_events: AtomicU64,
@@ -54,6 +58,10 @@ pub struct Snapshot {
     pub candles: u64,
     pub book_updates: u64,
     pub reconnects: u64,
+    pub market_sessions_started: u64,
+    pub market_sessions_ready: u64,
+    pub market_ready: bool,
+    pub market_failures: std::collections::BTreeMap<String, u64>,
     pub invalidations: u64,
     pub queue_overflows: u64,
     pub stale_events: u64,
@@ -74,6 +82,13 @@ pub struct Snapshot {
     pub delivery_max_ns: u64,
 }
 impl Metrics {
+    pub fn market_failure(&self, reason: crate::error::MarketFailure) {
+        let mut counters = self
+            .market_failures
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *counters.entry(reason.to_string()).or_default() += 1;
+    }
     /// Exclusive priority: obsolete generation, local delay, exchange age.
     /// The reason counters sum to stale_events; existing freshness limits stay unchanged.
     pub fn reject_stale_at(
@@ -203,6 +218,10 @@ impl Metrics {
             trades = s.trades,
             candles = s.candles,
             reconnects = s.reconnects,
+            market_sessions_started = s.market_sessions_started,
+            market_sessions_ready = s.market_sessions_ready,
+            market_ready = s.market_ready,
+            market_failures = ?s.market_failures,
             invalidations = s.invalidations,
             queue_overflows = s.queue_overflows,
             stale_events = s.stale_events,
@@ -233,6 +252,14 @@ impl Metrics {
             candles: load(&self.candles),
             book_updates: load(&self.book_updates),
             reconnects: load(&self.reconnects),
+            market_sessions_started: load(&self.market_sessions_started),
+            market_sessions_ready: load(&self.market_sessions_ready),
+            market_ready: self.market_ready.load(Ordering::Relaxed),
+            market_failures: self
+                .market_failures
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
             invalidations: load(&self.invalidations),
             queue_overflows: load(&self.queue_overflows),
             stale_events: load(&self.stale_events),

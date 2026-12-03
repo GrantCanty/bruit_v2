@@ -1,6 +1,6 @@
 use crate::{
     config::Config,
-    error::{Error, Result},
+    error::{Error, MarketFailure, Result},
     market::{self, Books, Incoming, MarketView},
     metrics::Metrics,
     recording::{Record, Recorder},
@@ -67,6 +67,10 @@ impl Session {
                 return Ok(());
             }
             let generation = self.epoch.fetch_add(1, Ordering::SeqCst) + 1;
+            self.metrics
+                .market_sessions_started
+                .fetch_add(1, Ordering::Relaxed);
+            self.metrics.market_ready.store(false, Ordering::Relaxed);
             let started = Instant::now();
             self.record(Record::Connected {
                 generation,
@@ -76,6 +80,7 @@ impl Session {
             // Invalidate queued market states immediately, before backoff or callbacks.
             self.epoch.fetch_add(1, Ordering::SeqCst);
             self.metrics.invalidations.fetch_add(1, Ordering::Relaxed);
+            self.metrics.market_ready.store(false, Ordering::Relaxed);
             self.record(Record::Disconnected {
                 generation,
                 received_ms: market::now_ms(),
@@ -83,12 +88,15 @@ impl Session {
             if self.stop.is_cancelled() {
                 return Ok(());
             }
+            if let Err(error) = &result {
+                let reason = error.market_failure();
+                self.metrics.market_failure(reason);
+                tracing::warn!(failure_reason = %reason, error = %error, generation, "market session failure");
+            }
             match result {
                 Err(Error::Exchange(e)) => return Err(Error::Exchange(e)),
                 Err(Error::Task(e)) => return Err(Error::Task(e)),
-                Err(e) => {
-                    tracing::warn!(error = %e, generation, "market session lost; rebuilding books")
-                }
+                Err(_) => {}
                 Ok(()) => return Ok(()),
             }
             if started.elapsed() > Duration::from_secs(60) {
@@ -109,7 +117,7 @@ impl Session {
         );
         let (mut socket, _) = tokio::select! {
             _ = self.stop.cancelled() => return Ok(()),
-            result = timeout(Duration::from_millis(self.config.idle_timeout_ms), dial) => result.map_err(|_| Error::Disconnected)??,
+            result = timeout(Duration::from_millis(self.config.idle_timeout_ms), dial) => result.map_err(|_| Error::from(MarketFailure::ConnectTimeout))??,
         };
         let probing = self.config.latency_trace_capacity > 0;
         if probing {
@@ -128,7 +136,7 @@ impl Session {
             socket.send(Message::Text(subscription.to_string().into())),
         )
         .await
-        .map_err(|_| Error::Disconnected)??;
+        .map_err(|_| Error::from(MarketFailure::SubscriptionTimeout))??;
         if probing {
             self.metrics
                 .latency_trace
@@ -159,7 +167,7 @@ impl Session {
                 )),
             )
             .await
-            .map_err(|_| Error::Disconnected)??;
+            .map_err(|_| Error::from(MarketFailure::SubscriptionTimeout))??;
         }
         tracing::info!(generation, symbols = ?self.config.symbols, "subscribed to market data");
         let mut books = Books::new(&self.config.symbols, self.config.depth)?;
@@ -173,12 +181,13 @@ impl Session {
         let mut probe_sequence = 0u64;
         let mut outstanding: Option<(u64, Vec<u8>, Instant, bool)> = None;
         loop {
-            let deadline = if books.ready() {
-                last_activity + Duration::from_millis(self.config.idle_timeout_ms)
-            } else {
-                snapshot_deadline
-                    .min(last_activity + Duration::from_millis(self.config.idle_timeout_ms))
-            };
+            let idle_deadline = last_activity + Duration::from_millis(self.config.idle_timeout_ms);
+            let (deadline, deadline_reason) =
+                if !books.ready() && snapshot_deadline <= idle_deadline {
+                    (snapshot_deadline, MarketFailure::SnapshotTimeout)
+                } else {
+                    (idle_deadline, MarketFailure::IdleTimeout)
+                };
             let frame = tokio::select! {
                 _ = self.stop.cancelled() => {
                     if let Some((sequence, _, _, _)) = outstanding.take() { self.metrics.latency_trace.push(crate::latency::Sample::PingCancelled { generation, sequence })?; }
@@ -192,12 +201,16 @@ impl Session {
                     let payload = [generation.to_be_bytes(), probe_sequence.to_be_bytes()].concat();
                     self.metrics.latency_trace.push(crate::latency::Sample::PingSent { generation, sequence: probe_sequence })?;
                     let sent = Instant::now();
-                    timeout(Duration::from_secs(2), socket.send(Message::Ping(payload.clone().into()))).await.map_err(|_| Error::Disconnected)??;
+                    timeout(Duration::from_secs(2), socket.send(Message::Ping(payload.clone().into()))).await.map_err(|_| Error::from(MarketFailure::WriteTimeout))??;
                     outstanding = Some((probe_sequence, payload, sent, self.metrics.polling_active.load(Ordering::Relaxed)));
                     next_probe = Instant::now() + probe_period;
                     continue;
                 }
-                result = tokio::time::timeout_at(deadline, socket.next()) => result.map_err(|_| Error::Disconnected)?.ok_or(Error::Disconnected)??,
+                result = tokio::time::timeout_at(deadline, socket.next()) => match result {
+                    Err(_) => return Err(deadline_reason.into()),
+                    Ok(None) => return Err(MarketFailure::EndOfStream.into()),
+                    Ok(Some(frame)) => frame?,
+                },
             };
             last_activity = Instant::now();
             match frame {
@@ -248,16 +261,28 @@ impl Session {
                                     },
                                 )?;
                             }
-                            if probing && !ready_reported && books.ready() {
+                            if !ready_reported && books.ready() {
                                 ready_reported = true;
-                                self.metrics.latency_trace.push(
-                                    crate::latency::Sample::BooksReady {
-                                        generation,
-                                        elapsed_ns: crate::latency::ns(
-                                            subscription_started.elapsed(),
-                                        ),
-                                    },
-                                )?;
+                                self.metrics
+                                    .market_sessions_ready
+                                    .fetch_add(1, Ordering::Relaxed);
+                                self.metrics.market_ready.store(true, Ordering::Relaxed);
+                                tracing::info!(
+                                    generation,
+                                    ready_elapsed_ns =
+                                        crate::latency::ns(subscription_started.elapsed()),
+                                    "all configured books validated"
+                                );
+                                if probing {
+                                    self.metrics.latency_trace.push(
+                                        crate::latency::Sample::BooksReady {
+                                            generation,
+                                            elapsed_ns: crate::latency::ns(
+                                                subscription_started.elapsed(),
+                                            ),
+                                        },
+                                    )?;
+                                }
                             }
                             self.metrics.book_updates.fetch_add(1, Ordering::Relaxed);
                             if let (Some(decode_started), Some(decoded), Some(applied)) =
@@ -305,7 +330,7 @@ impl Session {
                 Message::Ping(data) => {
                     timeout(Duration::from_secs(2), socket.send(Message::Pong(data)))
                         .await
-                        .map_err(|_| Error::Disconnected)??;
+                        .map_err(|_| Error::from(MarketFailure::WriteTimeout))??;
                 }
                 Message::Pong(data) => {
                     if outstanding
@@ -328,7 +353,7 @@ impl Session {
                             })?;
                     }
                 }
-                Message::Close(_) => return Err(Error::Disconnected),
+                Message::Close(_) => return Err(MarketFailure::PeerClose.into()),
                 _ => return Err(Error::Protocol("unsupported market frame".into())),
             }
         }
