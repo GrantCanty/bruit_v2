@@ -262,6 +262,11 @@ impl PaperStore {
         self.sequence = sequence;
         self.last_state = state;
         self.poisoned = false;
+        tracing::debug!(
+            sequence = self.sequence,
+            account_fills = broker.portfolio.fills,
+            "paper state committed"
+        );
         Ok(())
     }
 }
