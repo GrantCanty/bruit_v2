@@ -1,0 +1,28 @@
+symbols = ["BTC/USD"]
+depth = 10
+queue_capacity = 1024
+max_event_age_ms = 1000
+# record_path = "market.jsonl"
+
+[strategy]
+# Demonstration strategy; enable deliberately after replay/paper evaluation.
+enabled = false
+imbalance_threshold = "0.6"
+quantity = "0.001"
+cooldown_ms = 1000
+
+[risk]
+max_order_notional = "100"
+max_position = "0.01"
+max_daily_loss = "50"
+max_spread_bps = "100"
+
+[simulation]
+initial_cash = "10000"
+fee_bps = "26"
+slippage_bps = "5"
+latency_ms = 10
+
+[live]
+enabled = false
+journal_path = "orders.jsonl"

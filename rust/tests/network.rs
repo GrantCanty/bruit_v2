@@ -1,0 +1,476 @@
+use bruit_core::{
+    config::Config,
+    error::Error,
+    market,
+    metrics::Metrics,
+    rest::{Credentials, RestClient},
+    session::Session,
+};
+use futures_util::{SinkExt, StreamExt};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+    sync::{mpsc, oneshot},
+};
+use tokio_tungstenite::{accept_async, tungstenite::Message};
+use tokio_util::sync::CancellationToken;
+const SNAPSHOT: &str = include_str!("../fixtures/snapshot.json");
+const UPDATE: &str = include_str!("../fixtures/update_a.json");
+fn config(url: String) -> Config {
+    Config {
+        symbols: vec!["TEST/USD".into()],
+        websocket_url: url,
+        reconnect_min_ms: 5,
+        reconnect_max_ms: 10,
+        idle_timeout_ms: 500,
+        snapshot_timeout_ms: 500,
+        ..Config::default()
+    }
+}
+#[tokio::test]
+async fn reconnect_resubscribes_and_never_accepts_updates_before_snapshot() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (release, wait) = oneshot::channel();
+    let server = tokio::spawn(async move {
+        for connection in 0..3 {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+            let request = socket.next().await.unwrap().unwrap();
+            let value: serde_json::Value =
+                serde_json::from_str(request.to_text().unwrap()).unwrap();
+            assert_eq!(value["method"], "subscribe");
+            assert_eq!(value["params"]["depth"], 10);
+            if connection == 1 {
+                socket.send(Message::Text(UPDATE.into())).await.unwrap();
+            } else {
+                socket.send(Message::Text(SNAPSHOT.into())).await.unwrap();
+            }
+            if connection == 0 {
+                socket.close(None).await.unwrap();
+            }
+            if connection == 2 {
+                let _ = wait.await;
+                return;
+            }
+        }
+    });
+    let c = config(url);
+    let metrics = Arc::new(Metrics::default());
+    let epoch = Arc::new(AtomicU64::new(0));
+    let (tx, mut rx) = mpsc::channel(10);
+    let stop = CancellationToken::new();
+    let task =
+        tokio::spawn(Session::new(c, metrics.clone(), epoch.clone(), tx, None, stop.clone()).run());
+    let first = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let third = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(third.generation > first.generation);
+    assert_eq!(third.generation, epoch.load(Ordering::SeqCst));
+    assert!(metrics.reconnects.load(Ordering::Relaxed) >= 2);
+    stop.cancel();
+    let _ = release.send(());
+    tokio::time::timeout(Duration::from_secs(3), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    server.await.unwrap();
+}
+#[tokio::test]
+async fn overflow_invalidates_epoch_and_shutdown_interrupts_backoff() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = accept_async(stream).await.unwrap();
+        let _ = socket.next().await;
+        socket.send(Message::Text(SNAPSHOT.into())).await.unwrap();
+        socket.send(Message::Text(UPDATE.into())).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    });
+    let mut c = config(url);
+    c.reconnect_min_ms = 60_000;
+    c.reconnect_max_ms = 60_000;
+    let metrics = Arc::new(Metrics::default());
+    let epoch = Arc::new(AtomicU64::new(0));
+    let (tx, mut rx) = mpsc::channel(1);
+    let stop = CancellationToken::new();
+    let task =
+        tokio::spawn(Session::new(c, metrics.clone(), epoch.clone(), tx, None, stop.clone()).run());
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while metrics.queue_overflows.load(Ordering::Relaxed) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let stale = rx.recv().await.unwrap();
+    assert_ne!(stale.generation, epoch.load(Ordering::SeqCst));
+    stop.cancel();
+    tokio::time::timeout(Duration::from_secs(1), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    server.await.unwrap();
+}
+#[tokio::test]
+async fn subscription_rejection_is_fatal_instead_of_retrying_forever() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut s = accept_async(stream).await.unwrap();
+        let _ = s.next().await;
+        s.send(Message::Text(
+            r#"{"method":"subscribe","success":false,"error":"bad symbol"}"#.into(),
+        ))
+        .await
+        .unwrap();
+    });
+    let (tx, _rx) = mpsc::channel(1);
+    let task = Session::new(
+        config(url),
+        Arc::new(Metrics::default()),
+        Arc::new(AtomicU64::new(0)),
+        tx,
+        None,
+        CancellationToken::new(),
+    )
+    .run();
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .unwrap(),
+        Err(Error::Exchange(_))
+    ));
+    server.await.unwrap();
+}
+async fn request(stream: &mut tokio::net::TcpStream) -> String {
+    let mut bytes = Vec::new();
+    let mut buffer = [0; 1024];
+    loop {
+        let n = stream.read(&mut buffer).await.unwrap();
+        assert_ne!(n, 0);
+        bytes.extend_from_slice(&buffer[..n]);
+        if let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+            let header = String::from_utf8_lossy(&bytes[..end]);
+            let len = header
+                .lines()
+                .find_map(|l| {
+                    l.to_lowercase()
+                        .strip_prefix("content-length:")
+                        .and_then(|s| s.trim().parse::<usize>().ok())
+                })
+                .unwrap_or(0);
+            if bytes.len() >= end + 4 + len {
+                return String::from_utf8(bytes).unwrap();
+            }
+        }
+    }
+}
+#[tokio::test]
+async fn rest_signs_serializes_nonces_and_checks_envelopes() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let mut last_nonce = 0;
+        for i in 0..3 {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let text = request(&mut stream).await;
+            if i < 2 {
+                assert!(text.to_lowercase().contains("api-key: test"));
+                let body = text.split("\r\n\r\n").nth(1).unwrap();
+                let params: std::collections::HashMap<_, _> =
+                    url::form_urlencoded::parse(body.as_bytes())
+                        .into_owned()
+                        .collect();
+                let nonce = params["nonce"].parse::<u64>().unwrap();
+                assert!(nonce > last_nonce);
+                last_nonce = nonce;
+                let sig = bruit_core::rest::signature(
+                    "/0/private/Balance",
+                    &params["nonce"],
+                    body,
+                    b"secret",
+                );
+                assert!(text.contains(&sig));
+            }
+            let body = if i < 2 {
+                r#"{"error":[],"result":{"ZUSD":"100"}}"#
+            } else {
+                r#"{"error":["EGeneral:test"]}"#
+            };
+            stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+        }
+    });
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let rest = RestClient::new(
+        &base,
+        Some(Credentials::new("test".into(), &STANDARD.encode(b"secret")).unwrap()),
+    )
+    .unwrap();
+    let (a, b) = tokio::join!(
+        rest.private("Balance", vec![]),
+        rest.private("Balance", vec![])
+    );
+    assert!(a.is_ok());
+    assert!(b.is_ok());
+    assert!(matches!(
+        rest.public("Time", &[]).await,
+        Err(Error::Exchange(_))
+    ));
+    server.await.unwrap();
+}
+#[tokio::test]
+async fn recorder_flushes_records_and_refuses_overwrite() {
+    use bruit_core::recording::{Record, Recorder};
+    let path = std::env::temp_dir().join(format!("bruit-record-{}.jsonl", uuid::Uuid::new_v4()));
+    let metrics = Arc::new(Metrics::default());
+    let (r, t) = Recorder::start(&path, 10, metrics.clone()).await.unwrap();
+    assert!(Recorder::start(&path, 10, metrics.clone()).await.is_err());
+    r.push(Record::Connected {
+        generation: 1,
+        received_ms: market::now_ms(),
+    })
+    .unwrap();
+    drop(r);
+    t.await.unwrap().unwrap();
+    assert_eq!(metrics.recorded.load(Ordering::Relaxed), 1);
+    let content = tokio::fs::read_to_string(&path).await.unwrap();
+    assert!(content.ends_with('\n'));
+    tokio::fs::remove_file(path).await.unwrap();
+}
+
+#[tokio::test]
+async fn uncertain_add_order_is_reconciled_without_resubmission() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use bruit_core::{
+        live::{Journal, LiveBroker},
+        strategy::{OrderIntent, Side},
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let submissions = Arc::new(AtomicU64::new(0));
+    let count = submissions.clone();
+    let server = tokio::spawn(async move {
+        let mut client_id = String::new();
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let text = request(&mut stream).await;
+            let path = text
+                .lines()
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .nth(1)
+                .unwrap();
+            let mut status = 200;
+            let result = if path.ends_with("AssetPairs") {
+                serde_json::json!({"TESTUSD":{"wsname":"TEST/USD","base":"TEST","quote":"ZUSD","lot_decimals":3,"pair_decimals":2,"ordermin":"0.001","costmin":"1"}})
+            } else if path.ends_with("Balance") {
+                if client_id.is_empty() {
+                    serde_json::json!({"ZUSD":"1000","TEST":"0"})
+                } else {
+                    serde_json::json!({"ZUSD":"898.9","TEST":"1"})
+                }
+            } else if path.ends_with("OpenOrders") {
+                serde_json::json!({"open":{}})
+            } else if path.ends_with("AddOrder") {
+                count.fetch_add(1, Ordering::Relaxed);
+                let body = text.split("\r\n\r\n").nth(1).unwrap();
+                let params: std::collections::HashMap<_, _> =
+                    url::form_urlencoded::parse(body.as_bytes())
+                        .into_owned()
+                        .collect();
+                assert_eq!(params["timeinforce"], "IOC");
+                client_id = params["cl_ord_id"].clone();
+                status = 500;
+                serde_json::json!({})
+            } else if path.ends_with("ClosedOrders") {
+                serde_json::json!({"closed":{"OID":{"cl_ord_id":client_id,"status":"closed","vol_exec":"1","cost":"101","fee":"0.1"}}})
+            } else {
+                panic!("unexpected path {path}")
+            };
+            let body = serde_json::json!({"error":[],"result":result}).to_string();
+            stream.write_all(format!("HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+        }
+    });
+    let path = std::env::temp_dir().join(format!("bruit-live-{}.jsonl", uuid::Uuid::new_v4()));
+    let mut c = config("ws://127.0.0.1".into());
+    c.rest_url = base;
+    c.live.enabled = true;
+    c.live.journal_path = path.clone();
+    c.max_event_age_ms = 10_000;
+    c.risk.max_position = 10.into();
+    c.risk.max_order_notional = 1000.into();
+    c.risk.max_spread_bps = 500.into();
+    let rest = Arc::new(
+        RestClient::new(
+            &c.rest_url,
+            Some(Credentials::new("test".into(), &STANDARD.encode(b"secret")).unwrap()),
+        )
+        .unwrap(),
+    );
+    let private = Arc::new(AtomicU64::new(1));
+    let epoch = Arc::new(AtomicU64::new(1));
+    let mut broker = LiveBroker::new(c, rest, private, epoch).await.unwrap();
+    let mut books = market::Books::new(&["TEST/USD".into()], 10).unwrap();
+    let v = books
+        .apply(
+            bruit_core::book::decode(SNAPSHOT.as_bytes()).unwrap(),
+            market::now_ms(),
+            1,
+        )
+        .unwrap();
+    broker.observe(&v);
+    broker
+        .submit(
+            OrderIntent {
+                symbol: "TEST/USD".into(),
+                side: Side::Buy,
+                quantity: 1.into(),
+                limit_price: 101.into(),
+            },
+            &v,
+        )
+        .await
+        .unwrap();
+    assert_eq!(submissions.load(Ordering::Relaxed), 1);
+    assert_eq!(broker.portfolio.fills, 1);
+    assert_eq!(broker.portfolio.pnl(), rust_decimal::Decimal::new(-11, 1));
+    drop(broker);
+    assert!(Journal::open(&path).unwrap().pending.is_empty());
+    server.abort();
+    tokio::fs::remove_file(path).await.unwrap();
+}
+
+#[tokio::test]
+async fn private_sequence_gap_closes_the_execution_gate() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let http = tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        let _ = request(&mut s).await;
+        let body = r#"{"error":[],"result":{"token":"test-token"}}"#;
+        s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+    });
+    let ws = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", ws.local_addr().unwrap());
+    let (release, wait) = oneshot::channel();
+    let server = tokio::spawn(async move {
+        let (s, _) = ws.accept().await.unwrap();
+        let mut socket = accept_async(s).await.unwrap();
+        let _ = socket.next().await;
+        socket
+            .send(Message::Text(
+                r#"{"channel":"executions","type":"snapshot","sequence":1,"data":[]}"#.into(),
+            ))
+            .await
+            .unwrap();
+        let _ = wait.await;
+        socket
+            .send(Message::Text(
+                r#"{"channel":"executions","type":"update","sequence":3,"data":[]}"#.into(),
+            ))
+            .await
+            .unwrap();
+    });
+    let rest = Arc::new(
+        RestClient::new(
+            &base,
+            Some(Credentials::new("test".into(), &STANDARD.encode(b"secret")).unwrap()),
+        )
+        .unwrap(),
+    );
+    let ready = Arc::new(AtomicU64::new(0));
+    let stop = CancellationToken::new();
+    let task = tokio::spawn(bruit_core::session::private_feed(
+        rest,
+        url,
+        ready.clone(),
+        stop.clone(),
+    ));
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while ready.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let _ = release.send(());
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while ready.load(Ordering::SeqCst) != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    stop.cancel();
+    task.await.unwrap().unwrap();
+    http.await.unwrap();
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn runtime_shutdown_flushes_a_replayable_capture_and_reports_no_fake_account() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (processed, wait_processed) = oneshot::channel();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = accept_async(stream).await.unwrap();
+        let _ = socket.next().await;
+        socket.send(Message::Text(SNAPSHOT.into())).await.unwrap();
+        socket.send(Message::Text(UPDATE.into())).await.unwrap();
+        socket.send(Message::Ping(vec![1].into())).await.unwrap();
+        while let Some(frame) = socket.next().await {
+            if matches!(frame, Ok(Message::Pong(_))) {
+                break;
+            }
+        }
+        let _ = processed.send(());
+        while socket.next().await.is_some() {}
+    });
+    let path = std::env::temp_dir().join(format!("bruit-runtime-{}.jsonl", uuid::Uuid::new_v4()));
+    let mut c = config(url);
+    c.record_path = Some(path.clone());
+    let stop = CancellationToken::new();
+    let runtime_stop = stop.clone();
+    let task = tokio::spawn(bruit_core::runtime::run(
+        c.clone(),
+        bruit_core::runtime::Mode::Collect,
+        runtime_stop,
+    ));
+    tokio::time::timeout(Duration::from_secs(3), wait_processed)
+        .await
+        .unwrap()
+        .unwrap();
+    stop.cancel();
+    let report = tokio::time::timeout(Duration::from_secs(3), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.metrics.book_updates, 2);
+    assert!(report.portfolio.is_none());
+    assert!(report.equity.is_none());
+    let replay = bruit_core::runtime::replay(&c, &path).await.unwrap();
+    assert_eq!(replay.events, 2);
+    server.await.unwrap();
+    tokio::fs::remove_file(path).await.unwrap();
+}

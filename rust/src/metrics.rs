@@ -1,0 +1,93 @@
+use hdrhistogram::Histogram;
+use serde::Serialize;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicU64, Ordering},
+};
+#[derive(Default)]
+pub struct Metrics {
+    pub messages: AtomicU64,
+    pub trades: AtomicU64,
+    pub candles: AtomicU64,
+    pub book_updates: AtomicU64,
+    pub reconnects: AtomicU64,
+    pub invalidations: AtomicU64,
+    pub queue_overflows: AtomicU64,
+    pub stale_events: AtomicU64,
+    pub rejected_orders: AtomicU64,
+    pub fills: AtomicU64,
+    pub recorded: AtomicU64,
+    latency: Mutex<Option<Histogram<u64>>>,
+}
+#[derive(Debug, Serialize)]
+pub struct Snapshot {
+    pub messages: u64,
+    pub trades: u64,
+    pub candles: u64,
+    pub book_updates: u64,
+    pub reconnects: u64,
+    pub invalidations: u64,
+    pub queue_overflows: u64,
+    pub stale_events: u64,
+    pub rejected_orders: u64,
+    pub fills: u64,
+    pub recorded: u64,
+    pub processing_p50_ns: u64,
+    pub processing_p95_ns: u64,
+    pub processing_p99_ns: u64,
+    pub processing_max_ns: u64,
+}
+impl Metrics {
+    pub fn observe(&self, nanos: u64) {
+        let mut guard = self.latency.lock().unwrap_or_else(|e| e.into_inner());
+        let histogram = guard.get_or_insert_with(|| Histogram::new(3).expect("valid precision"));
+        let _ = histogram.record(nanos.max(1));
+    }
+    pub fn log(&self, portfolio: Option<&crate::execution::Portfolio>) {
+        let equity = portfolio.map(|p| p.equity().to_string());
+        let pnl = portfolio.map(|p| p.pnl().to_string());
+        let s = self.snapshot();
+        tracing::info!(
+            messages = s.messages,
+            book_updates = s.book_updates,
+            trades = s.trades,
+            candles = s.candles,
+            reconnects = s.reconnects,
+            invalidations = s.invalidations,
+            queue_overflows = s.queue_overflows,
+            stale_events = s.stale_events,
+            rejected_orders = s.rejected_orders,
+            fills = s.fills,
+            recorded = s.recorded,
+            processing_p50_ns = s.processing_p50_ns,
+            processing_p95_ns = s.processing_p95_ns,
+            processing_p99_ns = s.processing_p99_ns,
+            processing_max_ns = s.processing_max_ns,
+            equity = equity.as_deref(),
+            pnl = pnl.as_deref(),
+            "runtime metrics"
+        );
+    }
+    pub fn snapshot(&self) -> Snapshot {
+        let load = |a: &AtomicU64| a.load(Ordering::Relaxed);
+        let guard = self.latency.lock().unwrap_or_else(|e| e.into_inner());
+        let quantile = |q| guard.as_ref().map_or(0, |h| h.value_at_quantile(q));
+        Snapshot {
+            messages: load(&self.messages),
+            trades: load(&self.trades),
+            candles: load(&self.candles),
+            book_updates: load(&self.book_updates),
+            reconnects: load(&self.reconnects),
+            invalidations: load(&self.invalidations),
+            queue_overflows: load(&self.queue_overflows),
+            stale_events: load(&self.stale_events),
+            rejected_orders: load(&self.rejected_orders),
+            fills: load(&self.fills),
+            recorded: load(&self.recorded),
+            processing_p50_ns: quantile(0.5),
+            processing_p95_ns: quantile(0.95),
+            processing_p99_ns: quantile(0.99),
+            processing_max_ns: guard.as_ref().map_or(0, |h| h.max()),
+        }
+    }
+}

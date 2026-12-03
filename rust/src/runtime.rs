@@ -1,0 +1,320 @@
+use crate::{
+    config::Config,
+    error::{Error, Result},
+    execution::PaperBroker,
+    live::LiveBroker,
+    market::{Books, Incoming, MarketView},
+    metrics::Metrics,
+    recording::{self, Record, Recorder},
+    rest::{Credentials, RestClient},
+    session::{self, Session},
+    strategy::{Imbalance, Strategy},
+};
+use serde::Serialize;
+use std::{
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{sync::mpsc, task::JoinHandle};
+use tokio_util::sync::CancellationToken;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Collect,
+    Paper,
+    Live,
+}
+#[derive(Serialize)]
+pub struct Report {
+    pub mode: String,
+    pub events: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equity: Option<rust_decimal::Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pnl: Option<rust_decimal::Decimal>,
+    pub rejected_orders: u64,
+    pub canceled_orders: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub portfolio: Option<crate::execution::Portfolio>,
+    pub metrics: crate::metrics::Snapshot,
+}
+struct Engine {
+    strategy: Box<dyn Strategy>,
+    paper: PaperBroker,
+    mode: Mode,
+    events: u64,
+    metrics: Arc<Metrics>,
+    generation: Option<u64>,
+}
+impl Engine {
+    fn new(config: &Config, mode: Mode, metrics: Arc<Metrics>) -> Self {
+        Self {
+            strategy: Box::new(Imbalance::new(config.strategy.clone())),
+            paper: PaperBroker::new(config.risk.clone(), config.simulation.clone()),
+            mode,
+            events: 0,
+            metrics,
+            generation: None,
+        }
+    }
+    fn process(&mut self, view: &MarketView) -> Result<()> {
+        self.events += 1;
+        if self.generation.is_some_and(|g| g != view.generation) {
+            self.paper.cancel_pending();
+        }
+        self.generation = Some(view.generation);
+        if self.mode != Mode::Paper {
+            return Ok(());
+        }
+        if let Some(fill) = self.paper.on_market(view)? {
+            self.metrics.fills.fetch_add(1, Ordering::Relaxed);
+            tracing::debug!(?fill, "simulated fill");
+        }
+        if !self.paper.has_pending(&view.symbol)
+            && let Some(intent) = self
+                .strategy
+                .on_market(view, self.paper.portfolio.position(&view.symbol))
+            && let Err(e) = self.paper.submit(intent, view)
+        {
+            self.metrics.rejected_orders.fetch_add(1, Ordering::Relaxed);
+            tracing::debug!(error=%e,"simulated order rejected");
+        }
+        Ok(())
+    }
+    fn report(mut self) -> Report {
+        self.paper.cancel_pending();
+        Report {
+            mode: format!("{:?}", self.mode).to_lowercase(),
+            events: self.events,
+            equity: (self.mode != Mode::Collect).then(|| self.paper.portfolio.equity()),
+            pnl: (self.mode != Mode::Collect).then(|| self.paper.portfolio.pnl()),
+            rejected_orders: self.paper.rejected,
+            canceled_orders: self.paper.canceled,
+            portfolio: (self.mode != Mode::Collect).then_some(self.paper.portfolio),
+            metrics: self.metrics.snapshot(),
+        }
+    }
+}
+/// Deterministic, event-time replay. No networking, wall-clock sleeps, or lookahead.
+pub async fn replay(config: &Config, path: &Path) -> Result<Report> {
+    let metrics = Arc::new(Metrics::default());
+    let mut engine = Engine::new(config, Mode::Paper, metrics.clone());
+    let mut books = Books::new(&config.symbols, config.depth)?;
+    let mut lines = recording::open(path).await?;
+    let mut index = 0u64;
+    let mut last_time = 0;
+    let mut active_generation = None;
+    let mut recovery_error = None;
+    while let Some(line) = lines.next_line().await? {
+        index += 1;
+        if line.trim().is_empty() {
+            return Err(Error::Protocol(format!(
+                "empty replay record on line {index}"
+            )));
+        }
+        let record = recording::parse(&line, index)?;
+        if record.time_ms() < last_time {
+            return Err(Error::Protocol(format!(
+                "replay timestamps moved backwards on line {index}"
+            )));
+        }
+        last_time = record.time_ms();
+        match record {
+            Record::Connected { generation, .. } => {
+                books.invalidate();
+                engine.paper.cancel_pending();
+                active_generation = Some(generation);
+                recovery_error = None;
+            }
+            Record::Disconnected { generation, .. } => {
+                if active_generation.is_some_and(|g| g != generation) {
+                    return Err(Error::Protocol(
+                        "replay disconnect generation mismatch".into(),
+                    ));
+                }
+                books.invalidate();
+                engine.paper.cancel_pending();
+                active_generation = None;
+                metrics.invalidations.fetch_add(1, Ordering::Relaxed);
+            }
+            Record::Message {
+                generation,
+                received_ms,
+                message,
+            } => {
+                if let Some(error) = recovery_error.take() {
+                    return Err(error);
+                }
+                if active_generation.is_some_and(|g| g != generation) {
+                    return Err(Error::Protocol("replay message generation mismatch".into()));
+                }
+                // Raw fixtures have no Connected record; an update still cannot
+                // pass the order book's fresh-snapshot requirement.
+                active_generation = Some(generation);
+                metrics.messages.fetch_add(1, Ordering::Relaxed);
+                let start = std::time::Instant::now();
+                match crate::market::decode(message.get().as_bytes())? {
+                    Incoming::Book(message) => {
+                        match books.apply(message, received_ms, generation) {
+                            Ok(view) => {
+                                metrics.book_updates.fetch_add(1, Ordering::Relaxed);
+                                engine.process(&view)?;
+                            }
+                            Err(error) => {
+                                books.invalidate();
+                                engine.paper.cancel_pending();
+                                recovery_error = Some(error);
+                            }
+                        }
+                    }
+                    Incoming::Trades(trades) => {
+                        metrics
+                            .trades
+                            .fetch_add(trades.len() as u64, Ordering::Relaxed);
+                    }
+                    Incoming::Candles(candles) => {
+                        metrics
+                            .candles
+                            .fetch_add(candles.len() as u64, Ordering::Relaxed);
+                    }
+                    Incoming::Control => {}
+                }
+                metrics.observe(start.elapsed().as_nanos().min(u64::MAX as u128) as u64);
+            }
+        }
+    }
+    if let Some(error) = recovery_error {
+        return Err(error);
+    }
+    if index == 0 {
+        return Err(Error::Protocol("replay input is empty".into()));
+    }
+    let mut report = engine.report();
+    report.mode = "replay".into();
+    Ok(report)
+}
+async fn task_result(task: &mut JoinHandle<Result<()>>) -> Result<()> {
+    task.await.map_err(|e| Error::Task(e.to_string()))?
+}
+pub async fn run(config: Config, mode: Mode, stop: CancellationToken) -> Result<Report> {
+    config.validate()?;
+    if mode == Mode::Live && !config.live.enabled {
+        return Err(Error::Config("live requires live.enabled=true".into()));
+    }
+    let metrics = Arc::new(Metrics::default());
+    let epoch = Arc::new(AtomicU64::new(0));
+    let private_ready = Arc::new(AtomicU64::new(0));
+    let (sender, mut receiver) = mpsc::channel(config.queue_capacity);
+    // Initialize authenticated state before opening the recorder or market stream.
+    let rest = if mode == Mode::Live {
+        Some(Arc::new(RestClient::new(
+            &config.rest_url,
+            Some(Credentials::from_env()?),
+        )?))
+    } else {
+        None
+    };
+    let mut live = if let Some(rest) = &rest {
+        Some(
+            LiveBroker::new(
+                config.clone(),
+                rest.clone(),
+                private_ready.clone(),
+                epoch.clone(),
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+    let (recorder, mut writer) = if let Some(path) = &config.record_path {
+        let (r, t) = Recorder::start(path, config.queue_capacity, metrics.clone()).await?;
+        (Some(r), Some(t))
+    } else {
+        (None, None)
+    };
+    let session = Session::new(
+        config.clone(),
+        metrics.clone(),
+        epoch.clone(),
+        sender,
+        recorder,
+        stop.clone(),
+    );
+    let mut market_task = tokio::spawn(session.run());
+    let mut private_task = rest.map(|r| {
+        tokio::spawn(session::private_feed(
+            r,
+            config.private_websocket_url.clone(),
+            private_ready.clone(),
+            stop.clone(),
+        ))
+    });
+    let mut engine = Engine::new(&config, mode, metrics.clone());
+    let mut interval = tokio::time::interval(Duration::from_secs(config.metrics_interval_secs));
+    let mut market_joined = false;
+    let mut writer_joined = false;
+    let mut private_joined = false;
+    let result: Result<()> = async {
+        loop {
+            tokio::select! {
+                _=stop.cancelled()=>return Ok(()),
+                r=task_result(&mut market_task)=>{market_joined=true;return r;},
+                r=async { match &mut writer {Some(t)=>task_result(t).await,None=>std::future::pending().await} }=>{writer_joined=true;return r.and(Err(Error::Task("recorder stopped unexpectedly".into())));},
+                r=async { match &mut private_task {Some(t)=>task_result(t).await,None=>std::future::pending().await} }=>{private_joined=true;return r.and(Err(Error::Task("private feed stopped unexpectedly".into())));},
+                _=interval.tick()=>{let portfolio=live.as_ref().map_or(&engine.paper.portfolio,|b| &b.portfolio);metrics.log((mode != Mode::Collect).then_some(portfolio));},
+                view=receiver.recv()=>{
+                    let Some(view)=view else{return Ok(());};
+                    if view.generation!=epoch.load(Ordering::SeqCst) || !view.fresh(config.max_event_age_ms) {metrics.stale_events.fetch_add(1,Ordering::Relaxed);engine.paper.cancel_pending();continue;}
+                    engine.process(&view)?;
+                    if let Some(broker)=&mut live {
+                        broker.observe(&view);
+                    }
+                    if let Some(broker)=&mut live
+                        && broker.valuation_ready()
+                        && let Some(intent)=engine.strategy.on_market(&view,broker.position(&view.symbol)) {
+                            match broker.submit(intent,&view).await {
+                                Ok(())=>{},
+                                Err(Error::Risk(e))=>{metrics.rejected_orders.fetch_add(1,Ordering::Relaxed);tracing::debug!(reason=%e,"live order rejected");},
+                                Err(e)=>return Err(e),
+                            }
+                    }
+                }
+            }
+        }
+    }.await;
+    stop.cancel();
+    epoch.fetch_add(1, Ordering::SeqCst);
+    private_ready.store(0, Ordering::SeqCst);
+    // Collect cleanup failures without skipping joins or losing buffered records.
+    let mut cleanup = Ok(());
+    if !market_joined {
+        cleanup = task_result(&mut market_task).await;
+    }
+    if !private_joined && let Some(task) = &mut private_task {
+        let joined = task_result(task).await;
+        if cleanup.is_ok() {
+            cleanup = joined;
+        }
+    }
+    if !writer_joined && let Some(task) = &mut writer {
+        let joined = task_result(task).await;
+        if cleanup.is_ok() {
+            cleanup = joined;
+        }
+    }
+    result?;
+    cleanup?;
+    let mut report = engine.report();
+    if let Some(broker) = live {
+        report.metrics.fills = broker.portfolio.fills;
+        report.equity = Some(broker.portfolio.equity());
+        report.pnl = Some(broker.portfolio.pnl());
+        report.portfolio = Some(broker.portfolio);
+    }
+    Ok(report)
+}
