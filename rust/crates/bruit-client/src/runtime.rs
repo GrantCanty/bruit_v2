@@ -43,6 +43,8 @@ pub struct Report {
     pub portfolio: Option<crate::execution::Portfolio>,
     pub metrics: crate::metrics::Snapshot,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub process_resources: Option<crate::resources::ProcessResources>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub arrival_trace: Option<Vec<crate::metrics::Arrival>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stage_trace: Option<Vec<crate::metrics::StageSample>>,
@@ -110,6 +112,7 @@ impl Engine {
             canceled_orders: self.paper.canceled,
             portfolio: (self.mode != Mode::Collect).then_some(self.paper.portfolio),
             metrics: self.metrics.snapshot(),
+            process_resources: crate::resources::snapshot(),
             arrival_trace: self.metrics.take_arrival_trace(),
             stage_trace: self.metrics.take_stage_trace(),
             latency_trace: self.metrics.latency_trace.take(),

@@ -7,6 +7,7 @@ pub mod latency;
 pub mod live;
 pub mod metrics;
 pub mod recording;
+pub mod resources;
 pub mod rest;
 pub mod runtime;
 pub mod session;

@@ -563,3 +563,52 @@ burst failed at 6,690/20,000 updates; both versions then passed 20 alternating
 trials each. The failed burst remains visible, and the buffer change is not
 claimed to establish a reliable fix for unlimited unpaced recording input.
 Recovery testing and a longer soak remain the next priority.
+
+## Recovery, resource and capacity validation
+
+The runtime periodically reports its own peak resident memory and cumulative
+user/system CPU time on macOS and Linux. Peak RSS is a high-water mark, not
+current RSS. Sampling runs only at metrics/report boundaries. Other platforms
+omit these observations; the resource-validation runner requires them.
+
+Run recorded collect/paper cases for both supported validation depths:
+
+```sh
+make runtime-soak OUTPUT=/tmp/bruit-soak-new SOAK_SECONDS=180
+```
+
+The demonstration strategy is enabled in paper mode to exercise fills, fees,
+reservations and risk checks. This validates software mechanics, not strategy
+profitability. Each capture is replayed twice, comparing financials and counts.
+Live/replay financial equality is checked when no stale/shutdown events were
+excluded from live processing. Counts always include explicit shutdown discards.
+
+The monitor retains failures and periodic JSON resource samples. Default limits
+are 512 MiB peak RSS, 64 MiB post-warmup peak-RSS growth, 2 GiB recording per case,
+and 32 MiB logs per case. Exceeding a limit stops the child and fails acceptance.
+Native reconnects are reported and may recover; overflows/stale events fail the
+soak checks. A host-suspension/monitoring gap also fails uninterrupted acceptance.
+
+For a 24-hour depth-100 paper run without continuous raw recording:
+
+```sh
+make runtime-soak OUTPUT=/tmp/bruit-day-new SOAK_SECONDS=86400 SOAK_FLAGS="--depths 100 --modes paper --sample-seconds 30"
+```
+
+This produces small bounded logs and resource samples; recorded integrity is
+covered separately by the staged runs. `results.json` remains `running` until
+the actual requested duration completes. Child PID and command are retained in
+`paper-100-process.json`; `paper-100-resources.jsonl` shows ongoing progress.
+Use SIGINT on the monitor for a controlled interruption; it joins the child and
+marks the run interrupted. Do not treat a launched soak as a completed result.
+
+For finite two-symbol loopback capacity comparisons, alternating recording order:
+
+```sh
+make streaming-capacity CAPTURE=/path/to/complete-depth100.jsonl OUTPUT=/tmp/bruit-capacity-new CAPACITY_FLAGS="--rates 1000 10000 50000 --rounds 2"
+```
+
+Every condition checks counts, drops, reconnects and (when recording) exact
+payload/order/final-quote fidelity. The original source frames and checksum
+validation are preserved. Requested rates and achieved sender rates are reported
+separately. Short finite passes do not establish sustainable long-run capacity.

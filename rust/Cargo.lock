@@ -157,6 +157,7 @@ dependencies = [
  "futures-util",
  "hdrhistogram",
  "hmac",
+ "libc",
  "reqwest",
  "rust_decimal",
  "serde",

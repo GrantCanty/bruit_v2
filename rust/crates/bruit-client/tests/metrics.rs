@@ -73,3 +73,16 @@ fn connection_latency_trace_is_bounded_and_reports_overflow() {
     );
     assert_eq!(trace.take().unwrap().len(), 1);
 }
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn self_resource_high_water_and_cpu_counters_are_monotonic() {
+    let before = bruit_client::resources::snapshot().unwrap();
+    let allocation = vec![1u8; 1024 * 1024];
+    std::hint::black_box(&allocation);
+    let after = bruit_client::resources::snapshot().unwrap();
+    assert!(after.peak_rss_bytes > 0);
+    assert!(after.peak_rss_bytes >= before.peak_rss_bytes);
+    assert!(after.user_cpu_us >= before.user_cpu_us);
+    assert!(after.system_cpu_us >= before.system_cpu_us);
+}

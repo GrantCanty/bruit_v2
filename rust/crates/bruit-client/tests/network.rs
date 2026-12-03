@@ -671,3 +671,131 @@ fn arrival_trace_is_bounded_and_never_silently_truncates() {
     assert_eq!(trace[0].generation, 3);
     assert_eq!(trace[0].received_offset_ns, 100);
 }
+
+#[tokio::test]
+async fn shutdown_interrupts_an_unfinished_websocket_handshake() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (accepted, ready) = oneshot::channel();
+    let stop = CancellationToken::new();
+    let server_stop = stop.clone();
+    let server = tokio::spawn(async move {
+        let (_stream, _) = listener.accept().await.unwrap();
+        accepted.send(()).unwrap();
+        // Accept TCP but deliberately never complete the HTTP upgrade.
+        server_stop.cancelled().await;
+    });
+    let (sender, _receiver) = mpsc::channel(10);
+    let mut c = config(url);
+    c.idle_timeout_ms = 60_000;
+    let task = tokio::spawn(
+        Session::new(
+            c,
+            Arc::new(Metrics::default()),
+            Arc::new(AtomicU64::new(0)),
+            sender,
+            None,
+            stop.clone(),
+        )
+        .run(),
+    );
+    tokio::time::timeout(Duration::from_secs(2), ready)
+        .await
+        .unwrap()
+        .unwrap();
+    stop.cancel();
+    tokio::time::timeout(Duration::from_secs(1), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn repeated_fault_recovery_records_replayable_generations() {
+    use bruit_client::runtime::{self, Mode};
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (finished, ready) = oneshot::channel();
+    let server = tokio::spawn(async move {
+        let mut previous_generation = 0;
+        for connection in 0..4 {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+            let request = socket.next().await.unwrap().unwrap();
+            let request: serde_json::Value =
+                serde_json::from_str(request.to_text().unwrap()).unwrap();
+            let generation = request["req_id"].as_u64().unwrap();
+            assert!(generation > previous_generation);
+            previous_generation = generation;
+            if connection == 1 {
+                // Recovery must not accept an update before a fresh snapshot.
+                socket.send(Message::Text(UPDATE.into())).await.unwrap();
+                continue;
+            }
+            socket.send(Message::Text(SNAPSHOT.into())).await.unwrap();
+            socket.send(Message::Text(UPDATE.into())).await.unwrap();
+            match connection {
+                0 => {
+                    let bad = UPDATE.replace("35651858", "0");
+                    socket.send(Message::Text(bad.into())).await.unwrap();
+                }
+                2 => {
+                    socket.close(None).await.unwrap();
+                }
+                3 => {
+                    socket.send(Message::Ping(vec![7].into())).await.unwrap();
+                    while let Some(Ok(frame)) = socket.next().await {
+                        if matches!(frame, Message::Pong(_)) {
+                            break;
+                        }
+                    }
+                    finished.send(()).unwrap();
+                    while socket.next().await.is_some() {}
+                    break;
+                }
+                _ => unreachable!(),
+            }
+        }
+    });
+    let path = std::env::temp_dir().join(format!("bruit-recovery-{}.jsonl", uuid::Uuid::new_v4()));
+    let mut c = config(url);
+    c.record_path = Some(path.clone());
+    let stop = CancellationToken::new();
+    let task = tokio::spawn(runtime::run(c.clone(), Mode::Collect, stop.clone()));
+    tokio::time::timeout(Duration::from_secs(5), ready)
+        .await
+        .unwrap()
+        .unwrap();
+    stop.cancel();
+    let report = tokio::time::timeout(Duration::from_secs(3), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    server.await.unwrap();
+    assert_eq!(report.metrics.reconnects, 3);
+    assert_eq!(report.metrics.book_updates, 6);
+    assert_eq!(report.metrics.queue_overflows, 0);
+    assert_eq!(
+        report.events + report.metrics.stale_events + report.metrics.shutdown_events,
+        6
+    );
+    let replay = runtime::replay(&c, &path).await.unwrap();
+    assert_eq!(replay.events, 6);
+    assert_eq!(replay.metrics.messages, report.metrics.messages);
+    let contents = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(contents.lines().count() as u64, report.metrics.recorded);
+    let mut connections = 0;
+    let mut disconnections = 0;
+    for line in contents.lines() {
+        match bruit_client::recording::parse(line, 0).unwrap() {
+            bruit_client::recording::Record::Connected { .. } => connections += 1,
+            bruit_client::recording::Record::Disconnected { .. } => disconnections += 1,
+            _ => {}
+        }
+    }
+    assert_eq!((connections, disconnections), (4, 4));
+    std::fs::remove_file(path).unwrap();
+}

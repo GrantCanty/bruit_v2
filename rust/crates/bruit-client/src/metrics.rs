@@ -159,7 +159,11 @@ impl Metrics {
         let equity = portfolio.map(|p| p.equity().to_string());
         let pnl = portfolio.map(|p| p.pnl().to_string());
         let s = self.snapshot();
+        let resources = crate::resources::snapshot();
         tracing::info!(
+            peak_rss_bytes = resources.as_ref().map(|r| r.peak_rss_bytes),
+            user_cpu_us = resources.as_ref().map(|r| r.user_cpu_us),
+            system_cpu_us = resources.as_ref().map(|r| r.system_cpu_us),
             messages = s.messages,
             book_updates = s.book_updates,
             trades = s.trades,

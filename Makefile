@@ -73,3 +73,14 @@ depth100-recording: build
 	@test -n "$(CAPTURE)" || (echo 'Set CAPTURE to a complete depth-100 JSONL capture'; exit 1)
 	cargo build --locked --release --manifest-path rust/Cargo.toml -p bruit-client --example validate_workload
 	python3 rust/tools/validate_depth100_recording.py --bin-dir "$(FEED_BIN_DIR)" --capture "$(CAPTURE)" --output "$(OUTPUT)" --seconds $(COLLECT_SECONDS)
+
+SOAK_SECONDS ?= 180
+SOAK_FLAGS ?= --record
+CAPACITY_FLAGS ?=
+.PHONY: runtime-soak streaming-capacity
+runtime-soak: build
+	python3 rust/tools/validate_runtime_soak.py --bin-dir "$(FEED_BIN_DIR)" --output "$(OUTPUT)" --seconds $(SOAK_SECONDS) $(SOAK_FLAGS)
+
+streaming-capacity: build
+	@test -n "$(CAPTURE)" || (echo 'Set CAPTURE to a complete public-book JSONL capture'; exit 1)
+	python3 rust/tools/validate_streaming_capacity.py --bin-dir "$(FEED_BIN_DIR)" --output "$(OUTPUT)" --captures "$(CAPTURE)" $(CAPACITY_FLAGS)

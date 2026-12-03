@@ -16,6 +16,7 @@ chrono.workspace = true
 clap.workspace = true
 futures-util.workspace = true
 hdrhistogram.workspace = true
+libc.workspace = true
 hmac.workspace = true
 reqwest.workspace = true
 sha2.workspace = true

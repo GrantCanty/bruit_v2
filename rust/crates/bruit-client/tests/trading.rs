@@ -208,3 +208,54 @@ fn financial_identity_holds_for_multiple_assets_and_reducing_orders_survive_loss
     assert!(check_risk(&order, &view(2, 2), &p, &c.risk, Decimal::ZERO).is_ok());
     assert!(check_risk(&buy(), &view(2, 2), &p, &c.risk, Decimal::ZERO).is_err());
 }
+
+#[test]
+fn cancel_releases_reserved_cash_and_partial_ioc_never_fills_twice() {
+    let mut c = config();
+    c.simulation.initial_cash = d("150");
+    let mut broker = PaperBroker::new(c.risk, c.simulation);
+    broker.submit(buy(), &view(100, 1)).unwrap();
+    broker.cancel_pending();
+    let mut other = view(110, 1);
+    other.symbol = "OTHER/USD".into();
+    let mut order = buy();
+    order.symbol = other.symbol.clone();
+    broker.submit(order, &other).unwrap();
+    other.received_ms = 120;
+    other.sequence = 2;
+    let fill = broker.on_market(&other).unwrap().unwrap();
+    assert_eq!(fill.quantity, d("0.5"));
+    assert!(!broker.has_pending(&other.symbol));
+    other.sequence += 1;
+    assert!(broker.on_market(&other).unwrap().is_none());
+    assert_eq!(broker.portfolio.fills, 1);
+    assert_eq!(broker.canceled, 2); // Original order plus unfilled IOC remainder.
+    assert_eq!(broker.portfolio.cash, d("99.89995"));
+}
+
+#[test]
+fn daily_loss_gate_resets_at_day_boundary_without_erasing_total_pnl() {
+    use bruit_client::execution::{Fill, Portfolio};
+    let mut c = config();
+    c.risk.max_daily_loss = d("1");
+    let mut portfolio = Portfolio::new(d("1000"));
+    portfolio.mark(&view(86_400_000, 1));
+    portfolio
+        .apply_fill(&Fill {
+            symbol: "TEST/USD".into(),
+            side: Side::Buy,
+            quantity: d("1"),
+            price: d("100"),
+            fee: d("1"),
+            time_ms: 86_400_001,
+        })
+        .unwrap();
+    portfolio.mark(&view(86_400_002, 2));
+    assert_eq!(portfolio.daily_pnl(), d("-2"));
+    assert!(check_risk(&buy(), &view(86_400_002, 2), &portfolio, &c.risk, d("10")).is_err());
+    let next_day = view(172_800_000, 3);
+    portfolio.mark(&next_day);
+    assert_eq!(portfolio.daily_pnl(), Decimal::ZERO);
+    assert_eq!(portfolio.pnl(), d("-2"));
+    assert!(check_risk(&buy(), &next_day, &portfolio, &c.risk, d("10")).is_ok());
+}
