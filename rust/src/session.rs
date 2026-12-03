@@ -69,7 +69,7 @@ impl Session {
                 generation,
                 received_ms: market::now_ms(),
             })?;
-            let result = self.connected(generation).await;
+            let result = self.connected(generation, started).await;
             // Invalidate queued market states immediately, before backoff or callbacks.
             self.epoch.fetch_add(1, Ordering::SeqCst);
             self.metrics.invalidations.fetch_add(1, Ordering::Relaxed);
@@ -97,7 +97,7 @@ impl Session {
             tokio::select! { _ = self.stop.cancelled() => return Ok(()), _ = tokio::time::sleep(Duration::from_millis(delay)) => {} }
         }
     }
-    async fn connected(&self, generation: u64) -> Result<()> {
+    async fn connected(&self, generation: u64, generation_started: Instant) -> Result<()> {
         let ws_config = WebSocketConfig::default().max_message_size(Some(8 * 1024 * 1024));
         let dial = tokio_tungstenite::connect_async_with_config(
             &self.config.websocket_url,
@@ -159,14 +159,20 @@ impl Session {
             };
             match frame {
                 Message::Text(text) => {
-                    let received_ms = market::now_ms();
                     let started = Instant::now();
+                    let received_ms = market::now_ms();
                     self.metrics.messages.fetch_add(1, Ordering::Relaxed);
                     if self.recorder.is_some() {
                         self.record(Record::Message {
                             generation,
                             received_ms,
                             message: serde_json::value::RawValue::from_string(text.to_string())?,
+                            received_offset_ns: Some(
+                                started
+                                    .duration_since(generation_started)
+                                    .as_nanos()
+                                    .min(u64::MAX as u128) as u64,
+                            ),
                         })?;
                     }
                     match market::decode(text.as_bytes())? {

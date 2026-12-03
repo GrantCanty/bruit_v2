@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false
+default-run = "bruit"
 
 [dependencies]
 crc32fast = "1"

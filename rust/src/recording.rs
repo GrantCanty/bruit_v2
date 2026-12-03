@@ -28,6 +28,9 @@ pub enum Record {
         generation: u64,
         received_ms: u64,
         message: Box<serde_json::value::RawValue>,
+        /// Monotonic offset from this connection generation's start, in ns.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        received_offset_ns: Option<u64>,
     },
 }
 // Deserialize the envelope directly: an internally tagged serde enum buffers
@@ -42,6 +45,8 @@ impl<'de> Deserialize<'de> for Record {
             generation: u64,
             received_ms: u64,
             message: Option<Box<serde_json::value::RawValue>>,
+            #[serde(default)]
+            received_offset_ns: Option<u64>,
         }
         let wire = Wire::deserialize(deserializer)?;
         let Wire {
@@ -49,6 +54,7 @@ impl<'de> Deserialize<'de> for Record {
             generation,
             received_ms,
             message,
+            received_offset_ns,
         } = wire;
         match kind.as_str() {
             "connected" => Ok(Self::Connected {
@@ -64,6 +70,7 @@ impl<'de> Deserialize<'de> for Record {
                 received_ms,
                 message: message
                     .ok_or_else(|| serde::de::Error::custom("record message missing"))?,
+                received_offset_ns,
             }),
             _ => Err(serde::de::Error::custom("unknown recording kind")),
         }
@@ -136,6 +143,7 @@ pub fn parse_with_format(line: &str, fallback_ms: u64) -> Result<(Record, bool)>
                 generation: 1,
                 received_ms: fallback_ms,
                 message: serde_json::value::RawValue::from_string(line.into())?,
+                received_offset_ns: None,
             },
             false,
         ))

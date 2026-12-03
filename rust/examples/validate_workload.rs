@@ -209,6 +209,7 @@ async fn main() -> Result<()> {
                         generation: 1,
                         received_ms: i as u64 + 2,
                         message: serde_json::value::RawValue::from_string(bytes.into())?,
+                        received_offset_ns: None,
                     })
                     .is_err()
                 {

@@ -170,6 +170,7 @@ pub async fn replay(config: &Config, path: &Path) -> Result<Report> {
                 generation,
                 received_ms,
                 message,
+                ..
             } => {
                 if let Some(error) = recovery_error.take() {
                     return Err(error);

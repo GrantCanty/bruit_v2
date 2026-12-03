@@ -3,6 +3,7 @@ pub mod book;
 pub mod config;
 pub mod error;
 pub mod execution;
+pub mod feed_replay;
 pub mod live;
 pub mod market;
 pub mod metrics;
