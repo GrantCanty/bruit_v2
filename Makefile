@@ -59,3 +59,10 @@ RECEIVER_ROUNDS ?= 2
 receiver-compare: build
 	@test -n "$(CAPTURE)" || (echo 'Set CAPTURE to a monotonic JSONL capture'; exit 1)
 	python3 rust/tools/compare_receivers.py --capture "$(CAPTURE)" --output "$(OUTPUT)" --bin-dir "$(FEED_BIN_DIR)" --rounds $(RECEIVER_ROUNDS) --spin-us $(REPLAY_SPIN_US) $(REPLAY_FLAGS)
+
+# Public connection measurements, three sequential captures by default.
+CONNECTION_FLAGS ?=
+.PHONY: connection-latency
+connection-latency: build
+	python3 rust/tools/measure_connection_latency.py --bin-dir "$(FEED_BIN_DIR)" --output "$(OUTPUT)" --seconds $(FEED_SECONDS) $(CONNECTION_FLAGS)
+	python3 rust/tools/analyze_connection_latency.py "$(OUTPUT)"

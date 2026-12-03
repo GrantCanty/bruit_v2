@@ -51,3 +51,25 @@ fn stage_trace_pairs_events_sums_boundaries_and_reports_overflow() {
     view.stages = None;
     assert!(metrics.trace_dequeue(&view, t0).is_ok());
 }
+
+#[test]
+fn connection_latency_trace_is_bounded_and_reports_overflow() {
+    use bruit_client::latency::{Sample, Trace};
+    let trace = Trace::default();
+    trace.enable(1);
+    trace
+        .push(Sample::Connected {
+            generation: 1,
+            elapsed_ns: 100,
+        })
+        .unwrap();
+    assert!(
+        trace
+            .push(Sample::Connected {
+                generation: 2,
+                elapsed_ns: 200
+            })
+            .is_err()
+    );
+    assert_eq!(trace.take().unwrap().len(), 1);
+}

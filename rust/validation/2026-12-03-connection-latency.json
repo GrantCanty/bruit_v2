@@ -1,0 +1,777 @@
+{
+  "status": "end-to-end baseline and transport/polling controls completed",
+  "measurements": {
+    "connection-latency-20261203": {
+      "runs": [
+        {
+          "name": "1-active",
+          "startup": [
+            {
+              "kind": "connected",
+              "generation": 1,
+              "elapsed_ns": 249332417
+            },
+            {
+              "kind": "subscription_sent",
+              "generation": 1,
+              "elapsed_ns": 83625
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "ETH/USD",
+              "elapsed_ns": 540690667
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "BTC/USD",
+              "elapsed_ns": 540784375
+            },
+            {
+              "kind": "books_ready",
+              "generation": 1,
+              "elapsed_ns": 540784625
+            }
+          ],
+          "probe_counts": {
+            "ping_sent": 59,
+            "ping_rtt": 59,
+            "ping_timeout": 0,
+            "ping_cancelled": 0
+          },
+          "clock_offset_server_minus_local_ms": {
+            "1": [
+              414.302001953125,
+              467.905517578125
+            ]
+          },
+          "approximate_send_clock": true,
+          "ack_server_processing_ms": {
+            "p50": 0.06396484375,
+            "p95": 0.06396484375,
+            "p99": 0.06396484375,
+            "max": 0.06396484375
+          },
+          "profiles": {
+            "active": {
+              "book_samples": 25065,
+              "local_delivery_ns": {
+                "p50": 9583,
+                "p95": 42042,
+                "p99": 95208,
+                "max": 22657208
+              },
+              "ping_samples": 59,
+              "ping_rtt_ns": {
+                "p50": 48057042,
+                "p95": 78790625,
+                "p99": 139100708,
+                "max": 139100708
+              },
+              "conditional_age_interval_ms": {
+                "lower": {
+                  "p50": 4.302001953125,
+                  "p95": 54.302001953125,
+                  "p99": 206.302001953125,
+                  "max": 271.302001953125
+                },
+                "upper": {
+                  "p50": 57.905517578125,
+                  "p95": 107.905517578125,
+                  "p99": 259.905517578125,
+                  "max": 324.905517578125
+                }
+              },
+              "slowest_one_percent_local_fraction_using_age_lower_bound": {
+                "p50": 2.3593191116974205e-05,
+                "p95": 0.00011691456448308561,
+                "p99": 0.00015830719539488086,
+                "max": 0.0002088822619277449
+              }
+            }
+          }
+        },
+        {
+          "name": "2-parked",
+          "startup": [
+            {
+              "kind": "connected",
+              "generation": 1,
+              "elapsed_ns": 254381459
+            },
+            {
+              "kind": "subscription_sent",
+              "generation": 1,
+              "elapsed_ns": 66792
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "BTC/USD",
+              "elapsed_ns": 253541042
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "ETH/USD",
+              "elapsed_ns": 253597417
+            },
+            {
+              "kind": "books_ready",
+              "generation": 1,
+              "elapsed_ns": 253597625
+            }
+          ],
+          "probe_counts": {
+            "ping_sent": 59,
+            "ping_rtt": 58,
+            "ping_timeout": 1,
+            "ping_cancelled": 0
+          },
+          "clock_offset_server_minus_local_ms": {
+            "1": [
+              417.135009765625,
+              484.69970703125
+            ]
+          },
+          "approximate_send_clock": true,
+          "ack_server_processing_ms": {
+            "p50": 0.053955078125,
+            "p95": 0.053955078125,
+            "p99": 0.053955078125,
+            "max": 0.053955078125
+          },
+          "profiles": {
+            "parked": {
+              "book_samples": 20722,
+              "local_delivery_ns": {
+                "p50": 7750,
+                "p95": 40000,
+                "p99": 88000,
+                "max": 2219958
+              },
+              "ping_samples": 58,
+              "ping_rtt_ns": {
+                "p50": 50228000,
+                "p95": 190529500,
+                "p99": 367535875,
+                "max": 367535875
+              },
+              "conditional_age_interval_ms": {
+                "lower": {
+                  "p50": 6.135009765625,
+                  "p95": 337.135009765625,
+                  "p99": 945.135009765625,
+                  "max": 1539.135009765625
+                },
+                "upper": {
+                  "p50": 73.69970703125,
+                  "p95": 404.69970703125,
+                  "p99": 1012.69970703125,
+                  "max": 1606.69970703125
+                }
+              },
+              "slowest_one_percent_local_fraction_using_age_lower_bound": {
+                "p50": 3.977774674684641e-06,
+                "p95": 7.691613081685996e-06,
+                "p99": 1.5097664467233527e-05,
+                "max": 1.84083916097227e-05
+              }
+            }
+          }
+        },
+        {
+          "name": "3-active",
+          "startup": [
+            {
+              "kind": "connected",
+              "generation": 1,
+              "elapsed_ns": 233036333
+            },
+            {
+              "kind": "subscription_sent",
+              "generation": 1,
+              "elapsed_ns": 81292
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "ETH/USD",
+              "elapsed_ns": 191410958
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "BTC/USD",
+              "elapsed_ns": 191476792
+            },
+            {
+              "kind": "books_ready",
+              "generation": 1,
+              "elapsed_ns": 191477000
+            }
+          ],
+          "probe_counts": {
+            "ping_sent": 59,
+            "ping_rtt": 59,
+            "ping_timeout": 0,
+            "ping_cancelled": 0
+          },
+          "clock_offset_server_minus_local_ms": {
+            "1": [
+              421.35400390625,
+              468.265625
+            ]
+          },
+          "approximate_send_clock": true,
+          "ack_server_processing_ms": {
+            "p50": 0.052001953125,
+            "p95": 0.052001953125,
+            "p99": 0.052001953125,
+            "max": 0.052001953125
+          },
+          "profiles": {
+            "active": {
+              "book_samples": 23266,
+              "local_delivery_ns": {
+                "p50": 10208,
+                "p95": 48542,
+                "p99": 129167,
+                "max": 16474917
+              },
+              "ping_samples": 59,
+              "ping_rtt_ns": {
+                "p50": 50927417,
+                "p95": 83912459,
+                "p99": 89705583,
+                "max": 89705583
+              },
+              "conditional_age_interval_ms": {
+                "lower": {
+                  "p50": 4.35400390625,
+                  "p95": 32.35400390625,
+                  "p99": 48.35400390625,
+                  "max": 104.35400390625
+                },
+                "upper": {
+                  "p50": 51.265625,
+                  "p95": 79.265625,
+                  "p99": 95.265625,
+                  "max": 151.265625
+                }
+              },
+              "slowest_one_percent_local_fraction_using_age_lower_bound": {
+                "p50": 0.00013405090909090908,
+                "p95": 0.0005918060884276344,
+                "p99": 0.0026247898986687195,
+                "max": 0.005663167684042859
+              }
+            }
+          }
+        }
+      ],
+      "limitations": [
+        "Clock intervals assume nonnegative request/response path delays, stable local clock, and consistent exchange clock domains. Exchange book timestamps and API acknowledgement clocks may differ.",
+        "Older captures without started_wall_ms use an approximate send timestamp with a 2-ms margin; those intervals are indicative, not guaranteed bounds.",
+        "Age has millisecond resolution. No RTT/2 one-way transit estimate or silent clamping of negative ages is used.",
+        "RTT includes peer processing and local scheduling; a timeout means a response exceeded the probe period, not proven packet loss.",
+        "Small probe sets have coarse tail quantiles; these are diagnostics, not latency guarantees."
+      ],
+      "sources": [
+        "https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/ping",
+        "https://docs-legacy.kraken.com/api/docs/websocket-v2/book/"
+      ]
+    },
+    "nodelay-latency-20261203": {
+      "runs": [
+        {
+          "name": "1-active-nodelay",
+          "startup": [
+            {
+              "kind": "connected",
+              "generation": 1,
+              "elapsed_ns": 211817208
+            },
+            {
+              "kind": "subscription_sent",
+              "generation": 1,
+              "elapsed_ns": 128917
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "ETH/USD",
+              "elapsed_ns": 282453375
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "BTC/USD",
+              "elapsed_ns": 282546292
+            },
+            {
+              "kind": "books_ready",
+              "generation": 1,
+              "elapsed_ns": 282546959
+            }
+          ],
+          "probe_counts": {
+            "ping_sent": 59,
+            "ping_rtt": 59,
+            "ping_timeout": 0,
+            "ping_cancelled": 0
+          },
+          "clock_offset_server_minus_local_ms": {
+            "1": [
+              433.5849609375,
+              501.69091796875
+            ]
+          },
+          "approximate_send_clock": true,
+          "ack_server_processing_ms": {
+            "p50": 0.076904296875,
+            "p95": 0.076904296875,
+            "p99": 0.076904296875,
+            "max": 0.076904296875
+          },
+          "profiles": {
+            "active": {
+              "book_samples": 24593,
+              "local_delivery_ns": {
+                "p50": 4917,
+                "p95": 20125,
+                "p99": 40084,
+                "max": 7056708
+              },
+              "ping_samples": 59,
+              "ping_rtt_ns": {
+                "p50": 51606000,
+                "p95": 82541667,
+                "p99": 114938166,
+                "max": 114938166
+              },
+              "conditional_age_interval_ms": {
+                "lower": {
+                  "p50": 3.5849609375,
+                  "p95": 32.5849609375,
+                  "p99": 53.5849609375,
+                  "max": 92.5849609375
+                },
+                "upper": {
+                  "p50": 71.69091796875,
+                  "p95": 100.69091796875,
+                  "p99": 121.69091796875,
+                  "max": 160.69091796875
+                }
+              },
+              "slowest_one_percent_local_fraction_using_age_lower_bound": {
+                "p50": 7.557026567671527e-05,
+                "p95": 0.00038837214787933774,
+                "p99": 0.0007390257395538478,
+                "max": 0.0014405204816449848
+              }
+            }
+          }
+        },
+        {
+          "name": "2-active",
+          "startup": [
+            {
+              "kind": "connected",
+              "generation": 1,
+              "elapsed_ns": 174864333
+            },
+            {
+              "kind": "subscription_sent",
+              "generation": 1,
+              "elapsed_ns": 59833
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "BTC/USD",
+              "elapsed_ns": 72952667
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "ETH/USD",
+              "elapsed_ns": 72981000
+            },
+            {
+              "kind": "books_ready",
+              "generation": 1,
+              "elapsed_ns": 72981042
+            }
+          ],
+          "probe_counts": {
+            "ping_sent": 59,
+            "ping_rtt": 59,
+            "ping_timeout": 0,
+            "ping_cancelled": 0
+          },
+          "clock_offset_server_minus_local_ms": {
+            "1": [
+              438.924072265625,
+              486.024658203125
+            ]
+          },
+          "approximate_send_clock": true,
+          "ack_server_processing_ms": {
+            "p50": 0.03515625,
+            "p95": 0.03515625,
+            "p99": 0.03515625,
+            "max": 0.03515625
+          },
+          "profiles": {
+            "active": {
+              "book_samples": 26553,
+              "local_delivery_ns": {
+                "p50": 4792,
+                "p95": 19125,
+                "p99": 37958,
+                "max": 7842625
+              },
+              "ping_samples": 59,
+              "ping_rtt_ns": {
+                "p50": 49813416,
+                "p95": 163840833,
+                "p99": 185904000,
+                "max": 185904000
+              },
+              "conditional_age_interval_ms": {
+                "lower": {
+                  "p50": 4.924072265625,
+                  "p95": 35.924072265625,
+                  "p99": 51.924072265625,
+                  "max": 105.924072265625
+                },
+                "upper": {
+                  "p50": 52.024658203125,
+                  "p95": 83.024658203125,
+                  "p99": 99.024658203125,
+                  "max": 153.024658203125
+                }
+              },
+              "slowest_one_percent_local_fraction_using_age_lower_bound": {
+                "p50": 6.978100540763812e-05,
+                "p95": 0.0003810260871288306,
+                "p99": 0.001423054451793159,
+                "max": 0.018476853704930345
+              }
+            }
+          }
+        },
+        {
+          "name": "3-active-nodelay",
+          "startup": [
+            {
+              "kind": "connected",
+              "generation": 1,
+              "elapsed_ns": 208561125
+            },
+            {
+              "kind": "subscription_sent",
+              "generation": 1,
+              "elapsed_ns": 32916
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "BTC/USD",
+              "elapsed_ns": 301961708
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "ETH/USD",
+              "elapsed_ns": 302007041
+            },
+            {
+              "kind": "books_ready",
+              "generation": 1,
+              "elapsed_ns": 302007125
+            }
+          ],
+          "probe_counts": {
+            "ping_sent": 59,
+            "ping_rtt": 59,
+            "ping_timeout": 0,
+            "ping_cancelled": 0
+          },
+          "clock_offset_server_minus_local_ms": {
+            "1": [
+              433.2900390625,
+              489.64306640625
+            ]
+          },
+          "approximate_send_clock": true,
+          "ack_server_processing_ms": {
+            "p50": 0.0859375,
+            "p95": 0.0859375,
+            "p99": 0.0859375,
+            "max": 0.0859375
+          },
+          "profiles": {
+            "active": {
+              "book_samples": 25463,
+              "local_delivery_ns": {
+                "p50": 4542,
+                "p95": 18917,
+                "p99": 34708,
+                "max": 2890125
+              },
+              "ping_samples": 59,
+              "ping_rtt_ns": {
+                "p50": 51848750,
+                "p95": 85599417,
+                "p99": 98857000,
+                "max": 98857000
+              },
+              "conditional_age_interval_ms": {
+                "lower": {
+                  "p50": -0.7099609375,
+                  "p95": 36.2900390625,
+                  "p99": 59.2900390625,
+                  "max": 114.2900390625
+                },
+                "upper": {
+                  "p50": 55.64306640625,
+                  "p95": 92.64306640625,
+                  "p99": 115.64306640625,
+                  "max": 170.64306640625
+                }
+              },
+              "slowest_one_percent_local_fraction_using_age_lower_bound": {
+                "p50": 6.04317362014725e-05,
+                "p95": 0.0002747679080262876,
+                "p99": 0.00046787164909211656,
+                "max": 0.0005268555950351333
+              }
+            }
+          }
+        }
+      ],
+      "limitations": [
+        "Clock intervals assume nonnegative request/response path delays, stable local clock, and consistent exchange clock domains. Exchange book timestamps and API acknowledgement clocks may differ.",
+        "Older captures without started_wall_ms use an approximate send timestamp with a 2-ms margin; those intervals are indicative, not guaranteed bounds.",
+        "Age has millisecond resolution. No RTT/2 one-way transit estimate or silent clamping of negative ages is used.",
+        "RTT includes peer processing and local scheduling; a timeout means a response exceeded the probe period, not proven packet loss.",
+        "Small probe sets have coarse tail quantiles; these are diagnostics, not latency guarantees."
+      ],
+      "sources": [
+        "https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/ping",
+        "https://docs-legacy.kraken.com/api/docs/websocket-v2/book/"
+      ]
+    },
+    "connection-polling-cycle-20261203": {
+      "runs": [
+        {
+          "name": "1-active-cycle",
+          "startup": [
+            {
+              "kind": "connected",
+              "generation": 1,
+              "elapsed_ns": 258379375
+            },
+            {
+              "kind": "subscription_sent",
+              "generation": 1,
+              "started_wall_ms": 1796316721701,
+              "elapsed_ns": 89209
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "ETH/USD",
+              "elapsed_ns": 107007000
+            },
+            {
+              "kind": "first_book",
+              "generation": 1,
+              "symbol": "BTC/USD",
+              "elapsed_ns": 107059000
+            },
+            {
+              "kind": "books_ready",
+              "generation": 1,
+              "elapsed_ns": 107059084
+            }
+          ],
+          "probe_counts": {
+            "ping_sent": 99,
+            "ping_rtt": 99,
+            "ping_timeout": 0,
+            "ping_cancelled": 0
+          },
+          "clock_offset_server_minus_local_ms": {
+            "1": [
+              457.39111328125,
+              510.341064453125
+            ]
+          },
+          "approximate_send_clock": false,
+          "ack_server_processing_ms": {
+            "p50": 0.050048828125,
+            "p95": 0.050048828125,
+            "p99": 0.050048828125,
+            "max": 0.050048828125
+          },
+          "profiles": {
+            "parked": {
+              "book_samples": 17486,
+              "local_delivery_ns": {
+                "p50": 18167,
+                "p95": 76542,
+                "p99": 242375,
+                "max": 7026792
+              },
+              "ping_samples": 40,
+              "ping_rtt_ns": {
+                "p50": 47270625,
+                "p95": 89165500,
+                "p99": 127741625,
+                "max": 127741625
+              },
+              "conditional_age_interval_ms": {
+                "lower": {
+                  "p50": 0.39111328125,
+                  "p95": 41.39111328125,
+                  "p99": 70.39111328125,
+                  "max": 94.39111328125
+                },
+                "upper": {
+                  "p50": 53.341064453125,
+                  "p95": 94.341064453125,
+                  "p99": 123.341064453125,
+                  "max": 147.341064453125
+                }
+              },
+              "slowest_one_percent_local_fraction_using_age_lower_bound": {
+                "p50": 0.0002708099173553719,
+                "p95": 0.0009756507598728113,
+                "p99": 0.004858131568931698,
+                "max": 0.027801264274415337
+              }
+            },
+            "active": {
+              "book_samples": 25987,
+              "local_delivery_ns": {
+                "p50": 4833,
+                "p95": 18792,
+                "p99": 37042,
+                "max": 1608792
+              },
+              "ping_samples": 59,
+              "ping_rtt_ns": {
+                "p50": 43305958,
+                "p95": 88926834,
+                "p99": 103796334,
+                "max": 103796334
+              },
+              "conditional_age_interval_ms": {
+                "lower": {
+                  "p50": -1.60888671875,
+                  "p95": 26.39111328125,
+                  "p99": 50.39111328125,
+                  "max": 92.39111328125
+                },
+                "upper": {
+                  "p50": 51.341064453125,
+                  "p95": 79.341064453125,
+                  "p99": 103.341064453125,
+                  "max": 145.341064453125
+                }
+              },
+              "slowest_one_percent_local_fraction_using_age_lower_bound": {
+                "p50": 6.76092851771897e-05,
+                "p95": 0.00035546247968902897,
+                "p99": 0.0005716801509154538,
+                "max": 0.0009188690330848619
+              }
+            }
+          }
+        }
+      ],
+      "limitations": [
+        "Clock intervals assume nonnegative request/response path delays, stable local clock, and consistent exchange clock domains. Exchange book timestamps and API acknowledgement clocks may differ.",
+        "Older captures without started_wall_ms use an approximate send timestamp with a 2-ms margin; those intervals are indicative, not guaranteed bounds.",
+        "Age has millisecond resolution. No RTT/2 one-way transit estimate or silent clamping of negative ages is used.",
+        "RTT includes peer processing and local scheduling; a timeout means a response exceeded the probe period, not proven packet loss.",
+        "Small probe sets have coarse tail quantiles; these are diagnostics, not latency guarantees."
+      ],
+      "sources": [
+        "https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/ping",
+        "https://docs-legacy.kraken.com/api/docs/websocket-v2/book/"
+      ]
+    }
+  },
+  "same_connection_periods": [
+    {
+      "active": true,
+      "events": 8690,
+      "delivery_p99_us": 36.958
+    },
+    {
+      "active": false,
+      "events": 9046,
+      "delivery_p99_us": 200.375
+    },
+    {
+      "active": true,
+      "events": 8683,
+      "delivery_p99_us": 33.125
+    },
+    {
+      "active": false,
+      "events": 8440,
+      "delivery_p99_us": 291.041
+    },
+    {
+      "active": true,
+      "events": 8614,
+      "delivery_p99_us": 42.208
+    }
+  ],
+  "independent_ntp_check": {
+    "host": "time.cloudflare.com",
+    "samples": [
+      {
+        "roundtrip_ms": 25.942625,
+        "offset_lower_ms": 456.004109,
+        "offset_upper_ms": 481.825354,
+        "stratum": 3
+      },
+      {
+        "roundtrip_ms": 26.687666,
+        "offset_lower_ms": 457.557034,
+        "offset_upper_ms": 483.261949,
+        "stratum": 3
+      },
+      {
+        "roundtrip_ms": 29.698208,
+        "offset_lower_ms": 457.469512,
+        "offset_upper_ms": 487.054734,
+        "stratum": 3
+      }
+    ],
+    "note": "Read-only unauthenticated NTP query; no clock changes. Offset intervals assume nonnegative path delays."
+  },
+  "conclusions": [
+    "Protocol RTT medians were approximately 43\u201352 ms; these are peer RTTs, not one-way exchange-engine transit times.",
+    "Local delivery improved within the same connection when the executor was active; all five period measurements are retained.",
+    "The local/exchange clock offset is hundreds of milliseconds. Raw negative timestamp ages are not negative network latency. A read-only independent NTP query also showed the local clock behind its external reference.",
+    "Timestamp-age calibration is conditional on stable/consistent server clock domains and nonnegative request/response path delays. It does not isolate network transit.",
+    "TCP_NODELAY did not show a consistent median RTT improvement; default remains false.",
+    "Further material end-to-end improvements should be evaluated through deployment/network-path measurements. This experiment does not identify a preferred region or separate exchange/proxy delays from local TLS/read scheduling."
+  ],
+  "validation": {
+    "rust_tests": 51,
+    "python_tests": 15,
+    "clippy": "passed",
+    "no_host_clock_changes": true,
+    "no_orders": true
+  },
+  "reproduce": "make connection-latency OUTPUT=/tmp/new-connection-run FEED_SECONDS=60"
+}

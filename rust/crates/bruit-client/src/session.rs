@@ -44,6 +44,7 @@ impl Session {
     ) -> Self {
         metrics.enable_arrival_trace(config.arrival_trace_capacity);
         metrics.enable_stage_trace(config.stage_trace_capacity);
+        metrics.latency_trace.enable(config.latency_trace_capacity);
         Self {
             config,
             metrics,
@@ -104,12 +105,23 @@ impl Session {
         let dial = tokio_tungstenite::connect_async_with_config(
             &self.config.websocket_url,
             Some(ws_config),
-            false,
+            self.config.tcp_nodelay,
         );
         let (mut socket, _) = tokio::select! {
             _ = self.stop.cancelled() => return Ok(()),
             result = timeout(Duration::from_millis(self.config.idle_timeout_ms), dial) => result.map_err(|_| Error::Disconnected)??,
         };
+        let probing = self.config.latency_trace_capacity > 0;
+        if probing {
+            self.metrics
+                .latency_trace
+                .push(crate::latency::Sample::Connected {
+                    generation,
+                    elapsed_ns: crate::latency::ns(generation_started.elapsed()),
+                })?;
+        }
+        let subscription_started_wall_ms = market::now_ms();
+        let subscription_started = Instant::now();
         let subscription = json!({"method":"subscribe","params":{"channel":"book","symbol":self.config.symbols,"depth":self.config.depth,"snapshot":true},"req_id":generation});
         timeout(
             Duration::from_millis(self.config.idle_timeout_ms),
@@ -117,6 +129,15 @@ impl Session {
         )
         .await
         .map_err(|_| Error::Disconnected)??;
+        if probing {
+            self.metrics
+                .latency_trace
+                .push(crate::latency::Sample::SubscriptionSent {
+                    generation,
+                    started_wall_ms: subscription_started_wall_ms,
+                    elapsed_ns: crate::latency::ns(subscription_started.elapsed()),
+                })?;
+        }
         for channel in [
             self.config.trades.then_some("trade"),
             self.config.candle_interval.map(|_| "ohlc"),
@@ -144,21 +165,41 @@ impl Session {
         let mut books = Books::new(&self.config.symbols, self.config.depth)?;
         let snapshot_deadline =
             Instant::now() + Duration::from_millis(self.config.snapshot_timeout_ms);
+        let mut last_activity = Instant::now();
+        let mut first_books = std::collections::HashSet::new();
+        let mut ready_reported = false;
+        let probe_period = Duration::from_millis(self.config.latency_probe_interval_ms.max(1));
+        let mut next_probe = Instant::now() + probe_period;
+        let mut probe_sequence = 0u64;
+        let mut outstanding: Option<(u64, Vec<u8>, Instant, bool)> = None;
         loop {
             let deadline = if books.ready() {
-                Instant::now() + Duration::from_millis(self.config.idle_timeout_ms)
+                last_activity + Duration::from_millis(self.config.idle_timeout_ms)
             } else {
                 snapshot_deadline
-                    .min(Instant::now() + Duration::from_millis(self.config.idle_timeout_ms))
+                    .min(last_activity + Duration::from_millis(self.config.idle_timeout_ms))
             };
             let frame = tokio::select! {
                 _ = self.stop.cancelled() => {
+                    if let Some((sequence, _, _, _)) = outstanding.take() { self.metrics.latency_trace.push(crate::latency::Sample::PingCancelled { generation, sequence })?; }
                     self.epoch.fetch_add(1, Ordering::SeqCst);
                     let _ = timeout(Duration::from_secs(1), socket.close(None)).await;
                     return Ok(());
                 }
+                _ = async { if self.config.latency_probe_interval_ms == 0 { std::future::pending::<()>().await; } else { tokio::time::sleep_until(next_probe).await; } } => {
+                    if let Some((sequence, _, _, _)) = outstanding.take() { self.metrics.latency_trace.push(crate::latency::Sample::PingTimeout { generation, sequence })?; }
+                    probe_sequence += 1;
+                    let payload = [generation.to_be_bytes(), probe_sequence.to_be_bytes()].concat();
+                    self.metrics.latency_trace.push(crate::latency::Sample::PingSent { generation, sequence: probe_sequence })?;
+                    let sent = Instant::now();
+                    timeout(Duration::from_secs(2), socket.send(Message::Ping(payload.clone().into()))).await.map_err(|_| Error::Disconnected)??;
+                    outstanding = Some((probe_sequence, payload, sent, self.metrics.polling_active.load(Ordering::Relaxed)));
+                    next_probe = Instant::now() + probe_period;
+                    continue;
+                }
                 result = tokio::time::timeout_at(deadline, socket.next()) => result.map_err(|_| Error::Disconnected)?.ok_or(Error::Disconnected)??,
             };
+            last_activity = Instant::now();
             match frame {
                 Message::Text(text) => {
                     let started = Instant::now();
@@ -195,6 +236,29 @@ impl Session {
                             let mut view = books.apply(message, received_ms, generation)?;
                             let applied = tracing.then(std::time::Instant::now);
                             view.received_at = started.into_std();
+                            if probing && !ready_reported && first_books.insert(view.symbol.clone())
+                            {
+                                self.metrics.latency_trace.push(
+                                    crate::latency::Sample::FirstBook {
+                                        generation,
+                                        symbol: view.symbol.clone(),
+                                        elapsed_ns: crate::latency::ns(
+                                            subscription_started.elapsed(),
+                                        ),
+                                    },
+                                )?;
+                            }
+                            if probing && !ready_reported && books.ready() {
+                                ready_reported = true;
+                                self.metrics.latency_trace.push(
+                                    crate::latency::Sample::BooksReady {
+                                        generation,
+                                        elapsed_ns: crate::latency::ns(
+                                            subscription_started.elapsed(),
+                                        ),
+                                    },
+                                )?;
+                            }
                             self.metrics.book_updates.fetch_add(1, Ordering::Relaxed);
                             if let (Some(decode_started), Some(decoded), Some(applied)) =
                                 (decode_started, decoded_at, applied)
@@ -243,7 +307,27 @@ impl Session {
                         .await
                         .map_err(|_| Error::Disconnected)??;
                 }
-                Message::Pong(_) => {}
+                Message::Pong(data) => {
+                    if outstanding
+                        .as_ref()
+                        .is_some_and(|(_, payload, _, _)| payload.as_slice() == data.as_ref())
+                    {
+                        let (sequence, _, sent, active_at_send) =
+                            outstanding.take().expect("matched probe");
+                        self.metrics
+                            .latency_trace
+                            .push(crate::latency::Sample::PingRtt {
+                                active_at_send,
+                                active_at_receive: self
+                                    .metrics
+                                    .polling_active
+                                    .load(Ordering::Relaxed),
+                                generation,
+                                sequence,
+                                elapsed_ns: crate::latency::ns(sent.elapsed()),
+                            })?;
+                    }
+                }
                 Message::Close(_) => return Err(Error::Disconnected),
                 _ => return Err(Error::Protocol("unsupported market frame".into())),
             }

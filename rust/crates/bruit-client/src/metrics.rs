@@ -2,7 +2,7 @@ use hdrhistogram::Histogram;
 use serde::Serialize;
 use std::sync::{
     Mutex,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 #[derive(Default)]
 pub struct Metrics {
@@ -22,6 +22,8 @@ pub struct Metrics {
     delivery: Mutex<Option<Histogram<u64>>>,
     arrivals: Mutex<Option<Vec<Arrival>>>,
     stages: Mutex<Option<Vec<StageSample>>>,
+    pub latency_trace: crate::latency::Trace,
+    pub polling_active: AtomicBool,
 }
 #[derive(Debug, Serialize)]
 pub struct Arrival {

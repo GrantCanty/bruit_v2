@@ -23,6 +23,12 @@ pub struct Config {
     pub stage_trace_capacity: usize,
     /// Keep the collect executor active while idle; uses one CPU core.
     pub busy_poll: bool,
+    pub latency_trace_capacity: usize,
+    pub tcp_nodelay: bool,
+    /// Zero disables active WebSocket control-frame probes.
+    pub latency_probe_interval_ms: u64,
+    /// Diagnostic-only alternation of active/parked executor periods.
+    pub latency_polling_cycle_ms: u64,
     pub idle_timeout_ms: u64,
     pub snapshot_timeout_ms: u64,
     pub max_event_age_ms: u64,
@@ -80,6 +86,10 @@ impl Default for Config {
             arrival_trace_capacity: 0,
             stage_trace_capacity: 0,
             busy_poll: false,
+            latency_trace_capacity: 0,
+            tcp_nodelay: false,
+            latency_probe_interval_ms: 0,
+            latency_polling_cycle_ms: 0,
             idle_timeout_ms: 15_000,
             snapshot_timeout_ms: 15_000,
             max_event_age_ms: 1000,
@@ -170,6 +180,27 @@ impl Config {
         }
         if ![10, 25, 100, 500, 1000].contains(&self.depth) {
             return Err(bad("unsupported book depth"));
+        }
+        if self.latency_polling_cycle_ms > 0
+            && (!self.busy_poll
+                || self.latency_trace_capacity == 0
+                || !(1000..=60000).contains(&self.latency_polling_cycle_ms))
+        {
+            return Err(bad(
+                "polling cycle requires busy_poll, latency trace, and 1000..=60000 ms periods",
+            ));
+        }
+        if self.latency_trace_capacity > 1_000_000 {
+            return Err(bad("latency trace capacity must be 0..=1000000"));
+        }
+        if self.latency_probe_interval_ms > 0
+            && (self.latency_probe_interval_ms < 100
+                || self.latency_probe_interval_ms > 60000
+                || self.latency_trace_capacity == 0)
+        {
+            return Err(bad(
+                "latency probes require a trace and interval 100..=60000 ms",
+            ));
         }
         if self.stage_trace_capacity > 1_000_000 {
             return Err(bad("stage trace capacity must be 0..=1000000"));

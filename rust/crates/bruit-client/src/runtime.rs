@@ -46,6 +46,8 @@ pub struct Report {
     pub arrival_trace: Option<Vec<crate::metrics::Arrival>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stage_trace: Option<Vec<crate::metrics::StageSample>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latency_trace: Option<Vec<crate::latency::Sample>>,
 }
 struct Engine {
     strategy: Box<dyn Strategy>,
@@ -110,6 +112,7 @@ impl Engine {
             metrics: self.metrics.snapshot(),
             arrival_trace: self.metrics.take_arrival_trace(),
             stage_trace: self.metrics.take_stage_trace(),
+            latency_trace: self.metrics.latency_trace.take(),
         }
     }
 }
@@ -303,10 +306,27 @@ pub async fn run(config: Config, mode: Mode, stop: CancellationToken) -> Result<
     // Keep the collect executor active in the opt-in latency profile. Network
     // I/O still uses the normal Tokio/Tungstenite transport and certificate checks.
     let poll_stop = stop.clone();
+    let poll_metrics = metrics.clone();
+    let polling_cycle_ms = config.latency_polling_cycle_ms;
+    metrics
+        .polling_active
+        .store(config.busy_poll, Ordering::Relaxed);
     let mut poll_task = config.busy_poll.then(|| {
         tokio::spawn(async move {
+            let cycle_epoch = std::time::Instant::now();
+            let mut was_active = true;
             while !poll_stop.is_cancelled() {
-                yield_local().await;
+                let active = polling_cycle_ms == 0 || (cycle_epoch.elapsed().as_millis() / polling_cycle_ms as u128).is_multiple_of(2);
+                if was_active != active {
+                    poll_metrics.polling_active.store(active, Ordering::Relaxed);
+                    was_active = active;
+                }
+                if active { yield_local().await; }
+                else {
+                    let elapsed = cycle_epoch.elapsed().as_millis();
+                    let remaining = polling_cycle_ms as u128 - elapsed % polling_cycle_ms as u128;
+                    tokio::select! { _ = poll_stop.cancelled() => {}, _ = tokio::time::sleep(Duration::from_millis(remaining as u64)) => {} }
+                }
             }
             Ok(())
         })
@@ -337,6 +357,11 @@ pub async fn run(config: Config, mode: Mode, stop: CancellationToken) -> Result<
                     let Some(view)=view else{return Ok(());};
                     let dequeued = std::time::Instant::now();
                     metrics.trace_dequeue(&view, dequeued)?;
+                    if config.latency_trace_capacity > 0 {
+                        let delivery = crate::latency::ns(dequeued.duration_since(view.received_at));
+                        let age = view.exchange_ms.map(|t| view.received_ms as i128 - t as i128);
+                        metrics.latency_trace.push(crate::latency::Sample::Freshness { active_at_consumer: metrics.polling_active.load(Ordering::Relaxed), generation: view.generation, sequence: view.sequence, symbol: view.symbol.clone(), exchange_ms: view.exchange_ms, received_ms: view.received_ms, local_delivery_ns: delivery, exchange_to_frame_ms: age, exchange_to_consumer_ms: age.map(|v| v + delivery as i128 / 1_000_000) })?;
+                    }
                     metrics.observe_delivery(dequeued.duration_since(view.received_at).as_nanos().min(u64::MAX as u128) as u64);
                     if view.generation!=epoch.load(Ordering::SeqCst) || !view.fresh(config.max_event_age_ms) {metrics.stale_events.fetch_add(1,Ordering::Relaxed);engine.paper.cancel_pending();continue;}
                     engine.process(&view)?;

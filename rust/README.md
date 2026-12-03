@@ -493,3 +493,40 @@ make feed-server CAPTURE=path/to/capture.jsonl
 ```
 
 The default package is `bruit-client`, preserving existing `cargo run --manifest-path rust/Cargo.toml -- collect ...` commands. Select the server explicitly with `-p bruit-replay-server`; select the book example with `-p bruit-core --example book_bench`.
+
+## Connection latency diagnostics
+
+Opt-in collect diagnostics record protocol WebSocket ping/pong RTT, combined
+DNS/TCP/TLS/WebSocket connection time, subscription-to-first-valid-book time,
+and signed exchange-timestamp age alongside local frame-to-consumer delivery.
+Configure `latency_trace_capacity = 1000000` and
+`latency_probe_interval_ms = 1000`; both default to zero (disabled). Trace
+capacity exhaustion fails explicitly. Timestamp ages retain negative values.
+RTT includes peer handling and client scheduling; it is not matching-engine RTT.
+
+Run three sequential active/parked/active captures into a new directory:
+
+```sh
+make connection-latency OUTPUT=/tmp/bruit-connection-new FEED_SECONDS=60
+```
+
+For alternating active/parked periods on one connection:
+
+```sh
+make connection-latency OUTPUT=/tmp/bruit-cycle-new FEED_SECONDS=100 CONNECTION_FLAGS="--single-active --polling-cycle-ms 20000"
+```
+
+`latency_polling_cycle_ms` is a diagnostic setting requiring `busy_poll = true`
+and tracing. Active polling consumes one CPU core. `tcp_nodelay` defaults to
+false; `CONNECTION_FLAGS="--nodelay-comparison"` tests on/off/on independently.
+The analyzer derives clock-offset intervals from subscription acknowledgments,
+without assuming symmetric network delays. Corrected ages depend on stable local
+clock and consistent exchange book/acknowledgment clocks, and do not isolate
+one-way network transit. Raw recordings, traces, and analysis remain in OUTPUT.
+
+The [measured baseline](validation/2026-12-03-connection-latency.json) includes
+six 60-second captures and a 100-second same-connection control. In that control,
+active/parked local delivery p99 was 37/242 µs, while protocol RTT medians were
+43/47 ms. TCP_NODELAY showed no consistent median improvement. Clock checks
+indicated the local clock was roughly 0.46–0.48 seconds behind the remote clocks;
+uncorrected timestamp ages therefore cannot establish feed transit time.

@@ -5,7 +5,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cli_drains_buffered_bursts_and_shuts_down_in_both_polling_profiles() {
-    for busy in [false, true] {
+    for (busy, cycle, seconds) in [(false, 0, "1"), (true, 0, "1"), (true, 1000, "3")] {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
         let server = tokio::spawn(async move {
@@ -41,13 +41,13 @@ async fn cli_drains_buffered_bursts_and_shuts_down_in_both_polling_profiles() {
         std::fs::create_dir(&root).unwrap();
         let config = root.join("config.toml");
         let capture = root.join("capture.jsonl");
-        std::fs::write(&config, format!("symbols = [\"TEST/USD\"]\nwebsocket_url = {url:?}\nmax_event_age_ms = 18446744073709551615\narrival_trace_capacity = 1000\nstage_trace_capacity = 1000\nbusy_poll = {busy}\n")).unwrap();
+        std::fs::write(&config, format!("symbols = [\"TEST/USD\"]\nwebsocket_url = {url:?}\nmax_event_age_ms = 18446744073709551615\narrival_trace_capacity = 1000\nstage_trace_capacity = 1000\nlatency_trace_capacity = 1000\nlatency_probe_interval_ms = 100\nlatency_polling_cycle_ms = {cycle}\nbusy_poll = {busy}\n")).unwrap();
         let output = tokio::task::spawn_blocking(move || {
             std::process::Command::new(env!("CARGO_BIN_EXE_bruit"))
                 .arg("--config")
                 .arg(config)
                 .arg("collect")
-                .args(["--duration-secs", "1", "--record"])
+                .args(["--duration-secs", seconds, "--record"])
                 .arg(capture)
                 .output()
                 .unwrap()
@@ -68,6 +68,27 @@ async fn cli_drains_buffered_bursts_and_shuts_down_in_both_polling_profiles() {
         let stages = report["stage_trace"].as_array().unwrap();
         assert_eq!(stages.len(), 300);
         assert_eq!(stages[0]["frame_id"], 2);
+        let network = report["latency_trace"].as_array().unwrap();
+        assert_eq!(
+            network.iter().filter(|s| s["kind"] == "freshness").count(),
+            300
+        );
+        assert_eq!(
+            network
+                .iter()
+                .filter(|s| s["kind"] == "books_ready")
+                .count(),
+            1
+        );
+        assert!(network.iter().any(|s| s["kind"] == "ping_rtt"));
+        assert!(network.iter().any(|s| s["kind"] == "connected"));
+        if cycle > 0 {
+            assert!(
+                network
+                    .iter()
+                    .any(|s| s["kind"] == "ping_rtt" && s["active_at_send"] == false)
+            );
+        }
         let observed = bruit_replay_server::Capture::load(&root.join("capture.jsonl")).unwrap();
         assert_eq!(observed.summary.book_events, 300);
         server.await.unwrap();

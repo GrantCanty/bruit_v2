@@ -3,6 +3,7 @@ pub use bruit_core::{book, market};
 pub mod config;
 pub mod error;
 pub mod execution;
+pub mod latency;
 pub mod live;
 pub mod metrics;
 pub mod recording;
