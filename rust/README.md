@@ -46,7 +46,7 @@ adding database calls to the book update path.
 Run commands from the repository root (or use the built `rust/target/release/bruit`):
 
 ```sh
-cargo build --locked --release --manifest-path rust/Cargo.toml
+cargo build --locked --release --workspace --manifest-path rust/Cargo.toml
 cargo run --release --manifest-path rust/Cargo.toml -- --config rust/config/default.toml check
 cargo run --release --manifest-path rust/Cargo.toml -- collect --duration-secs 30 --record market.jsonl
 cargo run --release --manifest-path rust/Cargo.toml -- --config rust/config/default.toml paper
@@ -72,7 +72,7 @@ Additional optional top-level settings include `websocket_url`,
 `private_websocket_url`, `rest_url`, `trades = true`, `candle_interval = 1`,
 `queue_capacity`, `idle_timeout_ms`, `snapshot_timeout_ms`, `max_event_age_ms`,
 `reconnect_min_ms`, `reconnect_max_ms`, `metrics_interval_secs`, and `record_path`.
-The defaults are defined in `src/config.rs`. Optional trade/candle subscriptions
+The defaults are defined in `crates/bruit-client/src/config.rs`. Optional trade/candle subscriptions
 are decoded, counted, and recorded; the included strategy consumes book quotes.
 
 Credentials are read only for authenticated commands from `KRAKEN_API_KEY` and
@@ -470,3 +470,26 @@ This does not identify OS/socket/framing contributions or measure decoding cost.
 Evidence: `validation/2026-12-03-tokio-receiver.json`; detailed sender/receiver
 traces are stored locally under ignored
 `validation/captures/tokio-receiver-compare-20261203/`.
+
+
+## Workspace layout
+
+The Rust workspace has three packages:
+
+- `crates/bruit-core`: shared order-book logic, market views, stage-timing types, and exact capture envelopes/parsing. It has no client/server or HTTP/WebSocket dependencies.
+- `crates/bruit-client`: Kraken networking, collection/trading runtime, metrics, and the bounded recording writer. Produces `bruit`.
+- `crates/bruit-replay-server`: capture inspection, pacing, local WebSocket serving, and receiver controls. Produces `bruit-feed`.
+
+Both applications depend on the shared core. Neither application has a production dependency on the other. The client uses the replay package only in integration tests.
+
+Fixtures, configuration, validation evidence, and cross-package Python tools stay under the workspace root. Each package owns its unit/integration tests and examples. All packages share `rust/Cargo.lock` and `rust/target`, so executable paths used by validation tools remain unchanged.
+
+```sh
+make build                 # Both executables
+make test                  # All workspace tests
+make check                 # Workspace formatting and Clippy
+make bench                 # Shared book benchmark
+make feed-server CAPTURE=path/to/capture.jsonl
+```
+
+The default package is `bruit-client`, preserving existing `cargo run --manifest-path rust/Cargo.toml -- collect ...` commands. Select the server explicitly with `-p bruit-replay-server`; select the book example with `-p bruit-core --example book_bench`.

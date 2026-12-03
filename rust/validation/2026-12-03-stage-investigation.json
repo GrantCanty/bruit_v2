@@ -1,0 +1,167 @@
+{
+  "source": {
+    "messages": 35139,
+    "book_events": 35078,
+    "symbols": [
+      "BTC/USD",
+      "ETH/USD"
+    ],
+    "depth": 10,
+    "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+    "timing_source": "monotonic_ns",
+    "span_ns": 59650734708,
+    "peak_messages_per_millisecond": 52,
+    "last_quotes": {
+      "BTC/USD": {
+        "bid": {
+          "price": "57132.1",
+          "quantity": "0.00010000"
+        },
+        "ask": {
+          "price": "57147.6",
+          "quantity": "0.15601410"
+        }
+      },
+      "ETH/USD": {
+        "bid": {
+          "price": "1589.93",
+          "quantity": "0.33343386"
+        },
+        "ask": {
+          "price": "1590.36",
+          "quantity": "0.25154062"
+        }
+      }
+    }
+  },
+  "capture_sha256": "abc2c9923eb63d30e5c786cb55125d3957ce66191eebda18b4980a8808bd0f31",
+  "offline_trials": [
+    {
+      "depth": 10,
+      "symbols": [
+        "BTC/USD",
+        "ETH/USD"
+      ],
+      "requested_updates": 100000,
+      "processed_updates": 100000,
+      "elapsed_seconds": 0.317534834,
+      "updates_per_second": 314926.07831492275,
+      "mean_ns": 3175.34834,
+      "p50_ns": 3125,
+      "p95_ns": 3501,
+      "p99_ns": 3583,
+      "max_ns": 60063,
+      "recording": false,
+      "stage_timing": false,
+      "decode_p99_ns": null,
+      "book_view_p99_ns": null,
+      "recorder_overloaded": false
+    },
+    {
+      "depth": 10,
+      "symbols": [
+        "BTC/USD",
+        "ETH/USD"
+      ],
+      "requested_updates": 100000,
+      "processed_updates": 100000,
+      "elapsed_seconds": 0.32464425,
+      "updates_per_second": 308029.4815016745,
+      "mean_ns": 3246.4425,
+      "p50_ns": 3167,
+      "p95_ns": 3543,
+      "p99_ns": 3667,
+      "max_ns": 49695,
+      "recording": false,
+      "stage_timing": true,
+      "decode_p99_ns": 1458,
+      "book_view_p99_ns": 2251,
+      "recorder_overloaded": false
+    },
+    {
+      "depth": 10,
+      "symbols": [
+        "BTC/USD",
+        "ETH/USD"
+      ],
+      "requested_updates": 100000,
+      "processed_updates": 100000,
+      "elapsed_seconds": 0.326316166,
+      "updates_per_second": 306451.25929801463,
+      "mean_ns": 3263.16166,
+      "p50_ns": 3167,
+      "p95_ns": 3543,
+      "p99_ns": 3709,
+      "max_ns": 75135,
+      "recording": false,
+      "stage_timing": true,
+      "decode_p99_ns": 1500,
+      "book_view_p99_ns": 2209,
+      "recorder_overloaded": false
+    },
+    {
+      "depth": 10,
+      "symbols": [
+        "BTC/USD",
+        "ETH/USD"
+      ],
+      "requested_updates": 100000,
+      "processed_updates": 100000,
+      "elapsed_seconds": 0.342953542,
+      "updates_per_second": 291584.68350211706,
+      "mean_ns": 3429.53542,
+      "p50_ns": 3125,
+      "p95_ns": 3501,
+      "p99_ns": 6003,
+      "max_ns": 6598655,
+      "recording": false,
+      "stage_timing": false,
+      "decode_p99_ns": null,
+      "book_view_p99_ns": null,
+      "recorder_overloaded": false
+    }
+  ],
+  "socket_validation": "blocked: sandbox denies loopback bind (EPERM); attempted live capture received zero messages",
+  "initial_capture_log": "rust/validation/captures/stage-investigation-20261203/initial/live-client.log",
+  "live_replay_comparability": "unverified",
+  "limitations": [
+    "Offline stage timing adds clock reads only, not the full streaming trace/channel overhead.",
+    "No new Kraken data or network replay measurements were obtained in this sandbox.",
+    "Existing payload and CRC fidelity remains supported by prior evidence; startup pacing fix has not been socket-tested."
+  ],
+  "implemented_fixes": [
+    "Start replay epoch after allocating all trace/statistics vectors.",
+    "Reject payload/order, book-count or final-quote fidelity failures instead of only reporting them."
+  ],
+  "instrumentation": {
+    "enabled_by_default": false,
+    "config": "stage_trace_capacity",
+    "stages": [
+      "preparation",
+      "decode",
+      "book_view",
+      "publish_preparation",
+      "enqueue_attempt_to_dequeue"
+    ],
+    "event_keys": [
+      "generation",
+      "sequence",
+      "frame_id"
+    ],
+    "bounded": true,
+    "overflow": "fatal"
+  },
+  "validation": {
+    "release_bins_examples": "passed",
+    "cargo_fmt": "passed",
+    "cargo_clippy_all_targets_deny_warnings": "passed",
+    "socket_free_rust_tests_passed": 34,
+    "python_tests_passed": 6,
+    "full_rust_suite": "blocked: 5 feed_replay tests failed at bind with EPERM; later socket tests did not execute",
+    "three_capture_runner": "preflight failed; additional captures correctly not attempted",
+    "verification_manifest": "rust/validation/captures/stage-investigation-20261203/verification-attempt/verification.json"
+  },
+  "resume_command": "make kraken-replay-verify OUTPUT=rust/validation/captures/kraken-stage-verification-new FEED_SECONDS=60 REPLAY_FLAGS=--busy-poll",
+  "followup_report": "rust/validation/2026-12-03-live-stage-followup.json",
+  "current_status": "Networking is now enabled; all 49 Rust tests pass. Fresh live/replay comparison completed but failed timing/stage equivalence. See followup report."
+}

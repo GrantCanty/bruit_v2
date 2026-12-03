@@ -1,0 +1,90 @@
+{
+  "status": "all three fresh native-calibrated performance validations passed",
+  "instances": [
+    {
+      "instance": 1,
+      "book_events": 24757,
+      "live_delivery_p99_us": 48.084,
+      "control_delivery_p99_us": 49.75,
+      "replay_delivery_p99_us": [
+        51.458,
+        56.208
+      ],
+      "live_median_us": 7.958,
+      "replay_medians_us": [
+        6.541,
+        6.583
+      ],
+      "native_equivalence_accepted": true,
+      "strict_100us_precision_accepted": false,
+      "capture_sha256": "8c4db7a22cacb7fbc8ccf95af2ff39be371a70235d24e9dcc1b787962281032b"
+    },
+    {
+      "instance": 2,
+      "book_events": 28566,
+      "live_delivery_p99_us": 43.709,
+      "control_delivery_p99_us": 45.083,
+      "replay_delivery_p99_us": [
+        46.459,
+        53.459
+      ],
+      "live_median_us": 7.333,
+      "replay_medians_us": [
+        6.583,
+        6.292
+      ],
+      "native_equivalence_accepted": true,
+      "strict_100us_precision_accepted": false,
+      "capture_sha256": "2f4ab5ff7a40eb9940d35b6a9ec1670c64e4900f3e8e25b11b2f83be5d4707b1"
+    },
+    {
+      "instance": 3,
+      "book_events": 26642,
+      "live_delivery_p99_us": 41.75,
+      "control_delivery_p99_us": 41.625,
+      "replay_delivery_p99_us": [
+        52.542,
+        52.042
+      ],
+      "live_median_us": 7.625,
+      "replay_medians_us": [
+        6.5,
+        6.5
+      ],
+      "native_equivalence_accepted": true,
+      "strict_100us_precision_accepted": false,
+      "capture_sha256": "50f31f1322437a1ba08ea76997d157e16556a6396fa88bb4f1d756263bcbbee5"
+    }
+  ],
+  "verification": {
+    "status": "passed",
+    "requested_captures": 3,
+    "trials": [
+      {
+        "output": "/Users/cheoso/bruit_v2/rust/validation/captures/native-qualified-20261203-final/capture-1",
+        "exit_code": 0,
+        "accepted": true
+      },
+      {
+        "output": "/Users/cheoso/bruit_v2/rust/validation/captures/native-qualified-20261203-final/capture-2",
+        "exit_code": 0,
+        "accepted": true
+      },
+      {
+        "output": "/Users/cheoso/bruit_v2/rust/validation/captures/native-qualified-20261203-final/capture-3",
+        "exit_code": 0,
+        "accepted": true
+      }
+    ]
+  },
+  "limitations": [
+    "Active collect polling consumes one CPU core.",
+    "Native-calibrated performance equivalence is distinct from exact 100-us schedule reproduction; strict precision results remain false and retained."
+  ],
+  "fixes": [
+    "Collect consumer runs as a scheduled task on one executor with cooperative producer fairness.",
+    "Optional active polling controls idle/wakeup state in both native and replay clients.",
+    "Recorder serialization and file writes run on a dedicated blocking writer with bounded queue and final flush/fsync.",
+    "Replay epoch starts after trace allocation; content mismatches fail validation; shutdown discards are accounted separately."
+  ]
+}

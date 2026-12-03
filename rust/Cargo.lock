@@ -146,13 +146,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "bruit-core"
+name = "bruit-client"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bruit-core",
+ "bruit-replay-server",
  "chrono",
  "clap",
- "crc32fast",
  "futures-util",
  "hdrhistogram",
  "hmac",
@@ -169,6 +170,36 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "uuid",
+]
+
+[[package]]
+name = "bruit-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "crc32fast",
+ "hdrhistogram",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "bruit-replay-server"
+version = "0.1.0"
+dependencies = [
+ "bruit-core",
+ "clap",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
  "uuid",
 ]
 

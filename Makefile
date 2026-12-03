@@ -1,17 +1,17 @@
 .PHONY: build check test bench demo soak capture-bench private-check
 
 build:
-	cargo build --locked --release --bins --manifest-path rust/Cargo.toml
+	cargo build --locked --release --workspace --bins --manifest-path rust/Cargo.toml
 
 check:
-	cargo fmt --manifest-path rust/Cargo.toml -- --check
-	cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+	cargo fmt --all --manifest-path rust/Cargo.toml -- --check
+	cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
 
 test:
-	cargo test --locked --manifest-path rust/Cargo.toml
+	cargo test --locked --workspace --manifest-path rust/Cargo.toml
 
 bench:
-	cargo run --release --manifest-path rust/Cargo.toml --example book_bench -- 1000000
+	cargo run --release --manifest-path rust/Cargo.toml -p bruit-core --example book_bench -- 1000000
 
 demo:
 	cargo run --release --manifest-path rust/Cargo.toml -- --config rust/config/replay-demo.toml replay rust/fixtures/demo.jsonl
@@ -40,13 +40,19 @@ REPLAY_SPIN_US ?= 1000
 REPLAY_FLAGS ?=
 SAVED_CAPTURE_ARG = $(if $(CAPTURE),--capture "$(CAPTURE)",)
 
-.PHONY: saved-feed-compare feed-server
+.PHONY: saved-feed-compare kraken-replay-verify feed-server
 saved-feed-compare: build
+	cargo build --locked --release --manifest-path rust/Cargo.toml --example validate_workload
 	python3 rust/tools/compare_saved_feed.py --bin-dir "$(FEED_BIN_DIR)" --output "$(OUTPUT)" --seconds $(FEED_SECONDS) --depth $(DEPTH) --spin-us $(REPLAY_SPIN_US) $(SAVED_CAPTURE_ARG) $(REPLAY_FLAGS)
+
+# First capture must pass before two further independent live validations.
+kraken-replay-verify: build
+	cargo build --locked --release --manifest-path rust/Cargo.toml --example validate_workload
+	python3 rust/tools/verify_kraken_replay.py --bin-dir "$(FEED_BIN_DIR)" --output "$(OUTPUT)" --seconds $(FEED_SECONDS) --depth $(DEPTH) --spin-us $(REPLAY_SPIN_US) $(REPLAY_FLAGS)
 
 feed-server:
 	@test -n "$(CAPTURE)" || (echo 'Set CAPTURE to a recorded JSONL file'; exit 1)
-	cargo run --locked --release --manifest-path rust/Cargo.toml --bin bruit-feed -- serve --capture "$(CAPTURE)" --mode saved --spin-us $(REPLAY_SPIN_US) $(REPLAY_FLAGS)
+	cargo run --locked --release --manifest-path rust/Cargo.toml -p bruit-replay-server --bin bruit-feed -- serve --capture "$(CAPTURE)" --mode saved --spin-us $(REPLAY_SPIN_US) $(REPLAY_FLAGS)
 
 RECEIVER_ROUNDS ?= 2
 .PHONY: receiver-compare

@@ -1,0 +1,10 @@
+{
+  "purpose": "workspace separation cross-executable functional smoke; fixed pacing, not a latency equivalence trial",
+  "book_events": 24757,
+  "messages": 24819,
+  "payloads_and_order_match": true,
+  "final_quotes_match": true,
+  "reconnects": 0,
+  "queue_overflows": 0,
+  "artifacts": "/var/folders/h0/pzm07l6x5n7181rc09xppl940000gn/T/bruit-workspace-smoke-r8oe80w1"
+}

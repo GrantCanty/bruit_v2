@@ -1,12 +1,15 @@
-[package]
-name = "bruit-core"
+[workspace]
+resolver = "3"
+members = ["crates/bruit-core", "crates/bruit-client", "crates/bruit-replay-server"]
+default-members = ["crates/bruit-client"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false
-default-run = "bruit"
 
-[dependencies]
+[workspace.dependencies]
 crc32fast = "1"
 rust_decimal = { version = "1", features = ["serde-str"] }
 serde = { version = "1", features = ["derive"] }
@@ -29,7 +32,4 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 
-[[bin]]
-name = "bruit"
-path = "src/main.rs"
-
+bruit-core = { path = "crates/bruit-core" }
