@@ -1,0 +1,254 @@
+{
+  "status": "Completed user-shortened public paper soak; bounded functional checks passed; strict zero-stale freshness failed; original 24-hour target not completed",
+  "user_duration_scope": "User accepted a few hours instead of requiring 24 hours; user sent SIGINT after the sandbox denied the assistant signal attempt.",
+  "original_monitor_results_preserved": {
+    "status": "failed",
+    "cases": [
+      {
+        "name": "paper-100",
+        "seconds_requested": 86400,
+        "elapsed_seconds": 16023.308130541991,
+        "command": [
+          "/Users/cheoso/bruit_v2/rust/validation/captures/runtime-day-20261203/bin/bruit",
+          "--json-logs",
+          "--config",
+          "/Users/cheoso/bruit_v2/rust/validation/captures/runtime-day-20261203/run/paper-100.toml",
+          "paper",
+          "--duration-secs",
+          "86400"
+        ],
+        "returncode": 0,
+        "failure_reasons": [],
+        "accepted": false,
+        "functional_accepted": false,
+        "freshness_accepted": false,
+        "recording": false,
+        "resource_samples": 535,
+        "resources": {
+          "peak_rss_kib": 8064.0,
+          "peak_rss_median_growth_after_warmup_kib": 208.0,
+          "last_user_cpu_us": 420667196,
+          "last_system_cpu_us": 251442540
+        },
+        "report": {
+          "mode": "paper",
+          "events": 11703464,
+          "events_by_symbol": {
+            "BTC/USD": 5451852,
+            "ETH/USD": 6251612
+          },
+          "equity": "9949.99068467607894",
+          "pnl": "-50.00931532392106",
+          "rejected_orders": 15277,
+          "canceled_orders": 1382,
+          "portfolio": {
+            "cash": "9949.99068467607894",
+            "positions": {
+              "BTC/USD": {
+                "quantity": "0.0000",
+                "average_cost": "0"
+              },
+              "ETH/USD": {
+                "quantity": "0.0000",
+                "average_cost": "0"
+              }
+            },
+            "realized_pnl": "-50.00931532392106",
+            "fees": "48.58461848502106",
+            "fills": 7674,
+            "initial_equity": "10000",
+            "peak_equity": "10000",
+            "max_drawdown": "50.00931532392106",
+            "marks": {
+              "BTC/USD": "53591.1",
+              "ETH/USD": "1629.27"
+            },
+            "day": 20790,
+            "day_start_equity": "10000"
+          },
+          "metrics": {
+            "messages": 11783758,
+            "trades": 0,
+            "candles": 0,
+            "book_updates": 11767969,
+            "reconnects": 1,
+            "invalidations": 2,
+            "queue_overflows": 0,
+            "stale_events": 64505,
+            "shutdown_events": 0,
+            "rejected_orders": 15277,
+            "fills": 7674,
+            "recorded": 0,
+            "processing_p50_ns": 19263,
+            "processing_p95_ns": 49855,
+            "processing_p99_ns": 90687,
+            "processing_max_ns": 75759615,
+            "delivery_p50_ns": 31471,
+            "delivery_p99_ns": 647167,
+            "delivery_max_ns": 79429631
+          },
+          "process_resources": {
+            "peak_rss_bytes": 8257536,
+            "user_cpu_us": 420667196,
+            "system_cpu_us": 251442540
+          }
+        },
+        "inventory": null,
+        "replays": null,
+        "checks": {
+          "both_symbols_received": true,
+          "no_queue_overflows": true,
+          "no_stale_events": false,
+          "books_accounted": true,
+          "fills_accounted": true,
+          "duration_completed": false,
+          "resource_samples_present": true,
+          "rss_growth_within_64_mib": true
+        },
+        "capture_freshness": null
+      }
+    ],
+    "binary_sha256": "43c5064ea4bb1b37fed231e1a6f6fc7a7e79c9cbdca3f5a3b19213f33d816369",
+    "limits": {
+      "rss_mib": 512,
+      "capture_mib_per_case": 2048,
+      "log_mib_per_case": 32,
+      "post_warmup_rss_growth_mib": 64
+    },
+    "limitations": [
+      "Resource samples measure the process peak RSS high-water mark, not current RSS or proof of no leak.",
+      "A monitoring gap fails uninterrupted-soak acceptance.",
+      "Native disconnects may recover; reconnect count is reported, not required to be zero.",
+      "Paper mode exercises software mechanics only; this is not strategy evaluation."
+    ],
+    "functional_status": "failed",
+    "freshness_status": "failed"
+  },
+  "bounded_assessment": {
+    "minimum_seconds": 10800,
+    "observed_monitor_seconds": 16023.308130541991,
+    "duration_description": "Approximately 4 hours 27 minutes, including monitor polling granularity; not claimed as 24 hours.",
+    "checks": {
+      "both_symbols_received": true,
+      "no_queue_overflows": true,
+      "books_accounted": true,
+      "fills_accounted": true,
+      "resource_samples_present": true,
+      "rss_growth_within_64_mib": true,
+      "minimum_three_hours": true,
+      "clean_exit": true,
+      "no_monitor_limit_or_gap": true
+    },
+    "functional_accepted": true,
+    "freshness_accepted": false,
+    "stale_fraction_percent": 0.5481404650199198,
+    "accounting": {
+      "book_updates": 11767969,
+      "consumer_events": 11703464,
+      "stale_rejections": 64505,
+      "shutdown_discards": 0,
+      "unaccounted_books": 0
+    },
+    "peak_rss_mib": 7.875,
+    "median_peak_rss_growth_after_warmup_kib": 208.0,
+    "mean_cpu_percent_of_one_core": 4.194575368109493
+  },
+  "risk_guard_observation": {
+    "configured_daily_loss_limit": "50 (default in pinned source; no override in this run config)",
+    "first_sample_at_or_below_limit": "2026-12-03T20:02:48.997318Z",
+    "last_sample": "2026-12-03T22:55:48.929178Z",
+    "fills_first_last": [
+      7674,
+      7674
+    ],
+    "rejections_first_last": [
+      26,
+      15250
+    ],
+    "equity_constant_after_observed_crossing": true,
+    "final_paper_pnl": "-50.00931532392106",
+    "fees": "48.58461848502106",
+    "final_positions_flat": true,
+    "interpretation": "Observed behavior is consistent with the pre-trade daily-loss gate blocking additional buys after the threshold crossing; fees/fill costs can cross the threshold slightly. This is software validation, not strategy performance validation."
+  },
+  "session_lifecycle": [
+    {
+      "timestamp": "2026-12-03T18:29:19.162388Z",
+      "level": "INFO",
+      "fields": {
+        "message": "subscribed to market data",
+        "generation": 1,
+        "symbols": "[\"BTC/USD\", \"ETH/USD\"]"
+      },
+      "target": "bruit_client::session"
+    },
+    {
+      "timestamp": "2026-12-03T19:27:33.521258Z",
+      "level": "WARN",
+      "fields": {
+        "message": "market session lost; rebuilding books",
+        "error": "stream ended or timed out",
+        "generation": 1
+      },
+      "target": "bruit_client::session"
+    },
+    {
+      "timestamp": "2026-12-03T19:27:34.821031Z",
+      "level": "INFO",
+      "fields": {
+        "message": "subscribed to market data",
+        "generation": 3,
+        "symbols": "[\"BTC/USD\", \"ETH/USD\"]"
+      },
+      "target": "bruit_client::session"
+    }
+  ],
+  "artifacts": {
+    "directory": "rust/validation/captures/runtime-day-20261203",
+    "original_results_sha256": "8080c7725312815fc2e85b821808570832f49b1b91f57ef26613bb48bf78293b",
+    "client_report_sha256": "092d7287679a199a508c66dea30782440abbc8abc320ba9fb922281986b8d316",
+    "client_log_sha256": "9d6e879fe011c1444da92e77c8d2ae62133a060d71cd3eb9eca5afa269a67b46",
+    "resource_samples_sha256": "c989bf636a69bc013865a87da8adf47a2e7c8f25a0d832674727252cc679b2c8",
+    "launch": {
+      "status": "running; completion not yet established",
+      "monitor_pid": 94108,
+      "command": [
+        "python3",
+        "/Users/cheoso/bruit_v2/rust/tools/validate_runtime_soak.py",
+        "--bin-dir",
+        "/Users/cheoso/bruit_v2/rust/validation/captures/runtime-day-20261203/bin",
+        "--output",
+        "/Users/cheoso/bruit_v2/rust/validation/captures/runtime-day-20261203/run",
+        "--seconds",
+        "86400",
+        "--depths",
+        "100",
+        "--modes",
+        "paper",
+        "--sample-seconds",
+        "30"
+      ],
+      "started_utc": "2026-12-03T18:29:18.168618+00:00",
+      "earliest_completion_utc": "2026-12-04T18:29:18.168618+00:00",
+      "source_revision": "6df35272dcb8428d5bd20579541eb5144c365103",
+      "recording": false,
+      "public_paper_only": true,
+      "directory": "/Users/cheoso/bruit_v2/rust/validation/captures/runtime-day-20261203"
+    }
+  },
+  "limitations": [
+    "Raw continuous recording was disabled, so this run cannot establish exact native capture fidelity or replay equality; bounded recorded runs cover those separately.",
+    "The copied binary predates later persistence and reason diagnostics. Those features have separate tests and are not claimed as covered by this long soak.",
+    "The 64505 stale rejections cannot be retroactively separated into generation, local-delay and exchange-age reasons using these old logs.",
+    "The one old generic disconnect remains unclassified; resubscription and subsequent data progress are observed.",
+    "Peak RSS is a high-water mark, not current RSS or proof of no leak.",
+    "The original monitor overall/functional status stays failed because it retains its requested 86400-second duration criterion. Only the separately stated shorter functional assessment passes."
+  ],
+  "validation_closed": [
+    "Graceful exit confirmed with return code 0.",
+    "All consumer/book/fill counters reconciled.",
+    "No queue overflow or shutdown discard.",
+    "Resource and monitoring-gap limits passed.",
+    "Final three-hour-window assessment recorded without relabeling zero-stale or 24-hour failure."
+  ]
+}

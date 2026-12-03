@@ -769,3 +769,19 @@ exceeded three observed hours with no queue overflow, one recovered disconnect
 and recorded stale rejections. Its final graceful-shutdown accounting remains
 pending: the sandbox denied signaling that detached process. The report retains
 this as an ongoing observation, not a completed 24-hour test.
+
+## Final bounded soak outcome
+
+The user stopped the original public/paper soak gracefully after approximately
+4 hours 27 minutes. The [final report](validation/2026-12-03-final-bounded-soak.json)
+records 11,783,758 messages and 11,767,969 validated books: 11,703,464 consumed,
+64,505 rejected as stale, zero unaccounted books and zero shutdown discards.
+There were zero queue overflows and one recovered disconnect. Exit code was 0;
+peak RSS was 7.875 MiB, with about 208 KiB median high-water growth after warmup.
+The demonstration strategy reached its daily-loss gate and fills then stayed
+flat while further intentions were rejected.
+
+The separately stated shorter functional assessment passes. The original
+monitor's 24-hour-duration and zero-stale criteria remain failed and unmodified.
+This was a saved older binary without continuous recording, so newer persistence
+and diagnostic features retain their separate regression/native validations.
