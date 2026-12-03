@@ -22,6 +22,7 @@ initial_cash = "10000"
 fee_bps = "26"
 slippage_bps = "5"
 latency_ms = 10
+max_fill_delay_ms = 1000
 
 [live]
 enabled = false

@@ -199,3 +199,63 @@ Protocol references: [book/checksum](https://docs.kraken.com/exchange/guides/web
 [REST authentication](https://docs.kraken.com/exchange/guides/rest/authentication),
 [order submission](https://docs.kraken.com/api-reference/trading/add-order), and
 [executions](https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/executions).
+
+## Local validation workflow
+
+CI is intentionally out of scope. Use `make check`, `make test` and the following
+local commands. The confirmed validation assets are BTC/USD and ETH/USD, with
+separate depth-10 and depth-100 sessions.
+
+```sh
+make soak OUTPUT=/tmp/bruit-validation-new-run
+make capture-bench CAPTURE=/tmp/bruit-validation-new-run/collect-100.jsonl DEPTH=100
+make private-check
+```
+
+The soak output directory must not already exist. Default durations are 120 seconds
+of collection and 60 seconds of paper operation per depth; override
+`COLLECT_SECONDS` and `PAPER_SECONDS` for longer runs. The runner requires events
+for both assets, flushes raw recordings, replays each capture twice, and compares
+financial state/event counts for determinism. The sample trading decision code is
+disabled in these public runs: this validates the pipeline, not a trading strategy.
+Execution-mechanics tests use explicit deterministic order intentions.
+
+`processing_*_ns` measures local decoding/book processing; `delivery_*_ns` measures
+local frame receipt through consumer delivery, including queueing. Neither measures
+exchange/network latency. Per-symbol event counts help detect silent missing feeds.
+The offline capture benchmark preloads raw book messages and replays them at maximum
+speed, preserving exact decimal tokens and checksums. Its p50/p95/p99/max include
+per-update clock overhead. `--symbols BTC/USD` or `--symbols ETH/USD` isolates an
+asset. `--record /tmp/new-burst.jsonl` adds the bounded production recording path;
+aggregate throughput then includes writer drain/sync. A full recorder stops that
+burst and reports `recorder_overloaded`; prefix throughput is not a sustainable
+capacity claim. These are replay/burst tools, not a fake exchange server.
+
+`private-check` requires the existing credential environment variables but does not
+require live.enabled. It calls only Balance, OpenOrders, GetWebSocketsToken and the
+private execution subscription, waits for a stable synchronized snapshot, then
+closes its stream. Output contains counts/readiness, not credentials or balances.
+It never submits or cancels an order. Readiness is an initial preflight, not proof
+of long-term account-stream reliability. Missing credentials fail before networking.
+Actual private account validation remains pending until credentials are provided
+locally. Do not send API secrets in chat.
+
+Simulated IOC orders now expire if no executable market event arrives within
+`simulation.max_fill_delay_ms` after their configured latency (default 1000 ms).
+Replay envelopes enforce strictly increasing connection generations and reject
+messages outside a connection; raw fixtures remain supported but cannot be mixed
+with envelopes. Order journals reject orphan/duplicate/reused transitions and
+incomplete trailing records rather than silently accepting inconsistent state.
+
+The proposed fake Kraken account/protocol server is deferred. Its eventual scope
+excludes a matching engine. No simulator or CI implementation was added here.
+
+Validation evidence for 2026-12-03 is in
+[`validation/2026-12-03-results.json`](validation/2026-12-03-results.json).
+Four two-asset runs delivered 106,489 book events without reconnects, overflow or
+stale drops and replayed deterministically. Offline bursts exposed recorder queue
+saturation with combined assets. A separate steady depth-100 run measured about
+118 us local-processing p99 and 1.52 ms local frame-to-consumer p99. Those larger
+whole-pipeline values must not be confused with microsecond book-core timings.
+The report records limitations, capture paths/hashes, and pending private-account
+validation; it does not claim production readiness.
