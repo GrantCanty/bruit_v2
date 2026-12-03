@@ -799,3 +799,67 @@ async fn repeated_fault_recovery_records_replayable_generations() {
     assert_eq!((connections, disconnections), (4, 4));
     std::fs::remove_file(path).unwrap();
 }
+
+#[tokio::test]
+async fn slow_consumer_overload_recovers_only_after_a_new_snapshot() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (release, wait) = oneshot::channel();
+    let server = tokio::spawn(async move {
+        for connection in 0..3 {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+            socket.next().await.unwrap().unwrap();
+            if connection == 0 {
+                socket.send(Message::Text(SNAPSHOT.into())).await.unwrap();
+                socket.send(Message::Text(UPDATE.into())).await.unwrap();
+            } else if connection == 1 {
+                socket.send(Message::Text(UPDATE.into())).await.unwrap();
+            } else {
+                socket.send(Message::Text(SNAPSHOT.into())).await.unwrap();
+                let _ = wait.await;
+                break;
+            }
+        }
+    });
+    let metrics = Arc::new(Metrics::default());
+    let epoch = Arc::new(AtomicU64::new(0));
+    let (sender, mut receiver) = mpsc::channel(1);
+    let stop = CancellationToken::new();
+    let task = tokio::spawn(
+        Session::new(
+            config(url),
+            metrics.clone(),
+            epoch.clone(),
+            sender,
+            None,
+            stop.clone(),
+        )
+        .run(),
+    );
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while metrics.queue_overflows.load(Ordering::Relaxed) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let old = receiver.recv().await.unwrap();
+    assert_ne!(old.generation, epoch.load(Ordering::SeqCst));
+    let rebuilt = tokio::time::timeout(Duration::from_secs(3), receiver.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rebuilt.sequence, 1);
+    assert_eq!(rebuilt.generation, epoch.load(Ordering::SeqCst));
+    assert_eq!(metrics.queue_overflows.load(Ordering::Relaxed), 1);
+    assert_eq!(metrics.reconnects.load(Ordering::Relaxed), 2);
+    stop.cancel();
+    let _ = release.send(());
+    tokio::time::timeout(Duration::from_secs(2), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    server.await.unwrap();
+}

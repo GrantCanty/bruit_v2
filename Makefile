@@ -84,3 +84,7 @@ runtime-soak: build
 streaming-capacity: build
 	@test -n "$(CAPTURE)" || (echo 'Set CAPTURE to a complete public-book JSONL capture'; exit 1)
 	python3 rust/tools/validate_streaming_capacity.py --bin-dir "$(FEED_BIN_DIR)" --output "$(OUTPUT)" --captures "$(CAPTURE)" $(CAPACITY_FLAGS)
+
+.PHONY: paper-persistence
+paper-persistence: build
+	python3 rust/tools/validate_paper_persistence.py --bin-dir "$(FEED_BIN_DIR)" --output "$(OUTPUT)" --seconds $(FEED_SECONDS)

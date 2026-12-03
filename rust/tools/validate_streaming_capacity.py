@@ -40,14 +40,16 @@ def repeat_capture(source, destination, repeats):
         output.write('{"kind":"disconnected","generation":1,"received_ms":' + str(index + 2) + '}\n')
 
 
-def trial(binary, root, source, summary, rate, recording, round_index):
+def trial(binary, root, source, summary, rate, recording, round_index, pace='fixed', burst_size=500):
     name = f'{source.stem}-{rate}-{int(recording)}-{round_index}'
     ready = root / (name + '-ready.json')
     sender_report = root / (name + '-server.json')
     command = [str(binary / 'bruit-feed'), 'serve', '--capture', str(source), '--listen', '127.0.0.1:0',
-               '--mode', 'fixed', '--interval-us', str(math.ceil(1_000_000 / rate)),
+               '--mode', pace, '--interval-us', str(math.ceil(1_000_000 / rate)),
+               '--burst-size', str(burst_size), '--burst-gap-ms', str(max(1, math.ceil(burst_size * 1000 / rate))),
                '--spin-us', '0', '--ready-file', str(ready), '--report', str(sender_report)]
-    row = {'source': str(source), 'rate_requested_frames_per_second': rate, 'recording': recording,
+    row = {'source': str(source), 'pace': pace, 'burst_size': burst_size if pace == 'burst' else None,
+           'rate_requested_frames_per_second': rate, 'recording': recording,
            'round': round_index, 'accepted': False, 'server_command': command}
     with (root / (name + '-server.log')).open('w') as log:
         server = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
@@ -112,8 +114,10 @@ def main():
     parser.add_argument('--rates', type=int, nargs='+', default=[1000, 10000, 50000])
     parser.add_argument('--rounds', type=int, default=2)
     parser.add_argument('--repeat-capture', type=int, default=1, help='repeat wire payloads with synthetic monotonic envelope clocks')
+    parser.add_argument('--pace', choices=['fixed', 'burst'], default='fixed')
+    parser.add_argument('--burst-size', type=int, default=500)
     args = parser.parse_args()
-    if args.rounds < 1 or args.repeat_capture < 1 or any(rate < 1 or rate > 1_000_000 for rate in args.rates):
+    if args.rounds < 1 or args.repeat_capture < 1 or args.burst_size < 1 or any(rate < 1 or rate > 1_000_000 for rate in args.rates):
         parser.error('positive rounds and rates 1..1000000 required')
     if len({p.stem for p in args.captures}) != len(args.captures):
         parser.error('capture stems must be unique')
@@ -140,7 +144,7 @@ def main():
         for rate in args.rates:
             for round_index in range(args.rounds):
                 for recording in ([False, True] if round_index % 2 == 0 else [True, False]):
-                    row = trial(binary, root, source, summary, rate, recording, round_index + 1)
+                    row = trial(binary, root, source, summary, rate, recording, round_index + 1, args.pace, args.burst_size)
                     report['trials'].append(row)
                     (root / 'results.json').write_text(json.dumps(report, indent=2) + '\n')
                     print(source.stem, rate, 'recording', recording, 'accepted', row['accepted'], flush=True)
