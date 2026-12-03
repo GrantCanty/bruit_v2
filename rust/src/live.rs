@@ -42,6 +42,8 @@ pub enum JournalEntry {
 pub struct Journal {
     file: File,
     pub pending: BTreeMap<String, OrderIntent>,
+    seen: BTreeSet<String>,
+    accepted: BTreeSet<String>,
 }
 impl Journal {
     pub fn open(path: &Path) -> Result<Self> {
@@ -53,42 +55,77 @@ impl Journal {
         file.try_lock()
             .map_err(|_| Error::Config("order journal already in use".into()))?;
         let mut pending = BTreeMap::new();
-        for line in BufReader::new(&file).lines() {
-            let line = line?;
-            if line.is_empty() {
-                return Err(Error::Protocol("empty order journal record".into()));
+        let mut seen = BTreeSet::new();
+        let mut accepted = BTreeSet::new();
+        let mut reader = BufReader::new(&file);
+        let mut line = String::new();
+        while reader.read_line(&mut line)? != 0 {
+            if !line.ends_with('\n') {
+                return Err(Error::Protocol("incomplete order journal record".into()));
             }
             let entry: JournalEntry = serde_json::from_str(&line)?;
-            match entry {
-                JournalEntry::Prepared { id, order, .. } => {
-                    if pending.insert(id, order).is_some() {
-                        return Err(Error::Protocol("duplicate journal intent".into()));
-                    }
-                }
-                JournalEntry::Settled { id, .. } | JournalEntry::Rejected { id } => {
-                    pending.remove(&id);
-                }
-                JournalEntry::Accepted { .. } => {}
-            }
+            transition(&mut pending, &mut seen, &mut accepted, &entry)?;
+            line.clear();
         }
-        Ok(Self { file, pending })
+        Ok(Self {
+            file,
+            pending,
+            seen,
+            accepted,
+        })
     }
     pub fn append(&mut self, entry: &JournalEntry) -> Result<()> {
+        // Validate before touching durable state. Journal updates are outside the
+        // market-data path; copies keep memory unchanged if a write/sync fails.
+        let mut pending = self.pending.clone();
+        let mut seen = self.seen.clone();
+        let mut accepted = self.accepted.clone();
+        transition(&mut pending, &mut seen, &mut accepted, entry)?;
         let mut bytes = serde_json::to_vec(entry)?;
         bytes.push(b'\n');
         self.file.write_all(&bytes)?;
         self.file.sync_data()?;
-        match entry {
-            JournalEntry::Prepared { id, order, .. } => {
-                self.pending.insert(id.clone(), order.clone());
-            }
-            JournalEntry::Settled { id, .. } | JournalEntry::Rejected { id } => {
-                self.pending.remove(id);
-            }
-            _ => {}
-        }
+        self.pending = pending;
+        self.seen = seen;
+        self.accepted = accepted;
         Ok(())
     }
+}
+fn transition(
+    pending: &mut BTreeMap<String, OrderIntent>,
+    seen: &mut BTreeSet<String>,
+    accepted: &mut BTreeSet<String>,
+    entry: &JournalEntry,
+) -> Result<()> {
+    let invalid = || Error::Protocol("invalid order journal transition".into());
+    match entry {
+        JournalEntry::Prepared { id, order, .. } => {
+            if id.is_empty()
+                || seen.contains(id)
+                || order.symbol.is_empty()
+                || order.quantity <= Decimal::ZERO
+                || order.limit_price <= Decimal::ZERO
+            {
+                return Err(invalid());
+            }
+            seen.insert(id.clone());
+            pending.insert(id.clone(), order.clone());
+        }
+        JournalEntry::Accepted { id, txid } => {
+            if !pending.contains_key(id) || accepted.contains(id) || txid.is_empty() {
+                return Err(invalid());
+            }
+            accepted.insert(id.clone());
+        }
+        JournalEntry::Settled { id, .. } | JournalEntry::Rejected { id } => {
+            if !pending.contains_key(id) {
+                return Err(invalid());
+            }
+            pending.remove(id);
+            accepted.remove(id);
+        }
+    }
+    Ok(())
 }
 #[derive(Clone)]
 struct Instrument {

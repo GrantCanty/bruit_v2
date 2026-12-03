@@ -172,3 +172,65 @@ fn unknown_exchange_errors_leave_order_outcomes_uncertain() {
         "EService:Unavailable"
     ));
 }
+
+#[tokio::test]
+async fn capture_lifecycle_rejects_messages_outside_connections_and_reused_generations() {
+    let path = temp();
+    let config = Config {
+        symbols: vec!["TEST/USD".into()],
+        ..Config::default()
+    };
+    let snapshot: serde_json::Value = serde_json::from_str(&fixture("snapshot")).unwrap();
+    let connect = serde_json::json!({"kind":"connected","generation":1,"received_ms":1});
+    let disconnect = serde_json::json!({"kind":"disconnected","generation":1,"received_ms":2});
+    let message =
+        serde_json::json!({"kind":"message","generation":1,"received_ms":3,"message":snapshot});
+    for input in [
+        format!("{message}\n"),
+        format!("{connect}\n{disconnect}\n{message}\n"),
+        format!(
+            "{connect}\n{disconnect}\n{}\n",
+            serde_json::json!({"kind":"connected","generation":1,"received_ms":3})
+        ),
+    ] {
+        tokio::fs::write(&path, input).await.unwrap();
+        assert!(runtime::replay(&config, &path).await.is_err());
+    }
+    tokio::fs::remove_file(path).await.unwrap();
+}
+#[test]
+fn journal_rejects_orphan_transitions_reused_ids_and_torn_records() {
+    use bruit_core::{
+        live::{Journal, JournalEntry},
+        strategy::{OrderIntent, Side},
+    };
+    let path = temp();
+    let mut journal = Journal::open(&path).unwrap();
+    assert!(
+        journal
+            .append(&JournalEntry::Accepted {
+                id: "missing".into(),
+                txid: "OID".into()
+            })
+            .is_err()
+    );
+    let prepared = JournalEntry::Prepared {
+        id: "id".into(),
+        order: OrderIntent {
+            symbol: "TEST/USD".into(),
+            side: Side::Buy,
+            quantity: 1.into(),
+            limit_price: 100.into(),
+        },
+        time_ms: 1,
+    };
+    journal.append(&prepared).unwrap();
+    journal
+        .append(&JournalEntry::Rejected { id: "id".into() })
+        .unwrap();
+    assert!(journal.append(&prepared).is_err());
+    drop(journal);
+    std::fs::write(&path, serde_json::to_vec(&prepared).unwrap()).unwrap();
+    assert!(Journal::open(&path).is_err());
+    std::fs::remove_file(path).unwrap();
+}

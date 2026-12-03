@@ -120,14 +120,24 @@ pub async fn open(path: &Path) -> Result<tokio::io::Lines<BufReader<tokio::fs::F
     Ok(BufReader::new(tokio::fs::File::open(path).await?).lines())
 }
 pub fn parse(line: &str, fallback_ms: u64) -> Result<Record> {
-    let raw: serde_json::Value = serde_json::from_str(line)?;
-    if raw.get("kind").is_some() {
-        Ok(serde_json::from_str(line)?)
+    parse_with_format(line, fallback_ms).map(|(record, _)| record)
+}
+pub fn parse_with_format(line: &str, fallback_ms: u64) -> Result<(Record, bool)> {
+    #[derive(Deserialize)]
+    struct Header {
+        kind: Option<String>,
+    }
+    let header: Header = serde_json::from_str(line)?;
+    if header.kind.is_some() {
+        Ok((serde_json::from_str(line)?, true))
     } else {
-        Ok(Record::Message {
-            generation: 1,
-            received_ms: fallback_ms,
-            message: serde_json::value::RawValue::from_string(line.into())?,
-        })
+        Ok((
+            Record::Message {
+                generation: 1,
+                received_ms: fallback_ms,
+                message: serde_json::value::RawValue::from_string(line.into())?,
+            },
+            false,
+        ))
     }
 }

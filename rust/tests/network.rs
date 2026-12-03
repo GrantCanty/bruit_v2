@@ -474,3 +474,49 @@ async fn runtime_shutdown_flushes_a_replayable_capture_and_reports_no_fake_accou
     server.await.unwrap();
     tokio::fs::remove_file(path).await.unwrap();
 }
+
+#[tokio::test]
+async fn missing_snapshot_and_idle_connection_both_trigger_recovery() {
+    for send_snapshot in [false, true] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (release, mut wait) = oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+            let _ = socket.next().await;
+            if send_snapshot {
+                socket.send(Message::Text(SNAPSHOT.into())).await.unwrap();
+                let _ = wait.await;
+            } else {
+                loop {
+                    tokio::select! {_=&mut wait=>break,_=tokio::time::sleep(Duration::from_millis(5))=>{if socket.send(Message::Text(r#"{"channel":"heartbeat"}"#.into())).await.is_err(){break;}}}
+                }
+            }
+        });
+        let mut c = config(url);
+        c.idle_timeout_ms = 40;
+        c.snapshot_timeout_ms = 60;
+        let metrics = Arc::new(Metrics::default());
+        let epoch = Arc::new(AtomicU64::new(0));
+        let (tx, _rx) = mpsc::channel(10);
+        let stop = CancellationToken::new();
+        let task =
+            tokio::spawn(Session::new(c, metrics.clone(), epoch, tx, None, stop.clone()).run());
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while metrics.reconnects.load(Ordering::Relaxed) == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        stop.cancel();
+        let _ = release.send(());
+        tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        server.await.unwrap();
+    }
+}

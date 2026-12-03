@@ -101,6 +101,7 @@ impl Engine {
 }
 /// Deterministic, event-time replay. No networking, wall-clock sleeps, or lookahead.
 pub async fn replay(config: &Config, path: &Path) -> Result<Report> {
+    config.validate()?;
     let metrics = Arc::new(Metrics::default());
     let mut engine = Engine::new(config, Mode::Paper, metrics.clone());
     let mut books = Books::new(&config.symbols, config.depth)?;
@@ -109,6 +110,8 @@ pub async fn replay(config: &Config, path: &Path) -> Result<Report> {
     let mut last_time = 0;
     let mut active_generation = None;
     let mut recovery_error = None;
+    let mut framed_format = None;
+    let mut last_generation = None;
     while let Some(line) = lines.next_line().await? {
         index += 1;
         if line.trim().is_empty() {
@@ -116,7 +119,13 @@ pub async fn replay(config: &Config, path: &Path) -> Result<Report> {
                 "empty replay record on line {index}"
             )));
         }
-        let record = recording::parse(&line, index)?;
+        let (record, framed) = recording::parse_with_format(&line, index)?;
+        if framed_format.is_some_and(|old| old != framed) {
+            return Err(Error::Protocol(
+                "cannot mix raw messages and capture envelopes".into(),
+            ));
+        }
+        framed_format = Some(framed);
         if record.time_ms() < last_time {
             return Err(Error::Protocol(format!(
                 "replay timestamps moved backwards on line {index}"
@@ -125,13 +134,21 @@ pub async fn replay(config: &Config, path: &Path) -> Result<Report> {
         last_time = record.time_ms();
         match record {
             Record::Connected { generation, .. } => {
+                if active_generation.is_some()
+                    || last_generation.is_some_and(|old| generation <= old)
+                {
+                    return Err(Error::Protocol(
+                        "invalid replay connection generation".into(),
+                    ));
+                }
+                last_generation = Some(generation);
                 books.invalidate();
                 engine.paper.cancel_pending();
                 active_generation = Some(generation);
                 recovery_error = None;
             }
             Record::Disconnected { generation, .. } => {
-                if active_generation.is_some_and(|g| g != generation) {
+                if active_generation != Some(generation) {
                     return Err(Error::Protocol(
                         "replay disconnect generation mismatch".into(),
                     ));
@@ -149,11 +166,14 @@ pub async fn replay(config: &Config, path: &Path) -> Result<Report> {
                 if let Some(error) = recovery_error.take() {
                     return Err(error);
                 }
-                if active_generation.is_some_and(|g| g != generation) {
-                    return Err(Error::Protocol("replay message generation mismatch".into()));
+                if (framed && active_generation != Some(generation))
+                    || active_generation.is_some_and(|g| g != generation)
+                {
+                    return Err(Error::Protocol(
+                        "message outside its connected replay generation".into(),
+                    ));
                 }
-                // Raw fixtures have no Connected record; an update still cannot
-                // pass the order book's fresh-snapshot requirement.
+                // Raw fixtures have no lifecycle records; captures must have them.
                 active_generation = Some(generation);
                 metrics.messages.fetch_add(1, Ordering::Relaxed);
                 let start = std::time::Instant::now();
