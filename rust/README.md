@@ -707,3 +707,16 @@ The check compares process fill deltas against cumulative account totals, saved
 financials against the final report, record/book counts, and rejection reasons.
 A clean stop leaves no pending IOC in the journal. Native freshness results stay
 separate from functional acceptance.
+
+The [paper/recovery follow-up report](validation/2026-12-03-paper-recovery-followup.json)
+records all four follow-ups. Two approximately 193-second depth-100 trials passed
+at 10,000 frames/sec, recording off/on. All eight controlled-burst conditions
+passed. Two recorded live paper sessions sharing the journal processed 105,967
+valid books without overflow or stale rejection; the second restored the account
+and cumulative fills reached 164. The earlier full-replacement persistence
+prototype failed under load and is retained in the report. Synced appends with
+periodic compaction passed the bounded retest, but persistence still adds disk
+latency (observed paper delivery p99 approximately 63/125 ms); it is opt-in.
+Local fault and accounting checks pass: 71 Rust tests, 21 Python tests, Clippy
+and formatting. The original long soak continues separately; a launch or a
+partial observation is not claimed as a completed 24-hour test.

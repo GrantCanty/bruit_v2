@@ -1,0 +1,2557 @@
+{
+  "status": "Paper persistence, freshness diagnostics, longer capacity and local order-fault validation completed; long soak continues",
+  "implementation_revisions": [
+    "309262c",
+    "70feae1",
+    "7147514"
+  ],
+  "validation": {
+    "rust_tests_passed": 71,
+    "python_tests_passed": 21,
+    "clippy_warnings_denied": "passed",
+    "formatting": "passed",
+    "diff_check": "passed"
+  },
+  "paper_persistence": {
+    "design": "Optional versioned checksummed full-state journal; synced appends, stable exclusive writer lock and periodic atomic compaction near 4 MiB.",
+    "covered": [
+      "Exact pending/account/cooldown restoration against uninterrupted broker execution",
+      "No duplicate partial fills or fees after reloading",
+      "Runtime restart cancels saved IOC intentions before opening the market stream",
+      "Resumed account waits for every configured symbol valuation",
+      "Raw market replay starts fresh and never mutates the saved account",
+      "Configuration mismatch, checksum corruption and concurrent writer rejection",
+      "Incomplete trailing append recovery and complete-corrupt-record refusal",
+      "Compaction preserves account, sequence and writer lock",
+      "Failed writes poison the writer and stop the runtime"
+    ],
+    "native_verification": {
+      "status": "passed",
+      "runs": [
+        {
+          "name": "paper-1",
+          "client": {
+            "mode": "paper",
+            "events": 56574,
+            "events_by_symbol": {
+              "BTC/USD": 24142,
+              "ETH/USD": 32432
+            },
+            "equity": "9999.413300553976",
+            "pnl": "-0.586699446024",
+            "rejected_orders": 0,
+            "canceled_orders": 15,
+            "portfolio": {
+              "cash": "9994.267760553976",
+              "positions": {
+                "BTC/USD": {
+                  "quantity": "0.0001",
+                  "average_cost": "51477.3"
+                },
+                "ETH/USD": {
+                  "quantity": "0.0000",
+                  "average_cost": "0"
+                }
+              },
+              "realized_pnl": "-0.584509446024",
+              "fees": "0.560790306024",
+              "fills": 81,
+              "initial_equity": "10000",
+              "peak_equity": "10000",
+              "max_drawdown": "0.586699446024",
+              "marks": {
+                "BTC/USD": "51455.4",
+                "ETH/USD": "1571.33"
+              },
+              "day": 20790,
+              "day_start_equity": "10000"
+            },
+            "metrics": {
+              "messages": 56636,
+              "trades": 0,
+              "candles": 0,
+              "book_updates": 56574,
+              "reconnects": 0,
+              "invalidations": 1,
+              "queue_overflows": 0,
+              "stale_events": 0,
+              "stale_generation_events": 0,
+              "stale_local_events": 0,
+              "stale_exchange_events": 0,
+              "shutdown_events": 0,
+              "rejected_orders": 0,
+              "fills": 81,
+              "recorded": 56638,
+              "processing_p50_ns": 15167,
+              "processing_p95_ns": 63551,
+              "processing_p99_ns": 158079,
+              "processing_max_ns": 14565375,
+              "delivery_p50_ns": 254463,
+              "delivery_p99_ns": 63275007,
+              "delivery_max_ns": 179699711
+            },
+            "paper_account_resumed": false,
+            "process_resources": {
+              "peak_rss_bytes": 8650752,
+              "user_cpu_us": 2585899,
+              "system_cpu_us": 2098835
+            }
+          },
+          "inventory": {
+            "records": 56638,
+            "messages": 56636,
+            "books": 56574,
+            "sha256": "a0348d8f657c87c7af58b4d80483ab53e652afe0bdb3caf7a45a81677dee1386",
+            "bytes": 17036671
+          },
+          "checks": {
+            "resumed_correctly": true,
+            "fill_delta": true,
+            "books_accounted": true,
+            "messages_accounted": true,
+            "recorded_count": true,
+            "no_overflow": true,
+            "both_symbols_received": true,
+            "rejection_reasons_accounted": true,
+            "durable_financials": true,
+            "durable_cancellations": true,
+            "no_saved_pending_on_clean_stop": true
+          },
+          "functional_accepted": true,
+          "freshness_accepted": true,
+          "journal_bytes": 3673781
+        },
+        {
+          "name": "paper-2",
+          "client": {
+            "mode": "paper",
+            "events": 49389,
+            "events_by_symbol": {
+              "BTC/USD": 20499,
+              "ETH/USD": 28890
+            },
+            "equity": "9998.9071078378924",
+            "pnl": "-1.0928921621076",
+            "rejected_orders": 0,
+            "canceled_orders": 30,
+            "portfolio": {
+              "cash": "9993.7600978378924",
+              "positions": {
+                "BTC/USD": {
+                  "quantity": "0.0001",
+                  "average_cost": "51470.2"
+                },
+                "ETH/USD": {
+                  "quantity": "0.0000",
+                  "average_cost": "0"
+                }
+              },
+              "realized_pnl": "-1.0928821621076",
+              "fees": "1.0556400281076",
+              "fills": 164,
+              "initial_equity": "10000",
+              "peak_equity": "10000",
+              "max_drawdown": "1.0928921621076",
+              "marks": {
+                "BTC/USD": "51470.1",
+                "ETH/USD": "1571.75"
+              },
+              "day": 20790,
+              "day_start_equity": "10000"
+            },
+            "metrics": {
+              "messages": 49454,
+              "trades": 0,
+              "candles": 0,
+              "book_updates": 49393,
+              "reconnects": 0,
+              "invalidations": 1,
+              "queue_overflows": 0,
+              "stale_events": 0,
+              "stale_generation_events": 0,
+              "stale_local_events": 0,
+              "stale_exchange_events": 0,
+              "shutdown_events": 4,
+              "rejected_orders": 0,
+              "fills": 83,
+              "recorded": 49456,
+              "processing_p50_ns": 16543,
+              "processing_p95_ns": 69055,
+              "processing_p99_ns": 207359,
+              "processing_max_ns": 28491775,
+              "delivery_p50_ns": 1854463,
+              "delivery_p99_ns": 124977151,
+              "delivery_max_ns": 210763775
+            },
+            "paper_account_resumed": true,
+            "process_resources": {
+              "peak_rss_bytes": 8683520,
+              "user_cpu_us": 2594170,
+              "system_cpu_us": 2304539
+            }
+          },
+          "inventory": {
+            "records": 49456,
+            "messages": 49454,
+            "books": 49393,
+            "sha256": "e7bcd47279a1b3b77e4252ac4a93d97c76bb67fa964aa101ef2f01c68fd9f773",
+            "bytes": 14865357
+          },
+          "checks": {
+            "resumed_correctly": true,
+            "fill_delta": true,
+            "books_accounted": true,
+            "messages_accounted": true,
+            "recorded_count": true,
+            "no_overflow": true,
+            "both_symbols_received": true,
+            "rejection_reasons_accounted": true,
+            "durable_financials": true,
+            "durable_cancellations": true,
+            "no_saved_pending_on_clean_stop": true
+          },
+          "functional_accepted": true,
+          "freshness_accepted": true,
+          "journal_bytes": 3631962
+        }
+      ],
+      "binary_sha256": "5b11e0c22d148fe0343b916b541df6a7dff2bac2bb0088e8d3a066bb88975ca0",
+      "limitations": [
+        "Bounded public/paper runs, not strategy evaluation or real orders.",
+        "Metrics fills are per process; portfolio fills are cumulative.",
+        "Freshness acceptance is reported separately without changing its production limit."
+      ],
+      "artifact_directory": "rust/validation/captures/paper-journal-native-20261203",
+      "artifact_sha256": "052b547c8c7b0f8ba950a15c823c674dbfbc15fcce9c9aea514a69c712f99a90"
+    },
+    "rejected_prototype": {
+      "status": "failed",
+      "artifact_directory": "rust/validation/captures/paper-persistence-native-20261203",
+      "results": {
+        "runs": [
+          {
+            "name": "paper-1",
+            "client": {
+              "mode": "paper",
+              "events": 51159,
+              "events_by_symbol": {
+                "BTC/USD": 23061,
+                "ETH/USD": 28098
+              },
+              "equity": "9999.5892480114",
+              "pnl": "-0.4107519886",
+              "rejected_orders": 0,
+              "canceled_orders": 22,
+              "portfolio": {
+                "cash": "9994.4173380114",
+                "positions": {
+                  "BTC/USD": {
+                    "quantity": "0.0001",
+                    "average_cost": "51744.9"
+                  },
+                  "ETH/USD": {
+                    "quantity": "0.0000",
+                    "average_cost": "0"
+                  }
+                },
+                "realized_pnl": "-0.4081719886",
+                "fees": "0.4052609886",
+                "fills": 67,
+                "initial_equity": "10000",
+                "peak_equity": "10000",
+                "max_drawdown": "0.4114519886",
+                "marks": {
+                  "BTC/USD": "51719.1",
+                  "ETH/USD": "1577.37"
+                },
+                "day": 20790,
+                "day_start_equity": "10000"
+              },
+              "metrics": {
+                "messages": 51243,
+                "trades": 0,
+                "candles": 0,
+                "book_updates": 51181,
+                "reconnects": 0,
+                "invalidations": 1,
+                "queue_overflows": 0,
+                "stale_events": 18,
+                "stale_generation_events": 0,
+                "stale_local_events": 18,
+                "stale_exchange_events": 0,
+                "shutdown_events": 4,
+                "rejected_orders": 0,
+                "fills": 67,
+                "recorded": 51245,
+                "processing_p50_ns": 8503,
+                "processing_p95_ns": 27583,
+                "processing_p99_ns": 52607,
+                "processing_max_ns": 20807679,
+                "delivery_p50_ns": 50751,
+                "delivery_p99_ns": 156762111,
+                "delivery_max_ns": 1008205823
+              },
+              "paper_account_resumed": false,
+              "process_resources": {
+                "peak_rss_bytes": 8323072,
+                "user_cpu_us": 1105059,
+                "system_cpu_us": 1650151
+              }
+            },
+            "inventory": {
+              "records": 51245,
+              "messages": 51243,
+              "books": 51181,
+              "sha256": "c7107fe0512b076a6a9f5cef1cfb0947d2941705bed8ca71c406e870573fafc2",
+              "bytes": 15396276
+            },
+            "checks": {
+              "resumed_correctly": true,
+              "fill_delta": true,
+              "books_accounted": true,
+              "messages_accounted": true,
+              "recorded_count": true,
+              "no_overflow": true,
+              "rejection_reasons_accounted": true
+            },
+            "functional_accepted": true,
+            "freshness_accepted": false
+          },
+          {
+            "name": "paper-2",
+            "client": {
+              "mode": "paper",
+              "events": 46749,
+              "events_by_symbol": {
+                "BTC/USD": 20652,
+                "ETH/USD": 26097
+              },
+              "equity": "9999.0091247118",
+              "pnl": "-0.9908752882",
+              "rejected_orders": 0,
+              "canceled_orders": 35,
+              "portfolio": {
+                "cash": "9999.0091247118",
+                "positions": {
+                  "BTC/USD": {
+                    "quantity": "0.0000",
+                    "average_cost": "0"
+                  },
+                  "ETH/USD": {
+                    "quantity": "0.0000",
+                    "average_cost": "0"
+                  }
+                },
+                "realized_pnl": "-0.9908752882",
+                "fees": "0.9740482882",
+                "fills": 152,
+                "initial_equity": "10000",
+                "peak_equity": "10000",
+                "max_drawdown": "0.9908752882",
+                "marks": {
+                  "BTC/USD": "51551.0",
+                  "ETH/USD": "1573.50"
+                },
+                "day": 20790,
+                "day_start_equity": "10000"
+              },
+              "metrics": {
+                "messages": 47855,
+                "trades": 0,
+                "candles": 0,
+                "book_updates": 47791,
+                "reconnects": 1,
+                "invalidations": 2,
+                "queue_overflows": 1,
+                "stale_events": 1034,
+                "stale_generation_events": 1034,
+                "stale_local_events": 0,
+                "stale_exchange_events": 0,
+                "shutdown_events": 7,
+                "rejected_orders": 0,
+                "fills": 85,
+                "recorded": 47859,
+                "processing_p50_ns": 13671,
+                "processing_p95_ns": 58303,
+                "processing_p99_ns": 125375,
+                "processing_max_ns": 6905855,
+                "delivery_p50_ns": 8335359,
+                "delivery_p99_ns": 764411903,
+                "delivery_max_ns": 891813887
+              },
+              "paper_account_resumed": true,
+              "process_resources": {
+                "peak_rss_bytes": 9191424,
+                "user_cpu_us": 1998474,
+                "system_cpu_us": 3075378
+              }
+            },
+            "inventory": {
+              "records": 47859,
+              "messages": 47855,
+              "books": 47791,
+              "sha256": "4cddbb814d4cb1c86e80cd943f58da99eecf306f50849aaf51e8179c97c4847b",
+              "bytes": 14381832
+            },
+            "checks": {
+              "resumed_correctly": true,
+              "fill_delta": true,
+              "books_accounted": false,
+              "messages_accounted": true,
+              "recorded_count": true,
+              "no_overflow": false,
+              "rejection_reasons_accounted": true
+            },
+            "functional_accepted": false,
+            "freshness_accepted": false
+          }
+        ]
+      },
+      "finding": "Per-state atomic full-file replacement produced long local delivery delays and a queue overflow. Retained as failure; replaced by synced appends and periodic compaction."
+    },
+    "limitations": [
+      "Persistence is off by default and adds synchronous disk latency to paper mode. Native delivery p99 with journaling was approximately 63/125 ms in these two runs.",
+      "Saved pending IOCs are canceled across a real restart gap; filling them across unobserved data would be invalid.",
+      "Portfolio account counters are cumulative; metrics counters describe the current process.",
+      "Atomic initialization/compaction uses file and directory sync on Unix. Recovery accepts only complete checksummed records, truncating only an incomplete final append.",
+      "These bounded runs do not establish an unlimited sustained storage-capacity guarantee."
+    ]
+  },
+  "freshness_diagnostics": {
+    "counters": [
+      "stale_generation_events",
+      "stale_local_events",
+      "stale_exchange_events"
+    ],
+    "priority": "obsolete generation > local delay > clock-sensitive exchange age",
+    "aggregate_policy_unchanged": true,
+    "tests": "Exact threshold boundaries, future exchange clocks, exclusive classification and aggregate equality."
+  },
+  "capacity": {
+    "extended": {
+      "status": "passed",
+      "trials": [
+        {
+          "source": "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-extended-20261203/repeat-collect-100.jsonl",
+          "rate_requested_frames_per_second": 10000,
+          "recording": false,
+          "round": 1,
+          "accepted": true,
+          "server_command": [
+            "/Users/cheoso/bruit_v2/rust/target/release/bruit-feed",
+            "serve",
+            "--capture",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-extended-20261203/repeat-collect-100.jsonl",
+            "--listen",
+            "127.0.0.1:0",
+            "--mode",
+            "fixed",
+            "--interval-us",
+            "100",
+            "--spin-us",
+            "0",
+            "--ready-file",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-extended-20261203/repeat-collect-100-10000-0-1-ready.json",
+            "--report",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-extended-20261203/repeat-collect-100-10000-0-1-server.json"
+          ],
+          "client": {
+            "mode": "collect",
+            "events": 1922715,
+            "events_by_symbol": {
+              "BTC/USD": 894465,
+              "ETH/USD": 1028250
+            },
+            "rejected_orders": 0,
+            "canceled_orders": 0,
+            "metrics": {
+              "messages": 1928205,
+              "trades": 0,
+              "candles": 0,
+              "book_updates": 1922715,
+              "reconnects": 0,
+              "invalidations": 1,
+              "queue_overflows": 0,
+              "stale_events": 0,
+              "stale_generation_events": 0,
+              "stale_local_events": 0,
+              "stale_exchange_events": 0,
+              "shutdown_events": 0,
+              "rejected_orders": 0,
+              "fills": 0,
+              "recorded": 0,
+              "processing_p50_ns": 4543,
+              "processing_p95_ns": 7667,
+              "processing_p99_ns": 14375,
+              "processing_max_ns": 38207487,
+              "delivery_p50_ns": 4959,
+              "delivery_p99_ns": 16167,
+              "delivery_max_ns": 38240255
+            },
+            "process_resources": {
+              "peak_rss_bytes": 6717440,
+              "user_cpu_us": 23363110,
+              "system_cpu_us": 14216366
+            }
+          },
+          "server": {
+            "mode": "fixed",
+            "messages_sent": 1928205,
+            "planned_span_ns": 192820400000,
+            "elapsed_send_ns": 192820425791,
+            "send_start_lateness": {
+              "samples": 1928205,
+              "p50_ns": 23000,
+              "p95_ns": 38333,
+              "p99_ns": 10627541,
+              "max_ns": 662215666
+            },
+            "send_duration": {
+              "samples": 1883719,
+              "p50_ns": 3583,
+              "p95_ns": 12958,
+              "p99_ns": 26875,
+              "max_ns": 662178750
+            },
+            "intersend_error_abs": {
+              "samples": 1928204,
+              "p50_ns": 1291,
+              "p95_ns": 22292,
+              "p99_ns": 100000,
+              "max_ns": 662143250
+            },
+            "spin_us": 0,
+            "busy_poll": false,
+            "preencoded_frames": true,
+            "socket_writes": 1883719,
+            "source": {
+              "messages": 1928205,
+              "book_events": 1922715,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "depth": 100,
+              "payload_sha256": "e5ec6d13f24b474cddc5664b6dd30dcb41ed8737438fb9e5f0854adbc87684ad",
+              "timing_source": "monotonic_ns",
+              "span_ns": 1928204000000,
+              "peak_messages_per_millisecond": 1,
+              "last_quotes": {
+                "BTC/USD": {
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  },
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  }
+                },
+                "ETH/USD": {
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  },
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  }
+                }
+              }
+            }
+          },
+          "achieved_sender_frames_per_second": 10000.003848606792,
+          "checks": {
+            "book_count": true,
+            "message_count": true,
+            "no_reconnects": true,
+            "no_overflows": true,
+            "no_stale_events": true,
+            "no_shutdown_discards": true
+          }
+        },
+        {
+          "source": "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-extended-20261203/repeat-collect-100.jsonl",
+          "rate_requested_frames_per_second": 10000,
+          "recording": true,
+          "round": 1,
+          "accepted": true,
+          "server_command": [
+            "/Users/cheoso/bruit_v2/rust/target/release/bruit-feed",
+            "serve",
+            "--capture",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-extended-20261203/repeat-collect-100.jsonl",
+            "--listen",
+            "127.0.0.1:0",
+            "--mode",
+            "fixed",
+            "--interval-us",
+            "100",
+            "--spin-us",
+            "0",
+            "--ready-file",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-extended-20261203/repeat-collect-100-10000-1-1-ready.json",
+            "--report",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-extended-20261203/repeat-collect-100-10000-1-1-server.json"
+          ],
+          "client": {
+            "mode": "collect",
+            "events": 1922715,
+            "events_by_symbol": {
+              "BTC/USD": 894465,
+              "ETH/USD": 1028250
+            },
+            "rejected_orders": 0,
+            "canceled_orders": 0,
+            "metrics": {
+              "messages": 1928205,
+              "trades": 0,
+              "candles": 0,
+              "book_updates": 1922715,
+              "reconnects": 0,
+              "invalidations": 1,
+              "queue_overflows": 0,
+              "stale_events": 0,
+              "stale_generation_events": 0,
+              "stale_local_events": 0,
+              "stale_exchange_events": 0,
+              "shutdown_events": 0,
+              "rejected_orders": 0,
+              "fills": 0,
+              "recorded": 1928207,
+              "processing_p50_ns": 8255,
+              "processing_p95_ns": 14127,
+              "processing_p99_ns": 23839,
+              "processing_max_ns": 28164095,
+              "delivery_p50_ns": 8751,
+              "delivery_p99_ns": 25471,
+              "delivery_max_ns": 28164095
+            },
+            "process_resources": {
+              "peak_rss_bytes": 6815744,
+              "user_cpu_us": 28632866,
+              "system_cpu_us": 22032188
+            }
+          },
+          "server": {
+            "mode": "fixed",
+            "messages_sent": 1928205,
+            "planned_span_ns": 192820400000,
+            "elapsed_send_ns": 192823665042,
+            "send_start_lateness": {
+              "samples": 1928205,
+              "p50_ns": 22958,
+              "p95_ns": 38083,
+              "p99_ns": 8097750,
+              "max_ns": 457266708
+            },
+            "send_duration": {
+              "samples": 1871022,
+              "p50_ns": 3333,
+              "p95_ns": 12125,
+              "p99_ns": 24708,
+              "max_ns": 457260042
+            },
+            "intersend_error_abs": {
+              "samples": 1928204,
+              "p50_ns": 917,
+              "p95_ns": 22500,
+              "p99_ns": 100000,
+              "max_ns": 457203000
+            },
+            "spin_us": 0,
+            "busy_poll": false,
+            "preencoded_frames": true,
+            "socket_writes": 1871022,
+            "source": {
+              "messages": 1928205,
+              "book_events": 1922715,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "depth": 100,
+              "payload_sha256": "e5ec6d13f24b474cddc5664b6dd30dcb41ed8737438fb9e5f0854adbc87684ad",
+              "timing_source": "monotonic_ns",
+              "span_ns": 1928204000000,
+              "peak_messages_per_millisecond": 1,
+              "last_quotes": {
+                "BTC/USD": {
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  },
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  }
+                },
+                "ETH/USD": {
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  },
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  }
+                }
+              }
+            }
+          },
+          "fidelity": {
+            "arrival_phase_error_abs": {
+              "max_ns": 1735380216750,
+              "p50_ns": 867691924958,
+              "p95_ns": 1648614686333,
+              "p99_ns": 1718029920916,
+              "samples": 1928205
+            },
+            "book_counts_match": true,
+            "final_quotes_match": true,
+            "interarrival_error_abs": {
+              "max_ns": 65914750,
+              "p50_ns": 900042,
+              "p95_ns": 933041,
+              "p99_ns": 982458,
+              "samples": 1928204
+            },
+            "last_arrival_drift_ns": -1735379887791,
+            "observed": {
+              "book_events": 1922715,
+              "depth": 100,
+              "last_quotes": {
+                "BTC/USD": {
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  },
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  }
+                },
+                "ETH/USD": {
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  },
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  }
+                }
+              },
+              "messages": 1928205,
+              "payload_sha256": "e5ec6d13f24b474cddc5664b6dd30dcb41ed8737438fb9e5f0854adbc87684ad",
+              "peak_messages_per_millisecond": 61,
+              "span_ns": 192824112209,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "timing_source": "monotonic_ns"
+            },
+            "payloads_and_order_match": true,
+            "reference": {
+              "book_events": 1922715,
+              "depth": 100,
+              "last_quotes": {
+                "BTC/USD": {
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  },
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  }
+                },
+                "ETH/USD": {
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  },
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  }
+                }
+              },
+              "messages": 1928205,
+              "payload_sha256": "e5ec6d13f24b474cddc5664b6dd30dcb41ed8737438fb9e5f0854adbc87684ad",
+              "peak_messages_per_millisecond": 1,
+              "span_ns": 1928204000000,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "timing_source": "monotonic_ns"
+            },
+            "timing_budget_met": null,
+            "timing_budget_us": null
+          },
+          "recording_inventory": {
+            "records": 1928207,
+            "messages": 1928205,
+            "books": 1922715,
+            "sha256": "f0a7411550e0950394df10234523205b29ad76b68e337d7e1408ca853c9ed08b",
+            "bytes": 577005583
+          },
+          "achieved_sender_frames_per_second": 9999.835858217957,
+          "checks": {
+            "book_count": true,
+            "message_count": true,
+            "no_reconnects": true,
+            "no_overflows": true,
+            "no_stale_events": true,
+            "no_shutdown_discards": true,
+            "record_count": true
+          }
+        }
+      ],
+      "sources": [
+        {
+          "path": "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-extended-20261203/repeat-collect-100.jsonl",
+          "summary": {
+            "messages": 1928205,
+            "book_events": 1922715,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "depth": 100,
+            "payload_sha256": "e5ec6d13f24b474cddc5664b6dd30dcb41ed8737438fb9e5f0854adbc87684ad",
+            "timing_source": "monotonic_ns",
+            "span_ns": 1928204000000,
+            "peak_messages_per_millisecond": 1,
+            "last_quotes": {
+              "BTC/USD": {
+                "bid": {
+                  "price": "59400.0",
+                  "quantity": "0.23832140"
+                },
+                "ask": {
+                  "price": "59400.1",
+                  "quantity": "0.50436989"
+                }
+              },
+              "ETH/USD": {
+                "bid": {
+                  "price": "1663.56",
+                  "quantity": "8.38535272"
+                },
+                "ask": {
+                  "price": "1663.57",
+                  "quantity": "27.88514612"
+                }
+              }
+            }
+          },
+          "inventory": {
+            "records": 1928207,
+            "messages": 1928205,
+            "books": 1922715,
+            "sha256": "a004969f6fbb45406a55a790911a727f3716dabf41e2b28a31b497676aa52882",
+            "bytes": 566244494
+          },
+          "original_source": "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+          "original_inventory": {
+            "records": 42851,
+            "messages": 42849,
+            "books": 42727,
+            "sha256": "cb688913613b0fbda381992037b228e4bcda29ca9bbdd90357612fd5dc3b58fe",
+            "bytes": 11390101
+          },
+          "repeats": 45,
+          "synthetic_envelope_clocks": true
+        }
+      ],
+      "limitations": [
+        "Finite original-payload loopback trials, not a sustained capacity guarantee or live latency comparison.",
+        "Historical exchange ages are permitted only for this loopback collector.",
+        "Configured rate is not proof of achieved rate; actual send duration and lateness remain reported.",
+        "Rates share one development host with other validation work."
+      ],
+      "artifact_directory": "rust/validation/captures/capacity-extended-20261203",
+      "artifact_sha256": "5c018c53d4fb532d8ee6da5b1464850203d94bfd9954c92192145f5531c6f800"
+    },
+    "controlled_bursts": {
+      "status": "passed",
+      "trials": [
+        {
+          "source": "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+          "pace": "burst",
+          "burst_size": 500,
+          "rate_requested_frames_per_second": 10000,
+          "recording": false,
+          "round": 1,
+          "accepted": true,
+          "server_command": [
+            "/Users/cheoso/bruit_v2/rust/target/release/bruit-feed",
+            "serve",
+            "--capture",
+            "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+            "--listen",
+            "127.0.0.1:0",
+            "--mode",
+            "burst",
+            "--interval-us",
+            "100",
+            "--burst-size",
+            "500",
+            "--burst-gap-ms",
+            "50",
+            "--spin-us",
+            "0",
+            "--ready-file",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-10000-0-1-ready.json",
+            "--report",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-10000-0-1-server.json"
+          ],
+          "client": {
+            "mode": "collect",
+            "events": 42727,
+            "events_by_symbol": {
+              "BTC/USD": 19877,
+              "ETH/USD": 22850
+            },
+            "rejected_orders": 0,
+            "canceled_orders": 0,
+            "metrics": {
+              "messages": 42849,
+              "trades": 0,
+              "candles": 0,
+              "book_updates": 42727,
+              "reconnects": 0,
+              "invalidations": 1,
+              "queue_overflows": 0,
+              "stale_events": 0,
+              "stale_generation_events": 0,
+              "stale_local_events": 0,
+              "stale_exchange_events": 0,
+              "shutdown_events": 0,
+              "rejected_orders": 0,
+              "fills": 0,
+              "recorded": 0,
+              "processing_p50_ns": 3959,
+              "processing_p95_ns": 9879,
+              "processing_p99_ns": 22303,
+              "processing_max_ns": 986623,
+              "delivery_p50_ns": 4211,
+              "delivery_p99_ns": 24175,
+              "delivery_max_ns": 1217535
+            },
+            "process_resources": {
+              "peak_rss_bytes": 6324224,
+              "user_cpu_us": 301865,
+              "system_cpu_us": 108313
+            }
+          },
+          "server": {
+            "mode": "burst",
+            "messages_sent": 42849,
+            "planned_span_ns": 4250000000,
+            "elapsed_send_ns": 4252160458,
+            "send_start_lateness": {
+              "samples": 42849,
+              "p50_ns": 2163416,
+              "p95_ns": 5014041,
+              "p99_ns": 5019166,
+              "max_ns": 5019166
+            },
+            "send_duration": {
+              "samples": 86,
+              "p50_ns": 37042,
+              "p95_ns": 133667,
+              "p99_ns": 384625,
+              "max_ns": 384625
+            },
+            "intersend_error_abs": {
+              "samples": 42848,
+              "p50_ns": 0,
+              "p95_ns": 0,
+              "p99_ns": 0,
+              "max_ns": 4975666
+            },
+            "spin_us": 0,
+            "busy_poll": false,
+            "preencoded_frames": true,
+            "socket_writes": 86,
+            "source": {
+              "messages": 42849,
+              "book_events": 42727,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "depth": 100,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "timing_source": "legacy_wall_ms",
+              "span_ns": 119814000000,
+              "peak_messages_per_millisecond": 78,
+              "last_quotes": {
+                "BTC/USD": {
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  },
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  }
+                },
+                "ETH/USD": {
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  },
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  }
+                }
+              }
+            }
+          },
+          "achieved_sender_frames_per_second": 10076.995076557858,
+          "checks": {
+            "book_count": true,
+            "message_count": true,
+            "no_reconnects": true,
+            "no_overflows": true,
+            "no_stale_events": true,
+            "no_shutdown_discards": true
+          }
+        },
+        {
+          "source": "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+          "pace": "burst",
+          "burst_size": 500,
+          "rate_requested_frames_per_second": 10000,
+          "recording": true,
+          "round": 1,
+          "accepted": true,
+          "server_command": [
+            "/Users/cheoso/bruit_v2/rust/target/release/bruit-feed",
+            "serve",
+            "--capture",
+            "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+            "--listen",
+            "127.0.0.1:0",
+            "--mode",
+            "burst",
+            "--interval-us",
+            "100",
+            "--burst-size",
+            "500",
+            "--burst-gap-ms",
+            "50",
+            "--spin-us",
+            "0",
+            "--ready-file",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-10000-1-1-ready.json",
+            "--report",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-10000-1-1-server.json"
+          ],
+          "client": {
+            "mode": "collect",
+            "events": 42727,
+            "events_by_symbol": {
+              "BTC/USD": 19877,
+              "ETH/USD": 22850
+            },
+            "rejected_orders": 0,
+            "canceled_orders": 0,
+            "metrics": {
+              "messages": 42849,
+              "trades": 0,
+              "candles": 0,
+              "book_updates": 42727,
+              "reconnects": 0,
+              "invalidations": 1,
+              "queue_overflows": 0,
+              "stale_events": 0,
+              "stale_generation_events": 0,
+              "stale_local_events": 0,
+              "stale_exchange_events": 0,
+              "shutdown_events": 0,
+              "rejected_orders": 0,
+              "fills": 0,
+              "recorded": 42851,
+              "processing_p50_ns": 5459,
+              "processing_p95_ns": 13631,
+              "processing_p99_ns": 21295,
+              "processing_max_ns": 1223679,
+              "delivery_p50_ns": 5751,
+              "delivery_p99_ns": 23263,
+              "delivery_max_ns": 1231871
+            },
+            "process_resources": {
+              "peak_rss_bytes": 6586368,
+              "user_cpu_us": 369874,
+              "system_cpu_us": 235404
+            }
+          },
+          "server": {
+            "mode": "burst",
+            "messages_sent": 42849,
+            "planned_span_ns": 4250000000,
+            "elapsed_send_ns": 4250197333,
+            "send_start_lateness": {
+              "samples": 42849,
+              "p50_ns": 885792,
+              "p95_ns": 5015708,
+              "p99_ns": 5022917,
+              "max_ns": 5022917
+            },
+            "send_duration": {
+              "samples": 86,
+              "p50_ns": 28750,
+              "p95_ns": 60500,
+              "p99_ns": 92792,
+              "max_ns": 92792
+            },
+            "intersend_error_abs": {
+              "samples": 42848,
+              "p50_ns": 0,
+              "p95_ns": 0,
+              "p99_ns": 0,
+              "max_ns": 4968500
+            },
+            "spin_us": 0,
+            "busy_poll": false,
+            "preencoded_frames": true,
+            "socket_writes": 86,
+            "source": {
+              "messages": 42849,
+              "book_events": 42727,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "depth": 100,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "timing_source": "legacy_wall_ms",
+              "span_ns": 119814000000,
+              "peak_messages_per_millisecond": 78,
+              "last_quotes": {
+                "BTC/USD": {
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  },
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  }
+                },
+                "ETH/USD": {
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  },
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  }
+                }
+              }
+            }
+          },
+          "fidelity": {
+            "arrival_phase_error_abs": {
+              "max_ns": 115556410708,
+              "p50_ns": 50751854875,
+              "p95_ns": 109588884750,
+              "p99_ns": 114807796750,
+              "samples": 42849
+            },
+            "book_counts_match": true,
+            "final_quotes_match": true,
+            "interarrival_error_abs": {
+              "max_ns": 233971500,
+              "p50_ns": 22041,
+              "p95_ns": 16979250,
+              "p99_ns": 42979292,
+              "samples": 42848
+            },
+            "last_arrival_drift_ns": -115556353625,
+            "observed": {
+              "book_events": 42727,
+              "depth": 100,
+              "last_quotes": {
+                "BTC/USD": {
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  },
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  }
+                },
+                "ETH/USD": {
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  },
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  }
+                }
+              },
+              "messages": 42849,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "peak_messages_per_millisecond": 52,
+              "span_ns": 4257646375,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "timing_source": "monotonic_ns"
+            },
+            "payloads_and_order_match": true,
+            "reference": {
+              "book_events": 42727,
+              "depth": 100,
+              "last_quotes": {
+                "BTC/USD": {
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  },
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  }
+                },
+                "ETH/USD": {
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  },
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  }
+                }
+              },
+              "messages": 42849,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "peak_messages_per_millisecond": 78,
+              "span_ns": 119814000000,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "timing_source": "legacy_wall_ms"
+            },
+            "timing_budget_met": null,
+            "timing_budget_us": null
+          },
+          "recording_inventory": {
+            "records": 42851,
+            "messages": 42849,
+            "books": 42727,
+            "sha256": "0faac118b3864f03cdc2b5cc1f8ae437c3384c63f23d75dd28a39967aa4511c7",
+            "bytes": 12750048
+          },
+          "achieved_sender_frames_per_second": 10081.649543023701,
+          "checks": {
+            "book_count": true,
+            "message_count": true,
+            "no_reconnects": true,
+            "no_overflows": true,
+            "no_stale_events": true,
+            "no_shutdown_discards": true,
+            "record_count": true
+          }
+        },
+        {
+          "source": "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+          "pace": "burst",
+          "burst_size": 500,
+          "rate_requested_frames_per_second": 10000,
+          "recording": true,
+          "round": 2,
+          "accepted": true,
+          "server_command": [
+            "/Users/cheoso/bruit_v2/rust/target/release/bruit-feed",
+            "serve",
+            "--capture",
+            "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+            "--listen",
+            "127.0.0.1:0",
+            "--mode",
+            "burst",
+            "--interval-us",
+            "100",
+            "--burst-size",
+            "500",
+            "--burst-gap-ms",
+            "50",
+            "--spin-us",
+            "0",
+            "--ready-file",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-10000-1-2-ready.json",
+            "--report",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-10000-1-2-server.json"
+          ],
+          "client": {
+            "mode": "collect",
+            "events": 42727,
+            "events_by_symbol": {
+              "BTC/USD": 19877,
+              "ETH/USD": 22850
+            },
+            "rejected_orders": 0,
+            "canceled_orders": 0,
+            "metrics": {
+              "messages": 42849,
+              "trades": 0,
+              "candles": 0,
+              "book_updates": 42727,
+              "reconnects": 0,
+              "invalidations": 1,
+              "queue_overflows": 0,
+              "stale_events": 0,
+              "stale_generation_events": 0,
+              "stale_local_events": 0,
+              "stale_exchange_events": 0,
+              "shutdown_events": 0,
+              "rejected_orders": 0,
+              "fills": 0,
+              "recorded": 42851,
+              "processing_p50_ns": 5503,
+              "processing_p95_ns": 14047,
+              "processing_p99_ns": 23343,
+              "processing_max_ns": 144895,
+              "delivery_p50_ns": 5791,
+              "delivery_p99_ns": 24959,
+              "delivery_max_ns": 158591
+            },
+            "process_resources": {
+              "peak_rss_bytes": 6504448,
+              "user_cpu_us": 377502,
+              "system_cpu_us": 248070
+            }
+          },
+          "server": {
+            "mode": "burst",
+            "messages_sent": 42849,
+            "planned_span_ns": 4250000000,
+            "elapsed_send_ns": 4250126666,
+            "send_start_lateness": {
+              "samples": 42849,
+              "p50_ns": 822416,
+              "p95_ns": 5016958,
+              "p99_ns": 5047458,
+              "max_ns": 5047458
+            },
+            "send_duration": {
+              "samples": 86,
+              "p50_ns": 32500,
+              "p95_ns": 88625,
+              "p99_ns": 124958,
+              "max_ns": 124958
+            },
+            "intersend_error_abs": {
+              "samples": 42848,
+              "p50_ns": 0,
+              "p95_ns": 0,
+              "p99_ns": 0,
+              "max_ns": 5013792
+            },
+            "spin_us": 0,
+            "busy_poll": false,
+            "preencoded_frames": true,
+            "socket_writes": 86,
+            "source": {
+              "messages": 42849,
+              "book_events": 42727,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "depth": 100,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "timing_source": "legacy_wall_ms",
+              "span_ns": 119814000000,
+              "peak_messages_per_millisecond": 78,
+              "last_quotes": {
+                "BTC/USD": {
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  },
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  }
+                },
+                "ETH/USD": {
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  },
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  }
+                }
+              }
+            }
+          },
+          "fidelity": {
+            "arrival_phase_error_abs": {
+              "max_ns": 115556691208,
+              "p50_ns": 50756282625,
+              "p95_ns": 109587065333,
+              "p99_ns": 114803024583,
+              "samples": 42849
+            },
+            "book_counts_match": true,
+            "final_quotes_match": true,
+            "interarrival_error_abs": {
+              "max_ns": 233982166,
+              "p50_ns": 22166,
+              "p95_ns": 16979208,
+              "p99_ns": 42979083,
+              "samples": 42848
+            },
+            "last_arrival_drift_ns": -115556628208,
+            "observed": {
+              "book_events": 42727,
+              "depth": 100,
+              "last_quotes": {
+                "BTC/USD": {
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  },
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  }
+                },
+                "ETH/USD": {
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  },
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  }
+                }
+              },
+              "messages": 42849,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "peak_messages_per_millisecond": 52,
+              "span_ns": 4257371792,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "timing_source": "monotonic_ns"
+            },
+            "payloads_and_order_match": true,
+            "reference": {
+              "book_events": 42727,
+              "depth": 100,
+              "last_quotes": {
+                "BTC/USD": {
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  },
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  }
+                },
+                "ETH/USD": {
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  },
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  }
+                }
+              },
+              "messages": 42849,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "peak_messages_per_millisecond": 78,
+              "span_ns": 119814000000,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "timing_source": "legacy_wall_ms"
+            },
+            "timing_budget_met": null,
+            "timing_budget_us": null
+          },
+          "recording_inventory": {
+            "records": 42851,
+            "messages": 42849,
+            "books": 42727,
+            "sha256": "1ba7b8cedf50a1207929731fa8d32cc27a9782dfc758693d3331d3de2fab16bd",
+            "bytes": 12750041
+          },
+          "achieved_sender_frames_per_second": 10081.817170952054,
+          "checks": {
+            "book_count": true,
+            "message_count": true,
+            "no_reconnects": true,
+            "no_overflows": true,
+            "no_stale_events": true,
+            "no_shutdown_discards": true,
+            "record_count": true
+          }
+        },
+        {
+          "source": "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+          "pace": "burst",
+          "burst_size": 500,
+          "rate_requested_frames_per_second": 10000,
+          "recording": false,
+          "round": 2,
+          "accepted": true,
+          "server_command": [
+            "/Users/cheoso/bruit_v2/rust/target/release/bruit-feed",
+            "serve",
+            "--capture",
+            "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+            "--listen",
+            "127.0.0.1:0",
+            "--mode",
+            "burst",
+            "--interval-us",
+            "100",
+            "--burst-size",
+            "500",
+            "--burst-gap-ms",
+            "50",
+            "--spin-us",
+            "0",
+            "--ready-file",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-10000-0-2-ready.json",
+            "--report",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-10000-0-2-server.json"
+          ],
+          "client": {
+            "mode": "collect",
+            "events": 42727,
+            "events_by_symbol": {
+              "BTC/USD": 19877,
+              "ETH/USD": 22850
+            },
+            "rejected_orders": 0,
+            "canceled_orders": 0,
+            "metrics": {
+              "messages": 42849,
+              "trades": 0,
+              "candles": 0,
+              "book_updates": 42727,
+              "reconnects": 0,
+              "invalidations": 1,
+              "queue_overflows": 0,
+              "stale_events": 0,
+              "stale_generation_events": 0,
+              "stale_local_events": 0,
+              "stale_exchange_events": 0,
+              "shutdown_events": 0,
+              "rejected_orders": 0,
+              "fills": 0,
+              "recorded": 0,
+              "processing_p50_ns": 3625,
+              "processing_p95_ns": 7543,
+              "processing_p99_ns": 12215,
+              "processing_max_ns": 139647,
+              "delivery_p50_ns": 3875,
+              "delivery_p99_ns": 13671,
+              "delivery_max_ns": 156799
+            },
+            "process_resources": {
+              "peak_rss_bytes": 6307840,
+              "user_cpu_us": 262811,
+              "system_cpu_us": 85930
+            }
+          },
+          "server": {
+            "mode": "burst",
+            "messages_sent": 42849,
+            "planned_span_ns": 4250000000,
+            "elapsed_send_ns": 4253806000,
+            "send_start_lateness": {
+              "samples": 42849,
+              "p50_ns": 1356208,
+              "p95_ns": 5022666,
+              "p99_ns": 5036083,
+              "max_ns": 5036083
+            },
+            "send_duration": {
+              "samples": 86,
+              "p50_ns": 52917,
+              "p95_ns": 127875,
+              "p99_ns": 500334,
+              "max_ns": 500334
+            },
+            "intersend_error_abs": {
+              "samples": 42848,
+              "p50_ns": 0,
+              "p95_ns": 0,
+              "p99_ns": 0,
+              "max_ns": 4992084
+            },
+            "spin_us": 0,
+            "busy_poll": false,
+            "preencoded_frames": true,
+            "socket_writes": 86,
+            "source": {
+              "messages": 42849,
+              "book_events": 42727,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "depth": 100,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "timing_source": "legacy_wall_ms",
+              "span_ns": 119814000000,
+              "peak_messages_per_millisecond": 78,
+              "last_quotes": {
+                "BTC/USD": {
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  },
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  }
+                },
+                "ETH/USD": {
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  },
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  }
+                }
+              }
+            }
+          },
+          "achieved_sender_frames_per_second": 10073.096892524012,
+          "checks": {
+            "book_count": true,
+            "message_count": true,
+            "no_reconnects": true,
+            "no_overflows": true,
+            "no_stale_events": true,
+            "no_shutdown_discards": true
+          }
+        },
+        {
+          "source": "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+          "pace": "burst",
+          "burst_size": 500,
+          "rate_requested_frames_per_second": 50000,
+          "recording": false,
+          "round": 1,
+          "accepted": true,
+          "server_command": [
+            "/Users/cheoso/bruit_v2/rust/target/release/bruit-feed",
+            "serve",
+            "--capture",
+            "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+            "--listen",
+            "127.0.0.1:0",
+            "--mode",
+            "burst",
+            "--interval-us",
+            "20",
+            "--burst-size",
+            "500",
+            "--burst-gap-ms",
+            "10",
+            "--spin-us",
+            "0",
+            "--ready-file",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-50000-0-1-ready.json",
+            "--report",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-50000-0-1-server.json"
+          ],
+          "client": {
+            "mode": "collect",
+            "events": 42727,
+            "events_by_symbol": {
+              "BTC/USD": 19877,
+              "ETH/USD": 22850
+            },
+            "rejected_orders": 0,
+            "canceled_orders": 0,
+            "metrics": {
+              "messages": 42849,
+              "trades": 0,
+              "candles": 0,
+              "book_updates": 42727,
+              "reconnects": 0,
+              "invalidations": 1,
+              "queue_overflows": 0,
+              "stale_events": 0,
+              "stale_generation_events": 0,
+              "stale_local_events": 0,
+              "stale_exchange_events": 0,
+              "shutdown_events": 0,
+              "rejected_orders": 0,
+              "fills": 0,
+              "recorded": 0,
+              "processing_p50_ns": 3541,
+              "processing_p95_ns": 6791,
+              "processing_p99_ns": 10751,
+              "processing_max_ns": 88639,
+              "delivery_p50_ns": 3751,
+              "delivery_p99_ns": 11463,
+              "delivery_max_ns": 91775
+            },
+            "process_resources": {
+              "peak_rss_bytes": 6324224,
+              "user_cpu_us": 242159,
+              "system_cpu_us": 73820
+            }
+          },
+          "server": {
+            "mode": "burst",
+            "messages_sent": 42849,
+            "planned_span_ns": 850000000,
+            "elapsed_send_ns": 850229500,
+            "send_start_lateness": {
+              "samples": 42849,
+              "p50_ns": 346542,
+              "p95_ns": 2464417,
+              "p99_ns": 2496875,
+              "max_ns": 2496875
+            },
+            "send_duration": {
+              "samples": 86,
+              "p50_ns": 40750,
+              "p95_ns": 75250,
+              "p99_ns": 101167,
+              "max_ns": 101167
+            },
+            "intersend_error_abs": {
+              "samples": 42848,
+              "p50_ns": 0,
+              "p95_ns": 0,
+              "p99_ns": 0,
+              "max_ns": 2484083
+            },
+            "spin_us": 0,
+            "busy_poll": false,
+            "preencoded_frames": true,
+            "socket_writes": 86,
+            "source": {
+              "messages": 42849,
+              "book_events": 42727,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "depth": 100,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "timing_source": "legacy_wall_ms",
+              "span_ns": 119814000000,
+              "peak_messages_per_millisecond": 78,
+              "last_quotes": {
+                "BTC/USD": {
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  },
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  }
+                },
+                "ETH/USD": {
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  },
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  }
+                }
+              }
+            }
+          },
+          "achieved_sender_frames_per_second": 50396.98105041051,
+          "checks": {
+            "book_count": true,
+            "message_count": true,
+            "no_reconnects": true,
+            "no_overflows": true,
+            "no_stale_events": true,
+            "no_shutdown_discards": true
+          }
+        },
+        {
+          "source": "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+          "pace": "burst",
+          "burst_size": 500,
+          "rate_requested_frames_per_second": 50000,
+          "recording": true,
+          "round": 1,
+          "accepted": true,
+          "server_command": [
+            "/Users/cheoso/bruit_v2/rust/target/release/bruit-feed",
+            "serve",
+            "--capture",
+            "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+            "--listen",
+            "127.0.0.1:0",
+            "--mode",
+            "burst",
+            "--interval-us",
+            "20",
+            "--burst-size",
+            "500",
+            "--burst-gap-ms",
+            "10",
+            "--spin-us",
+            "0",
+            "--ready-file",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-50000-1-1-ready.json",
+            "--report",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-50000-1-1-server.json"
+          ],
+          "client": {
+            "mode": "collect",
+            "events": 42727,
+            "events_by_symbol": {
+              "BTC/USD": 19877,
+              "ETH/USD": 22850
+            },
+            "rejected_orders": 0,
+            "canceled_orders": 0,
+            "metrics": {
+              "messages": 42849,
+              "trades": 0,
+              "candles": 0,
+              "book_updates": 42727,
+              "reconnects": 0,
+              "invalidations": 1,
+              "queue_overflows": 0,
+              "stale_events": 0,
+              "stale_generation_events": 0,
+              "stale_local_events": 0,
+              "stale_exchange_events": 0,
+              "shutdown_events": 0,
+              "rejected_orders": 0,
+              "fills": 0,
+              "recorded": 42851,
+              "processing_p50_ns": 5295,
+              "processing_p95_ns": 12295,
+              "processing_p99_ns": 19055,
+              "processing_max_ns": 188031,
+              "delivery_p50_ns": 5543,
+              "delivery_p99_ns": 20431,
+              "delivery_max_ns": 195071
+            },
+            "process_resources": {
+              "peak_rss_bytes": 6717440,
+              "user_cpu_us": 350791,
+              "system_cpu_us": 212733
+            }
+          },
+          "server": {
+            "mode": "burst",
+            "messages_sent": 42849,
+            "planned_span_ns": 850000000,
+            "elapsed_send_ns": 850277375,
+            "send_start_lateness": {
+              "samples": 42849,
+              "p50_ns": 265208,
+              "p95_ns": 2243458,
+              "p99_ns": 2497125,
+              "max_ns": 2497125
+            },
+            "send_duration": {
+              "samples": 86,
+              "p50_ns": 31000,
+              "p95_ns": 58083,
+              "p99_ns": 71041,
+              "max_ns": 71041
+            },
+            "intersend_error_abs": {
+              "samples": 42848,
+              "p50_ns": 0,
+              "p95_ns": 0,
+              "p99_ns": 0,
+              "max_ns": 2469709
+            },
+            "spin_us": 0,
+            "busy_poll": false,
+            "preencoded_frames": true,
+            "socket_writes": 86,
+            "source": {
+              "messages": 42849,
+              "book_events": 42727,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "depth": 100,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "timing_source": "legacy_wall_ms",
+              "span_ns": 119814000000,
+              "peak_messages_per_millisecond": 78,
+              "last_quotes": {
+                "BTC/USD": {
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  },
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  }
+                },
+                "ETH/USD": {
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  },
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  }
+                }
+              }
+            }
+          },
+          "fidelity": {
+            "arrival_phase_error_abs": {
+              "max_ns": 118877893166,
+              "p50_ns": 52403343166,
+              "p95_ns": 112753575791,
+              "p99_ns": 118089810958,
+              "samples": 42849
+            },
+            "book_counts_match": true,
+            "final_quotes_match": true,
+            "interarrival_error_abs": {
+              "max_ns": 233982417,
+              "p50_ns": 21292,
+              "p95_ns": 15982333,
+              "p99_ns": 42978792,
+              "samples": 42848
+            },
+            "last_arrival_drift_ns": -118877830041,
+            "observed": {
+              "book_events": 42727,
+              "depth": 100,
+              "last_quotes": {
+                "BTC/USD": {
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  },
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  }
+                },
+                "ETH/USD": {
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  },
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  }
+                }
+              },
+              "messages": 42849,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "peak_messages_per_millisecond": 52,
+              "span_ns": 936169959,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "timing_source": "monotonic_ns"
+            },
+            "payloads_and_order_match": true,
+            "reference": {
+              "book_events": 42727,
+              "depth": 100,
+              "last_quotes": {
+                "BTC/USD": {
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  },
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  }
+                },
+                "ETH/USD": {
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  },
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  }
+                }
+              },
+              "messages": 42849,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "peak_messages_per_millisecond": 78,
+              "span_ns": 119814000000,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "timing_source": "legacy_wall_ms"
+            },
+            "timing_budget_met": null,
+            "timing_budget_us": null
+          },
+          "recording_inventory": {
+            "records": 42851,
+            "messages": 42849,
+            "books": 42727,
+            "sha256": "05310497bda11246ffd6607c7c5e9f25ac4bbd17d15f35daa445c3ea9f7c1d6a",
+            "bytes": 12713780
+          },
+          "achieved_sender_frames_per_second": 50394.14344054492,
+          "checks": {
+            "book_count": true,
+            "message_count": true,
+            "no_reconnects": true,
+            "no_overflows": true,
+            "no_stale_events": true,
+            "no_shutdown_discards": true,
+            "record_count": true
+          }
+        },
+        {
+          "source": "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+          "pace": "burst",
+          "burst_size": 500,
+          "rate_requested_frames_per_second": 50000,
+          "recording": true,
+          "round": 2,
+          "accepted": true,
+          "server_command": [
+            "/Users/cheoso/bruit_v2/rust/target/release/bruit-feed",
+            "serve",
+            "--capture",
+            "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+            "--listen",
+            "127.0.0.1:0",
+            "--mode",
+            "burst",
+            "--interval-us",
+            "20",
+            "--burst-size",
+            "500",
+            "--burst-gap-ms",
+            "10",
+            "--spin-us",
+            "0",
+            "--ready-file",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-50000-1-2-ready.json",
+            "--report",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-50000-1-2-server.json"
+          ],
+          "client": {
+            "mode": "collect",
+            "events": 42727,
+            "events_by_symbol": {
+              "BTC/USD": 19877,
+              "ETH/USD": 22850
+            },
+            "rejected_orders": 0,
+            "canceled_orders": 0,
+            "metrics": {
+              "messages": 42849,
+              "trades": 0,
+              "candles": 0,
+              "book_updates": 42727,
+              "reconnects": 0,
+              "invalidations": 1,
+              "queue_overflows": 0,
+              "stale_events": 0,
+              "stale_generation_events": 0,
+              "stale_local_events": 0,
+              "stale_exchange_events": 0,
+              "shutdown_events": 0,
+              "rejected_orders": 0,
+              "fills": 0,
+              "recorded": 42851,
+              "processing_p50_ns": 5335,
+              "processing_p95_ns": 12295,
+              "processing_p99_ns": 18127,
+              "processing_max_ns": 97919,
+              "delivery_p50_ns": 5583,
+              "delivery_p99_ns": 19215,
+              "delivery_max_ns": 99583
+            },
+            "process_resources": {
+              "peak_rss_bytes": 6520832,
+              "user_cpu_us": 351834,
+              "system_cpu_us": 208389
+            }
+          },
+          "server": {
+            "mode": "burst",
+            "messages_sent": 42849,
+            "planned_span_ns": 850000000,
+            "elapsed_send_ns": 850117917,
+            "send_start_lateness": {
+              "samples": 42849,
+              "p50_ns": 188625,
+              "p95_ns": 2236417,
+              "p99_ns": 2495083,
+              "max_ns": 2495083
+            },
+            "send_duration": {
+              "samples": 86,
+              "p50_ns": 28542,
+              "p95_ns": 51625,
+              "p99_ns": 67542,
+              "max_ns": 67542
+            },
+            "intersend_error_abs": {
+              "samples": 42848,
+              "p50_ns": 0,
+              "p95_ns": 0,
+              "p99_ns": 0,
+              "max_ns": 2474583
+            },
+            "spin_us": 0,
+            "busy_poll": false,
+            "preencoded_frames": true,
+            "socket_writes": 86,
+            "source": {
+              "messages": 42849,
+              "book_events": 42727,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "depth": 100,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "timing_source": "legacy_wall_ms",
+              "span_ns": 119814000000,
+              "peak_messages_per_millisecond": 78,
+              "last_quotes": {
+                "BTC/USD": {
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  },
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  }
+                },
+                "ETH/USD": {
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  },
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  }
+                }
+              }
+            }
+          },
+          "fidelity": {
+            "arrival_phase_error_abs": {
+              "max_ns": 118884050250,
+              "p50_ns": 52402995709,
+              "p95_ns": 112759885792,
+              "p99_ns": 118096115167,
+              "samples": 42849
+            },
+            "book_counts_match": true,
+            "final_quotes_match": true,
+            "interarrival_error_abs": {
+              "max_ns": 233982125,
+              "p50_ns": 21375,
+              "p95_ns": 15982291,
+              "p99_ns": 42979500,
+              "samples": 42848
+            },
+            "last_arrival_drift_ns": -118883993667,
+            "observed": {
+              "book_events": 42727,
+              "depth": 100,
+              "last_quotes": {
+                "BTC/USD": {
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  },
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  }
+                },
+                "ETH/USD": {
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  },
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  }
+                }
+              },
+              "messages": 42849,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "peak_messages_per_millisecond": 52,
+              "span_ns": 930006333,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "timing_source": "monotonic_ns"
+            },
+            "payloads_and_order_match": true,
+            "reference": {
+              "book_events": 42727,
+              "depth": 100,
+              "last_quotes": {
+                "BTC/USD": {
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  },
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  }
+                },
+                "ETH/USD": {
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  },
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  }
+                }
+              },
+              "messages": 42849,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "peak_messages_per_millisecond": 78,
+              "span_ns": 119814000000,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "timing_source": "legacy_wall_ms"
+            },
+            "timing_budget_met": null,
+            "timing_budget_us": null
+          },
+          "recording_inventory": {
+            "records": 42851,
+            "messages": 42849,
+            "books": 42727,
+            "sha256": "b75e1a1776e50d7b84d1cc9be44038d435ce92b03e5ad9ad9fa367a134646d0b",
+            "bytes": 12713761
+          },
+          "achieved_sender_frames_per_second": 50403.595951971925,
+          "checks": {
+            "book_count": true,
+            "message_count": true,
+            "no_reconnects": true,
+            "no_overflows": true,
+            "no_stale_events": true,
+            "no_shutdown_discards": true,
+            "record_count": true
+          }
+        },
+        {
+          "source": "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+          "pace": "burst",
+          "burst_size": 500,
+          "rate_requested_frames_per_second": 50000,
+          "recording": false,
+          "round": 2,
+          "accepted": true,
+          "server_command": [
+            "/Users/cheoso/bruit_v2/rust/target/release/bruit-feed",
+            "serve",
+            "--capture",
+            "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+            "--listen",
+            "127.0.0.1:0",
+            "--mode",
+            "burst",
+            "--interval-us",
+            "20",
+            "--burst-size",
+            "500",
+            "--burst-gap-ms",
+            "10",
+            "--spin-us",
+            "0",
+            "--ready-file",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-50000-0-2-ready.json",
+            "--report",
+            "/Users/cheoso/bruit_v2/rust/validation/captures/capacity-controlled-bursts-20261203/collect-100-50000-0-2-server.json"
+          ],
+          "client": {
+            "mode": "collect",
+            "events": 42727,
+            "events_by_symbol": {
+              "BTC/USD": 19877,
+              "ETH/USD": 22850
+            },
+            "rejected_orders": 0,
+            "canceled_orders": 0,
+            "metrics": {
+              "messages": 42849,
+              "trades": 0,
+              "candles": 0,
+              "book_updates": 42727,
+              "reconnects": 0,
+              "invalidations": 1,
+              "queue_overflows": 0,
+              "stale_events": 0,
+              "stale_generation_events": 0,
+              "stale_local_events": 0,
+              "stale_exchange_events": 0,
+              "shutdown_events": 0,
+              "rejected_orders": 0,
+              "fills": 0,
+              "recorded": 0,
+              "processing_p50_ns": 3291,
+              "processing_p95_ns": 3835,
+              "processing_p99_ns": 6003,
+              "processing_max_ns": 112319,
+              "delivery_p50_ns": 3459,
+              "delivery_p99_ns": 6335,
+              "delivery_max_ns": 114623
+            },
+            "process_resources": {
+              "peak_rss_bytes": 6160384,
+              "user_cpu_us": 201437,
+              "system_cpu_us": 58363
+            }
+          },
+          "server": {
+            "mode": "burst",
+            "messages_sent": 42849,
+            "planned_span_ns": 850000000,
+            "elapsed_send_ns": 850041500,
+            "send_start_lateness": {
+              "samples": 42849,
+              "p50_ns": 1670375,
+              "p95_ns": 2493375,
+              "p99_ns": 2500958,
+              "max_ns": 2500958
+            },
+            "send_duration": {
+              "samples": 86,
+              "p50_ns": 43250,
+              "p95_ns": 71459,
+              "p99_ns": 77959,
+              "max_ns": 77959
+            },
+            "intersend_error_abs": {
+              "samples": 42848,
+              "p50_ns": 0,
+              "p95_ns": 0,
+              "p99_ns": 0,
+              "max_ns": 2487958
+            },
+            "spin_us": 0,
+            "busy_poll": false,
+            "preencoded_frames": true,
+            "socket_writes": 86,
+            "source": {
+              "messages": 42849,
+              "book_events": 42727,
+              "symbols": [
+                "BTC/USD",
+                "ETH/USD"
+              ],
+              "depth": 100,
+              "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+              "timing_source": "legacy_wall_ms",
+              "span_ns": 119814000000,
+              "peak_messages_per_millisecond": 78,
+              "last_quotes": {
+                "BTC/USD": {
+                  "bid": {
+                    "price": "59400.0",
+                    "quantity": "0.23832140"
+                  },
+                  "ask": {
+                    "price": "59400.1",
+                    "quantity": "0.50436989"
+                  }
+                },
+                "ETH/USD": {
+                  "bid": {
+                    "price": "1663.56",
+                    "quantity": "8.38535272"
+                  },
+                  "ask": {
+                    "price": "1663.57",
+                    "quantity": "27.88514612"
+                  }
+                }
+              }
+            }
+          },
+          "achieved_sender_frames_per_second": 50408.127132616464,
+          "checks": {
+            "book_count": true,
+            "message_count": true,
+            "no_reconnects": true,
+            "no_overflows": true,
+            "no_stale_events": true,
+            "no_shutdown_discards": true
+          }
+        }
+      ],
+      "sources": [
+        {
+          "path": "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+          "summary": {
+            "messages": 42849,
+            "book_events": 42727,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "depth": 100,
+            "payload_sha256": "23cf55e10a262b0bb5a2f6add11868b87ab1c31be3f81dff1503302ecd7c8942",
+            "timing_source": "legacy_wall_ms",
+            "span_ns": 119814000000,
+            "peak_messages_per_millisecond": 78,
+            "last_quotes": {
+              "BTC/USD": {
+                "bid": {
+                  "price": "59400.0",
+                  "quantity": "0.23832140"
+                },
+                "ask": {
+                  "price": "59400.1",
+                  "quantity": "0.50436989"
+                }
+              },
+              "ETH/USD": {
+                "bid": {
+                  "price": "1663.56",
+                  "quantity": "8.38535272"
+                },
+                "ask": {
+                  "price": "1663.57",
+                  "quantity": "27.88514612"
+                }
+              }
+            }
+          },
+          "inventory": {
+            "records": 42851,
+            "messages": 42849,
+            "books": 42727,
+            "sha256": "cb688913613b0fbda381992037b228e4bcda29ca9bbdd90357612fd5dc3b58fe",
+            "bytes": 11390101
+          },
+          "original_source": "/private/tmp/bruit-v2-validation-20261203/collect-100.jsonl",
+          "original_inventory": {
+            "records": 42851,
+            "messages": 42849,
+            "books": 42727,
+            "sha256": "cb688913613b0fbda381992037b228e4bcda29ca9bbdd90357612fd5dc3b58fe",
+            "bytes": 11390101
+          },
+          "repeats": 1,
+          "synthetic_envelope_clocks": false
+        }
+      ],
+      "limitations": [
+        "Finite original-payload loopback trials, not a sustained capacity guarantee or live latency comparison.",
+        "Historical exchange ages are permitted only for this loopback collector.",
+        "Configured rate is not proof of achieved rate; actual send duration and lateness remain reported.",
+        "Rates share one development host with other validation work."
+      ],
+      "artifact_directory": "rust/validation/captures/capacity-controlled-bursts-20261203",
+      "artifact_sha256": "9de067b5c3a77dfe69cd4b5789066051820759085dee983ad251b034421c7aee"
+    },
+    "fault_tests": [
+      "A stalled storage writer explicitly rejects a full bounded channel, then drains all accepted records on release.",
+      "A stalled consumer invalidates its old generation, reconnects and refuses updates until a new snapshot."
+    ]
+  },
+  "live_execution_faults": {
+    "local_only": true,
+    "real_orders_submitted": false,
+    "covered": [
+      "Crash boundaries after durable Prepared and Accepted records; restart does not resend AddOrder.",
+      "Recovery cancels only matching client-order IDs; unrelated orders are not canceled.",
+      "Lost AddOrder acknowledgement with a partial IOC fill is accounted once.",
+      "Multiple matching settlements, nonterminal status and overfilled quantities remain unresolved.",
+      "Absent settlement keeps durable intent unresolved and never triggers a blind retry.",
+      "Private readiness lost after durable preparation prevents wire submission.",
+      "An Accepted journal entry cannot transition to Rejected."
+    ],
+    "fixes": [
+      "Sync a newly created journal file and its parent directory before submission can rely on it.",
+      "Validate unique terminal settlement, executed quantity and cost/fee consistency before applying it."
+    ],
+    "limitation": "Local protocol and crash-boundary tests; no new real-account or live-order validation."
+  },
+  "long_soak": {
+    "status_at_observation": "running",
+    "observed_utc": "2026-12-03T19:21:43.431755+00:00",
+    "latest_sample": {
+      "peak_rss_kib": 7856.0,
+      "user_cpu_us": 78532136,
+      "system_cpu_us": 49733640,
+      "messages": 2606423,
+      "reconnects": 0,
+      "stale_events": 11314,
+      "queue_overflows": 0,
+      "elapsed_seconds": 3120.5068487499957,
+      "timestamp": "2026-12-03T19:20:48.919093Z"
+    },
+    "result_path": "rust/validation/captures/runtime-day-20261203/run/results.json",
+    "resources_path": "rust/validation/captures/runtime-day-20261203/run/paper-100-resources.jsonl",
+    "user_duration_preference": "A few hours is useful; 24 hours is not required by the latest request. Existing monitor remains running unchanged.",
+    "completion_claimed": false,
+    "limitation": "The original copied binary predates the new reason counters and persistence feature. Aggregate stale events cannot be retroactively classified without raw recordings."
+  },
+  "reproduce": [
+    "make paper-persistence OUTPUT=/tmp/bruit-paper-new FEED_SECONDS=60",
+    "make streaming-capacity CAPTURE=/path/to/complete-depth100.jsonl OUTPUT=/tmp/bruit-long-capacity-new CAPACITY_FLAGS=\"--rates 10000 --rounds 1 --repeat-capture 45\"",
+    "make streaming-capacity CAPTURE=/path/to/complete-depth100.jsonl OUTPUT=/tmp/bruit-bursts-new CAPACITY_FLAGS=\"--pace burst --burst-size 500 --rates 10000 50000 --rounds 2\""
+  ]
+}
