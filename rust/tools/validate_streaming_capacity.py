@@ -8,12 +8,36 @@ capacity guarantee. No credentials or order endpoints are used.
 import argparse
 import json
 import math
+import re
 import subprocess
 import time
 from pathlib import Path
 
 from compare_saved_feed import run_wait
 from validate_depth100_recording import inventory
+
+
+def repeat_capture(source, destination, repeats):
+    """Repeat exact wire payloads, with synthetic monotonic envelope clocks."""
+    decoder = json.JSONDecoder()
+    payloads = []
+    with source.open() as stream:
+        for line in stream:
+            if json.loads(line)['kind'] == 'message':
+                match = re.search(r'"message"\s*:\s*', line)
+                if match is None:
+                    raise ValueError('capture message missing wire payload')
+                _, end = decoder.raw_decode(line, match.end())
+                payloads.append(line[match.end():end])
+    with destination.open('x') as output:
+        output.write('{"kind":"connected","generation":1,"received_ms":1}\n')
+        index = 0
+        for _ in range(repeats):
+            for payload in payloads:
+                output.write('{"kind":"message","generation":1,"received_ms":' + str(index + 2)
+                             + ',"received_offset_ns":' + str(index * 1_000_000) + ',"message":' + payload + '}\n')
+                index += 1
+        output.write('{"kind":"disconnected","generation":1,"received_ms":' + str(index + 2) + '}\n')
 
 
 def trial(binary, root, source, summary, rate, recording, round_index):
@@ -87,8 +111,9 @@ def main():
     parser.add_argument('--bin-dir', type=Path, default=Path(__file__).resolve().parents[1] / 'target/release')
     parser.add_argument('--rates', type=int, nargs='+', default=[1000, 10000, 50000])
     parser.add_argument('--rounds', type=int, default=2)
+    parser.add_argument('--repeat-capture', type=int, default=1, help='repeat wire payloads with synthetic monotonic envelope clocks')
     args = parser.parse_args()
-    if args.rounds < 1 or any(rate < 1 or rate > 1_000_000 for rate in args.rates):
+    if args.rounds < 1 or args.repeat_capture < 1 or any(rate < 1 or rate > 1_000_000 for rate in args.rates):
         parser.error('positive rounds and rates 1..1000000 required')
     if len({p.stem for p in args.captures}) != len(args.captures):
         parser.error('capture stems must be unique')
@@ -102,8 +127,16 @@ def main():
                               'Rates share one development host with other validation work.']}
     for source in args.captures:
         source = source.resolve()
+        original_inventory = inventory(source)
+        original_source = str(source)
+        if args.repeat_capture > 1:
+            extended = root / ('repeat-' + source.name)
+            repeat_capture(source, extended, args.repeat_capture)
+            source = extended
         summary = json.loads(subprocess.check_output([str(binary / 'bruit-feed'), 'inspect', str(source)], text=True))
-        report['sources'].append(dict(path=str(source), summary=summary, inventory=inventory(source)))
+        report['sources'].append(dict(path=str(source), summary=summary, inventory=inventory(source),
+                                      original_source=original_source, original_inventory=original_inventory,
+                                      repeats=args.repeat_capture, synthetic_envelope_clocks=args.repeat_capture > 1))
         for rate in args.rates:
             for round_index in range(args.rounds):
                 for recording in ([False, True] if round_index % 2 == 0 else [True, False]):

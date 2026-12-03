@@ -612,3 +612,17 @@ Every condition checks counts, drops, reconnects and (when recording) exact
 payload/order/final-quote fidelity. The original source frames and checksum
 validation are preserved. Requested rates and achieved sender rates are reported
 separately. Short finite passes do not establish sustainable long-run capacity.
+
+Freshness remains a separate strict result: staged native runs can have complete
+recordings and healthy resources while correctly rejecting exchange-aged views.
+The runner retains overall failure when freshness fails, and also reports
+`functional_accepted`/`functional_status` for count integrity, resources and
+applicable replay checks. It does not relax the production stale-data guard.
+Recorded cases summarize signed timestamp ages at receipt for diagnosis; these
+ages remain clock-sensitive and are not one-way network latency.
+
+To extend a finite capacity workload, use `--repeat-capture 15 --rates 10000`.
+This repeats exact source wire payloads, including fresh book snapshots at each
+cycle. Envelope receipt clocks are synthetic and monotonic; source exchange
+timestamps and decimal tokens stay unchanged. These are synthetic load tests,
+not native market timing or strategy evaluation.

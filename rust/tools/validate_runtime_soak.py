@@ -13,7 +13,8 @@ import subprocess
 import time
 from pathlib import Path
 
-from compare_saved_feed import run_wait
+from compare_saved_feed import run_wait, distribution
+from analyze_connection_latency import timestamp_ms
 from validate_depth100_recording import inventory
 
 
@@ -34,8 +35,34 @@ def resource_samples(reader, elapsed):
                             'user_cpu_us': fields['user_cpu_us'],
                             'system_cpu_us': fields['system_cpu_us'],
                             'messages': fields['messages'], 'reconnects': fields['reconnects'],
+                            'stale_events': fields.get('stale_events', 0),
+                            'queue_overflows': fields.get('queue_overflows', 0),
                             'elapsed_seconds': elapsed, 'timestamp': row.get('timestamp')})
     return samples
+
+
+def capture_freshness(path, max_age_ms=1000):
+    ages = {}
+    outside = {'past': 0, 'future': 0}
+    outside_receipts = []
+    with path.open() as stream:
+        for line in stream:
+            record = json.loads(line)
+            message = record.get('message', {})
+            if message.get('channel') != 'book':
+                continue
+            event = message['data'][0]
+            if event.get('timestamp') is None:
+                continue
+            age = record['received_ms'] - int(timestamp_ms(event['timestamp']))
+            ages.setdefault(event['symbol'], []).append(age)
+            if abs(age) > max_age_ms:
+                outside['past' if age > 0 else 'future'] += 1
+                outside_receipts.append(record['received_ms'])
+    return {'receipt_age_ms_by_symbol': {symbol: dict(distribution(values), min=min(values)) for symbol, values in ages.items()},
+            'outside_age_budget_at_receipt': outside,
+            'outside_budget_receipt_interval_ms': [min(outside_receipts), max(outside_receipts)] if outside_receipts else None,
+            'limitation': 'Signed raw clock-domain age at receipt, not measured one-way transit or exact consumer rejection count.'}
 
 
 def assess(report, contents=None, replays=None):
@@ -132,7 +159,7 @@ def run_case(binary, root, depth, mode, seconds, record, sample_seconds, max_rss
             reasons.append('rss_limit')
     outcome = {'name': name, 'seconds_requested': seconds, 'elapsed_seconds': elapsed,
                'command': command, 'returncode': child.returncode, 'failure_reasons': sorted(set(reasons)),
-               'accepted': False, 'recording': record, 'resource_samples': len(samples)}
+               'accepted': False, 'functional_accepted': False, 'freshness_accepted': False, 'recording': record, 'resource_samples': len(samples)}
     if samples:
         warm = [s for s in samples if s['elapsed_seconds'] >= min(30, seconds / 4)]
         window = max(1, len(warm) // 5)
@@ -150,7 +177,11 @@ def run_case(binary, root, depth, mode, seconds, record, sample_seconds, max_rss
         checks['resource_samples_present'] = len(samples) >= 2
         growth = outcome.get('resources', {}).get('peak_rss_median_growth_after_warmup_kib')
         checks['rss_growth_within_64_mib'] = growth is not None and growth <= 64 * 1024
+        functional = {key: value for key, value in checks.items() if key != 'no_stale_events'}
         outcome.update(report=report, inventory=contents, replays=replays, checks=checks,
+                       capture_freshness=capture_freshness(capture) if record else None,
+                       functional_accepted=not reasons and all(functional.values()),
+                       freshness_accepted=checks['no_stale_events'],
                        accepted=not reasons and all(checks.values()))
     return outcome
 
@@ -189,6 +220,8 @@ def main():
                 destination.write_text(json.dumps(results, indent=2) + '\n')
                 print(outcome['name'], 'accepted:', outcome['accepted'], flush=True)
         results['status'] = 'passed' if all(c['accepted'] for c in results['cases']) else 'failed'
+        results['functional_status'] = 'passed' if all(c['functional_accepted'] for c in results['cases']) else 'failed'
+        results['freshness_status'] = 'passed' if all(c['freshness_accepted'] for c in results['cases']) else 'failed'
     except BaseException as error:
         results['status'] = 'interrupted' if isinstance(error, KeyboardInterrupt) else 'failed'
         results['error'] = str(error)
