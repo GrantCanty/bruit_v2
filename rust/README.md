@@ -750,3 +750,11 @@ failures remain failed. Recovery history separates resubscription, observed
 subsequent book progress, and explicit all-book readiness. Existing soak binaries
 cannot acquire the new diagnostics retroactively. A shorter observation window
 can be retained as evidence without claiming a completed 24-hour test.
+
+The [session-observability report](validation/2026-12-03-session-recovery-observability.json)
+records reason-classification regressions and a 30-second recorded native run
+with successful all-book readiness/replay and no enabled latency trace. Checks:
+72 Rust tests, 26 Python tests, Clippy and formatting passed. The original long
+soak's real reconnect is retained as unclassified legacy evidence; subsequent
+book progress is observed, while full-symbol readiness cannot be reconstructed
+from its old logs. Its running observation is not a completed soak result.
