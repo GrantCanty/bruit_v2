@@ -66,3 +66,10 @@ CONNECTION_FLAGS ?=
 connection-latency: build
 	python3 rust/tools/measure_connection_latency.py --bin-dir "$(FEED_BIN_DIR)" --output "$(OUTPUT)" --seconds $(FEED_SECONDS) $(CONNECTION_FLAGS)
 	python3 rust/tools/analyze_connection_latency.py "$(OUTPUT)"
+
+# Reproduce the original two-symbol depth-100 recording queue workload.
+.PHONY: depth100-recording
+depth100-recording: build
+	@test -n "$(CAPTURE)" || (echo 'Set CAPTURE to a complete depth-100 JSONL capture'; exit 1)
+	cargo build --locked --release --manifest-path rust/Cargo.toml -p bruit-client --example validate_workload
+	python3 rust/tools/validate_depth100_recording.py --bin-dir "$(FEED_BIN_DIR)" --capture "$(CAPTURE)" --output "$(OUTPUT)" --seconds $(COLLECT_SECONDS)

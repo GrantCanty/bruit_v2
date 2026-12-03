@@ -530,3 +530,36 @@ active/parked local delivery p99 was 37/242 µs, while protocol RTT medians were
 43/47 ms. TCP_NODELAY showed no consistent median improvement. Clock checks
 indicated the local clock was roughly 0.46–0.48 seconds behind the remote clocks;
 uncorrected timestamp ages therefore cannot establish feed transit time.
+
+## Depth-100 recording queue recheck
+
+Reproduce the two-symbol, 20,000-update maximum-speed recording workload three
+times, then collect BTC/USD and ETH/USD at depth 100 with recording enabled in
+both parked and active polling modes:
+
+```sh
+make depth100-recording CAPTURE=/path/to/complete-depth100.jsonl OUTPUT=/tmp/bruit-depth100-new COLLECT_SECONDS=120
+```
+
+The input must contain valid snapshots and subsequent updates for both symbols.
+The output directory must be new. The recording queue stays at 1,024 entries.
+The runner retains every result, including failures, verifies complete JSONL
+records, checks saved/received/book/replay counts, and accounts for explicit
+shutdown discards. Any overflow, stale event, reconnect, count mismatch or failed
+burst makes the final result fail. These bounded public runs place no orders.
+A maximum-speed offline burst is a different workload from live WebSocket
+streaming; neither passing run guarantees unlimited sustained recording capacity.
+
+Use `--burst-only --burst-rounds 20` with the Python runner to repeat just the
+offline stress case. Keep failed results: occasional writer scheduling stalls
+can overflow a finite queue at unpaced input rates even when live streaming
+passes. The writer reuses its serialization buffer to avoid allocating a new
+byte vector for every record; this does not remove the bounded-capacity limit.
+
+The [depth-100 revalidation report](validation/2026-12-03-depth100-recording.json)
+records four live runs totaling 360 seconds and 276,768 updates, with no overflow,
+stale drop or reconnect and matching recording/replay counts. A baseline offline
+burst failed at 6,690/20,000 updates; both versions then passed 20 alternating
+trials each. The failed burst remains visible, and the buffer change is not
+claimed to establish a reliable fix for unlimited unpaced recording input.
+Recovery testing and a longer soak remain the next priority.

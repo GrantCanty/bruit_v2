@@ -247,11 +247,35 @@ async fn recorder_flushes_records_and_refuses_overwrite() {
         received_ms: market::now_ms(),
     })
     .unwrap();
+    // Grow then shrink the writer's reusable buffer. Preserve exact decimal
+    // tokens and ensure shorter records cannot retain the previous suffix.
+    let payloads = [
+        format!(r#"{{"price":1.2300,"padding":"{}"}}"#, "x".repeat(16_384)),
+        r#"{"price":0.00001000}"#.to_owned(),
+    ];
+    for payload in &payloads {
+        r.push(Record::Message {
+            generation: 1,
+            received_ms: market::now_ms(),
+            message: serde_json::value::RawValue::from_string(payload.clone()).unwrap(),
+            received_offset_ns: None,
+        })
+        .unwrap();
+    }
     drop(r);
     t.await.unwrap().unwrap();
-    assert_eq!(metrics.recorded.load(Ordering::Relaxed), 1);
+    assert_eq!(metrics.recorded.load(Ordering::Relaxed), 3);
     let content = tokio::fs::read_to_string(&path).await.unwrap();
     assert!(content.ends_with('\n'));
+    let lines: Vec<_> = content.lines().collect();
+    assert_eq!(lines.len(), 3);
+    for (line, expected) in lines[1..].iter().zip(&payloads) {
+        let Record::Message { message, .. } = bruit_client::recording::parse(line, 0).unwrap()
+        else {
+            panic!("expected a recorded message");
+        };
+        assert_eq!(message.get(), expected);
+    }
     tokio::fs::remove_file(path).await.unwrap();
 }
 

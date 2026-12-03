@@ -38,8 +38,12 @@ impl Recorder {
         // the consumer of the same book update.
         let task = tokio::task::spawn_blocking(move || {
             let mut writer = std::io::BufWriter::new(file);
+            // Reuse the serialization allocation across records, including
+            // larger snapshots. Keep complete-line serialization before writes.
+            let mut bytes = Vec::new();
             while let Some(record) = receiver.blocking_recv() {
-                let mut bytes = serde_json::to_vec(&record)?;
+                bytes.clear();
+                serde_json::to_writer(&mut bytes, &record)?;
                 bytes.push(b'\n');
                 writer.write_all(&bytes)?;
                 metrics.recorded.fetch_add(1, Ordering::Relaxed);
