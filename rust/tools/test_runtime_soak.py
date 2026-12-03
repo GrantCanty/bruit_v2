@@ -1,7 +1,9 @@
 import copy
 import io
+from pathlib import Path
+import tempfile
 import unittest
-from validate_runtime_soak import assess, resource_samples
+from validate_runtime_soak import assess, resource_samples, capture_freshness
 
 
 class SoakAcceptanceTests(unittest.TestCase):
@@ -41,6 +43,16 @@ class SoakAcceptanceTests(unittest.TestCase):
         samples = resource_samples(reader, 6)
         self.assertEqual(samples[0]['peak_rss_kib'], 2)
         self.assertEqual(samples[0]['messages'], 3)
+
+    def test_receipt_age_diagnostics_preserve_future_and_past_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'capture.jsonl'
+            path.write_text('{"kind":"message","received_ms":2000,"message":{"channel":"book","data":[{"symbol":"BTC/USD","timestamp":"1970-01-01T00:00:00Z"}]}}\n'
+                            '{"kind":"message","received_ms":2000,"message":{"channel":"book","data":[{"symbol":"ETH/USD","timestamp":"1970-01-01T00:00:05Z"}]}}\n')
+            summary = capture_freshness(path)
+            self.assertEqual(summary['outside_age_budget_at_receipt'], {'past': 1, 'future': 1})
+            self.assertEqual(summary['receipt_age_ms_by_symbol']['ETH/USD']['p50'], -3000)
+            self.assertEqual(summary['outside_budget_receipt_interval_ms'], [2000, 2000])
 
 
 if __name__ == '__main__':

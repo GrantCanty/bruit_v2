@@ -626,3 +626,14 @@ This repeats exact source wire payloads, including fresh book snapshots at each
 cycle. Envelope receipt clocks are synthetic and monotonic; source exchange
 timestamps and decimal tokens stay unchanged. These are synthetic load tests,
 not native market timing or strategy evaluation.
+
+The [recovery/capacity report](validation/2026-12-03-recovery-capacity.json)
+retains four 180-second native cases: 541,054 valid book updates, complete
+recording/replay counts, no overflow/reconnect, and peak RSS below 9 MiB. Both
+collect cases passed strict freshness. The paper cases filtered 2,461/6,409 aged
+views during a common interval and therefore failed that strict criterion;
+functional integrity/resource checks passed separately. The production guard
+was unchanged. A healthy recorded paper pilot matched live/replay financials.
+All 24 finite capacity trials and four approximately 64-second depth-100 trials
+at 10,000 frames/sec passed. The report records the running 24-hour soak's
+location and earliest completion; completion has not been claimed.
