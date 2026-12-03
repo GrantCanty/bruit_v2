@@ -451,3 +451,22 @@ trials, so a p99 difference alone does not isolate a component's cost. The first
 blocking/runtime report remains historical evidence; current runs include all
 three receivers. The proposed recorder buffer-sharing and borrowed decimal-token
 optimizations are deferred and are not part of this diagnostic.
+
+
+Two reversed three-receiver rounds completed on the same saved minute, with
+35,139 text frames in every sink run and 35,078 valid book updates in each normal
+runtime run. Median-centered arrival-phase p99 relative to actual sends:
+
+| Receiver | Round 1 | Round 2 |
+| --- | ---: | ---: |
+| Blocking timestamp-only | 0.911 ms | 0.171 ms |
+| Tokio timestamp-only | 1.374 ms | 0.153 ms |
+| Full runtime | 0.270 ms | 0.149 ms |
+
+Second-round sender p99 lateness was similar (42–61 us). The first Tokio sink
+run's sender was substantially later (747 us p99). Tails persist without JSON/book
+work; there is no consistent isolated full-runtime arrival penalty in these runs.
+This does not identify OS/socket/framing contributions or measure decoding cost.
+Evidence: `validation/2026-12-03-tokio-receiver.json`; detailed sender/receiver
+traces are stored locally under ignored
+`validation/captures/tokio-receiver-compare-20261203/`.
