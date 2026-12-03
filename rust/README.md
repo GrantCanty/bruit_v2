@@ -262,3 +262,32 @@ saturation with combined assets. A separate steady depth-100 run measured about
 whole-pipeline values must not be confused with microsecond book-core timings.
 The report records limitations, capture paths/hashes, and the successful user-run
 read-only account preflight; it does not claim production readiness.
+
+## Matched Go/Rust depth-10 comparison
+
+Evidence and measurement boundaries are in
+[`validation/2026-12-03-go-rust-depth10.json`](validation/2026-12-03-go-rust-depth10.json).
+The original Go checkout was not modified. To build the instrumented collector
+from a chosen local Go revision (requires Python 3.12+, Git and Go):
+
+```sh
+python3 rust/tools/prepare_go_comparison.py --go-repo /path/to/original/bruit --revision c0eeab947f05b13c6c5bedeb360e394e17db7d35 --output /tmp/new-go-comparison
+/tmp/new-go-comparison/compare -mode core -capture /path/to/collect-10.jsonl -updates 100000
+/tmp/new-go-comparison/compare -mode live -seconds 60
+/tmp/new-go-comparison/compare -mode live -seconds 60 -record /tmp/new-go-capture.jsonl
+```
+
+The tool exports only the Go module/client sources, adds timestamp propagation,
+and retains the existing decoder, full-book copying and socket/channel behavior.
+It suppresses per-message logging. Its optional JSONL recorder was added for this
+comparison; queue size and envelope/flush semantics mirror the Rust recorder.
+Core comparison uses identical recorded input. Live pairs use simultaneous public
+subscriptions, so feed windows and message counts differ slightly.
+
+For both assets, offline core p99 was about 3.6 us for Rust versus 27.6–35.8 us
+for Go. In a simultaneous one-minute live pair, delivery p99 was 1.62 ms for Rust
+versus 2.35 ms for Go without recording; with recording it was 2.89 ms for Rust
+versus 2.54 ms for Go. Both had millisecond tails. These single-run shared-machine
+measurements do not establish a consistent live-tail advantage for either runtime.
+The earlier Rust depth-10 runs measured roughly 0.65–0.69 ms delivery p99, showing
+why distributions/workloads and repeated controlled tests matter.
