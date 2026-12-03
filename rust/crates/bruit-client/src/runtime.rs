@@ -43,6 +43,8 @@ pub struct Report {
     pub portfolio: Option<crate::execution::Portfolio>,
     pub metrics: crate::metrics::Snapshot,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub paper_account_resumed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub process_resources: Option<crate::resources::ProcessResources>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arrival_trace: Option<Vec<crate::metrics::Arrival>>,
@@ -52,7 +54,11 @@ pub struct Report {
     pub latency_trace: Option<Vec<crate::latency::Sample>>,
 }
 struct Engine {
-    strategy: Box<dyn Strategy>,
+    strategy: Imbalance,
+    paper_store: Option<crate::paper_store::PaperStore>,
+    paper_resumed: bool,
+    paper_seen: std::collections::BTreeSet<String>,
+    required_symbols: usize,
     paper: PaperBroker,
     mode: Mode,
     events: u64,
@@ -63,7 +69,11 @@ struct Engine {
 impl Engine {
     fn new(config: &Config, mode: Mode, metrics: Arc<Metrics>) -> Self {
         Self {
-            strategy: Box::new(Imbalance::new(config.strategy.clone())),
+            strategy: Imbalance::new(config.strategy.clone()),
+            paper_store: None,
+            paper_resumed: false,
+            paper_seen: Default::default(),
+            required_symbols: config.symbols.len(),
             paper: PaperBroker::new(config.risk.clone(), config.simulation.clone()),
             mode,
             events: 0,
@@ -71,6 +81,29 @@ impl Engine {
             metrics,
             generation: None,
         }
+    }
+    fn restore_paper(&mut self, config: &Config) -> Result<()> {
+        if self.mode == Mode::Paper
+            && let Some(path) = &config.simulation.state_path
+        {
+            let (store, restored) = crate::paper_store::PaperStore::open(path, config)?;
+            if let Some((mut broker, strategy)) = restored {
+                // A restart is a market-data gap. Never fill old IOC intentions.
+                broker.cancel_pending();
+                self.paper = broker;
+                self.strategy = strategy;
+                self.paper_resumed = true;
+            }
+            self.paper_store = Some(store);
+            self.checkpoint()?;
+        }
+        Ok(())
+    }
+    fn checkpoint(&mut self) -> Result<()> {
+        if let Some(store) = &mut self.paper_store {
+            store.save(&self.paper, &self.strategy)?;
+        }
+        Ok(())
     }
     fn process(&mut self, view: &MarketView) -> Result<()> {
         self.events += 1;
@@ -80,16 +113,19 @@ impl Engine {
             .or_default() += 1;
         if self.generation.is_some_and(|g| g != view.generation) {
             self.paper.cancel_pending();
+            self.paper_seen.clear();
         }
         self.generation = Some(view.generation);
         if self.mode != Mode::Paper {
             return Ok(());
         }
+        self.paper_seen.insert(view.symbol.clone());
         if let Some(fill) = self.paper.on_market(view)? {
             self.metrics.fills.fetch_add(1, Ordering::Relaxed);
             tracing::debug!(?fill, "simulated fill");
         }
-        if !self.paper.has_pending(&view.symbol)
+        if (!self.paper_resumed || self.paper_seen.len() == self.required_symbols)
+            && !self.paper.has_pending(&view.symbol)
             && let Some(intent) = self
                 .strategy
                 .on_market(view, self.paper.portfolio.position(&view.symbol))
@@ -98,6 +134,7 @@ impl Engine {
             self.metrics.rejected_orders.fetch_add(1, Ordering::Relaxed);
             tracing::debug!(error=%e,"simulated order rejected");
         }
+        self.checkpoint()?;
         Ok(())
     }
     fn report(mut self) -> Report {
@@ -112,6 +149,7 @@ impl Engine {
             canceled_orders: self.paper.canceled,
             portfolio: (self.mode != Mode::Collect).then_some(self.paper.portfolio),
             metrics: self.metrics.snapshot(),
+            paper_account_resumed: self.paper_store.as_ref().map(|_| self.paper_resumed),
             process_resources: crate::resources::snapshot(),
             arrival_trace: self.metrics.take_arrival_trace(),
             stage_trace: self.metrics.take_stage_trace(),
@@ -234,6 +272,8 @@ pub async fn replay(config: &Config, path: &Path) -> Result<Report> {
     if index == 0 {
         return Err(Error::Protocol("replay input is empty".into()));
     }
+    engine.paper.cancel_pending();
+    engine.checkpoint()?;
     let mut report = engine.report();
     report.mode = "replay".into();
     Ok(report)
@@ -267,6 +307,8 @@ pub async fn run(config: Config, mode: Mode, stop: CancellationToken) -> Result<
         return Err(Error::Config("live requires live.enabled=true".into()));
     }
     let metrics = Arc::new(Metrics::default());
+    let mut engine = Engine::new(&config, mode, metrics.clone());
+    engine.restore_paper(&config)?;
     let epoch = Arc::new(AtomicU64::new(0));
     let private_ready = Arc::new(AtomicU64::new(0));
     let (sender, mut receiver) = mpsc::channel(config.queue_capacity);
@@ -343,7 +385,6 @@ pub async fn run(config: Config, mode: Mode, stop: CancellationToken) -> Result<
             stop.clone(),
         ))
     });
-    let mut engine = Engine::new(&config, mode, metrics.clone());
     let mut interval = tokio::time::interval(Duration::from_secs(config.metrics_interval_secs));
     let mut market_joined = false;
     let mut writer_joined = false;
@@ -366,7 +407,7 @@ pub async fn run(config: Config, mode: Mode, stop: CancellationToken) -> Result<
                         metrics.latency_trace.push(crate::latency::Sample::Freshness { active_at_consumer: metrics.polling_active.load(Ordering::Relaxed), generation: view.generation, sequence: view.sequence, symbol: view.symbol.clone(), exchange_ms: view.exchange_ms, received_ms: view.received_ms, local_delivery_ns: delivery, exchange_to_frame_ms: age, exchange_to_consumer_ms: age.map(|v| v + delivery as i128 / 1_000_000) })?;
                     }
                     metrics.observe_delivery(dequeued.duration_since(view.received_at).as_nanos().min(u64::MAX as u128) as u64);
-                    if view.generation!=epoch.load(Ordering::SeqCst) || !view.fresh(config.max_event_age_ms) {metrics.stale_events.fetch_add(1,Ordering::Relaxed);engine.paper.cancel_pending();continue;}
+                    if metrics.reject_stale_at(&view, epoch.load(Ordering::SeqCst), std::time::Instant::now(), crate::market::now_ms(), config.max_event_age_ms) {engine.paper.cancel_pending();engine.checkpoint()?;continue;}
                     engine.process(&view)?;
                     if let Some(broker)=&mut live {
                         broker.observe(&view);
@@ -423,6 +464,8 @@ pub async fn run(config: Config, mode: Mode, stop: CancellationToken) -> Result<
     }
     result?;
     cleanup?;
+    engine.paper.cancel_pending();
+    engine.checkpoint()?;
     let mut report = engine.report();
     if let Some(broker) = live {
         report.metrics.fills = broker.portfolio.fills;

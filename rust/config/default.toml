@@ -18,6 +18,8 @@ max_daily_loss = "50"
 max_spread_bps = "100"
 
 [simulation]
+# Optional persistent paper account; restart cancels pending IOCs.
+# state_path = "paper-account.jsonl"
 initial_cash = "10000"
 fee_bps = "26"
 slippage_bps = "5"

@@ -6,6 +6,7 @@ pub mod execution;
 pub mod latency;
 pub mod live;
 pub mod metrics;
+pub mod paper_store;
 pub mod recording;
 pub mod resources;
 pub mod rest;

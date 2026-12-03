@@ -1,12 +1,12 @@
 use crate::error::{Error, Result};
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
 };
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub symbols: Vec<String>,
@@ -41,7 +41,7 @@ pub struct Config {
     pub simulation: SimulationConfig,
     pub live: LiveConfig,
 }
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StrategyConfig {
     pub enabled: bool,
@@ -49,7 +49,7 @@ pub struct StrategyConfig {
     pub quantity: Decimal,
     pub cooldown_ms: u64,
 }
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RiskConfig {
     pub max_order_notional: Decimal,
@@ -57,16 +57,18 @@ pub struct RiskConfig {
     pub max_daily_loss: Decimal,
     pub max_spread_bps: Decimal,
 }
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SimulationConfig {
+    /// Optional durable paper account; ignored by collect, live and raw replay.
+    pub state_path: Option<PathBuf>,
     pub initial_cash: Decimal,
     pub fee_bps: Decimal,
     pub slippage_bps: Decimal,
     pub latency_ms: u64,
     pub max_fill_delay_ms: u64,
 }
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LiveConfig {
     pub enabled: bool,
@@ -127,6 +129,7 @@ impl Default for RiskConfig {
 impl Default for SimulationConfig {
     fn default() -> Self {
         Self {
+            state_path: None,
             initial_cash: 10_000.into(),
             fee_bps: 26.into(),
             slippage_bps: 5.into(),
@@ -265,6 +268,14 @@ impl Config {
             if !url.username().is_empty() || url.password().is_some() {
                 return Err(bad("credentials must not appear in endpoint URLs"));
             }
+        }
+        if self
+            .simulation
+            .state_path
+            .as_ref()
+            .is_some_and(|p| p.as_os_str().is_empty())
+        {
+            return Err(bad("paper state path is empty"));
         }
         if self.live.journal_path.as_os_str().is_empty() {
             return Err(bad("journal path is empty"));

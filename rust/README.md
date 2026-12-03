@@ -102,7 +102,8 @@ cash across symbols. Connection-generation changes cancel pending orders.
 
 Reports include cash, positions, average cost, realized P&L, fees, fills, equity,
 total P&L, and maximum drawdown in quote-currency units. Longs are marked at the
-bid. Paper starts with configured cash and zero inventory. The `collect` command omits financial fields; it does not report simulated or
+bid. By default paper starts with configured cash and zero inventory; optional durable
+accounts are described below. The `collect` command omits financial fields; it does not report simulated or
 exchange account balances.
 This simulator does not model queue priority, hidden liquidity, market impact,
 exchange matching latency, or fills through multiple book levels.
@@ -637,3 +638,72 @@ was unchanged. A healthy recorded paper pilot matched live/replay financials.
 All 24 finite capacity trials and four approximately 64-second depth-100 trials
 at 10,000 frames/sec passed. The report records the running 24-hour soak's
 location and earliest completion; completion has not been claimed.
+
+## Durable paper accounts and rejection reasons
+
+Paper mode can opt into a persistent account with:
+
+```toml
+[simulation]
+state_path = "paper-account.jsonl"
+```
+
+The account stores balances, positions/cost basis, marks, fees, P&L/day-loss and
+drawdown state, pending IOC intentions, counters, and the included strategy's
+cooldowns. It uses versioned checksummed state records, an exclusive `.lock` sidecar,
+and synced appends. Initialization and periodic compaction use atomic
+write/fsync/rename/directory-sync replacement. Compaction starts around 4 MiB;
+unchanged state skips the disk write. Corrupt checkpoints, incompatible financial/strategy settings, and
+concurrent writers fail explicitly. A write failure stops the runtime. Keep the
+checkpoint and stable lock sidecar; abandoned `.paper-*.tmp` files are not
+committed state. The containing directory must exist. On recovery, an incomplete trailing append
+is truncated to the last complete valid record; complete corrupt records fail
+validation and are retained.
+
+Restart cancels saved pending IOCs before connecting: no simulated fill may
+bridge an unobserved market gap. A resumed account waits for every configured
+symbol to obtain a new valuation before submitting more intentions. Cash,
+positions, fees and strategy cooldowns continue from the checkpoint. Portfolio
+fills and rejected/canceled totals are cumulative; metrics counters describe
+only the current process. `paper_account_resumed` distinguishes a new account
+from a restored one. Raw `replay` always starts a fresh simulated account and
+never opens or writes this checkpoint; collect/live also leave it untouched.
+
+Persistence is off by default. When enabled it adds synchronous durable writes
+on account/mark/strategy-state changes to paper processing. It is not part of
+the low-latency collect profile. Account-file formats and configuration changes
+need explicit migration; the client does not silently reset an incompatible
+account or replace its financial policy.
+
+`stale_events` retains the existing rejection policy, now with exclusive reason
+counters: `stale_generation_events`, `stale_local_events`, and
+`stale_exchange_events`. Priority is obsolete generation, excessive local delay,
+then exchange timestamp age (past or future); the three sum to the aggregate.
+Exchange age remains sensitive to clock offset. These counters diagnose the
+same 1,000-ms default guard rather than relaxing it.
+
+
+Live settlement now rejects multiple matches for a client order ID, nonterminal
+statuses, impossible executed quantities, and inconsistent cost/fee totals.
+Unresolved orders stay in the durable journal; AddOrder is never retried blindly.
+Journal initialization syncs the directory entry before any submission can rely
+on it, and an accepted order cannot be rewritten as a rejection. These changes
+are exercised only against local fault servers; real order submission remains
+unvalidated and requires separate authorization.
+
+The local capacity tests also cover a stalled storage writer (bounded failure,
+then complete drain of accepted records) and a slow consumer (session rebuild
+requires a fresh snapshot). Controlled burst trials can use
+`CAPACITY_FLAGS="--pace burst --burst-size 500 --rates 10000 50000 --rounds 2"`.
+The requested rate is an average; each burst sends 500 frames together.
+
+For two native depth-100 paper sessions sharing a durable account:
+
+```sh
+make paper-persistence OUTPUT=/tmp/bruit-persistent-new FEED_SECONDS=60
+```
+
+The check compares process fill deltas against cumulative account totals, saved
+financials against the final report, record/book counts, and rejection reasons.
+A clean stop leaves no pending IOC in the journal. Native freshness results stay
+separate from functional acceptance.

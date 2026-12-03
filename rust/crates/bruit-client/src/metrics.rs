@@ -14,6 +14,9 @@ pub struct Metrics {
     pub invalidations: AtomicU64,
     pub queue_overflows: AtomicU64,
     pub stale_events: AtomicU64,
+    pub stale_generation_events: AtomicU64,
+    pub stale_local_events: AtomicU64,
+    pub stale_exchange_events: AtomicU64,
     pub shutdown_events: AtomicU64,
     pub rejected_orders: AtomicU64,
     pub fills: AtomicU64,
@@ -54,6 +57,9 @@ pub struct Snapshot {
     pub invalidations: u64,
     pub queue_overflows: u64,
     pub stale_events: u64,
+    pub stale_generation_events: u64,
+    pub stale_local_events: u64,
+    pub stale_exchange_events: u64,
     /// Validated views deliberately discarded after cancellation.
     pub shutdown_events: u64,
     pub rejected_orders: u64,
@@ -68,6 +74,34 @@ pub struct Snapshot {
     pub delivery_max_ns: u64,
 }
 impl Metrics {
+    /// Exclusive priority: obsolete generation, local delay, exchange age.
+    /// The reason counters sum to stale_events; existing freshness limits stay unchanged.
+    pub fn reject_stale_at(
+        &self,
+        view: &crate::market::MarketView,
+        generation: u64,
+        now: std::time::Instant,
+        wall_ms: u64,
+        max_age_ms: u64,
+    ) -> bool {
+        use crate::market::FreshnessFailure;
+        let counter = if view.generation != generation {
+            Some(&self.stale_generation_events)
+        } else {
+            match view.freshness_failure_at(now, wall_ms, max_age_ms) {
+                Some(FreshnessFailure::LocalDelay) => Some(&self.stale_local_events),
+                Some(FreshnessFailure::ExchangeAge) => Some(&self.stale_exchange_events),
+                None => None,
+            }
+        };
+        if let Some(counter) = counter {
+            counter.fetch_add(1, Ordering::Relaxed);
+            self.stale_events.fetch_add(1, Ordering::Relaxed);
+            true
+        } else {
+            false
+        }
+    }
     pub fn enable_stage_trace(&self, capacity: usize) {
         if capacity > 0 {
             *self.stages.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -172,6 +206,9 @@ impl Metrics {
             invalidations = s.invalidations,
             queue_overflows = s.queue_overflows,
             stale_events = s.stale_events,
+            stale_generation_events = s.stale_generation_events,
+            stale_local_events = s.stale_local_events,
+            stale_exchange_events = s.stale_exchange_events,
             rejected_orders = s.rejected_orders,
             fills = s.fills,
             recorded = s.recorded,
@@ -199,6 +236,9 @@ impl Metrics {
             invalidations: load(&self.invalidations),
             queue_overflows: load(&self.queue_overflows),
             stale_events: load(&self.stale_events),
+            stale_generation_events: load(&self.stale_generation_events),
+            stale_local_events: load(&self.stale_local_events),
+            stale_exchange_events: load(&self.stale_exchange_events),
             shutdown_events: load(&self.shutdown_events),
             rejected_orders: load(&self.rejected_orders),
             fills: load(&self.fills),

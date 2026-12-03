@@ -5,14 +5,14 @@ use crate::{
     strategy::{OrderIntent, Side},
 };
 use rust_decimal::Decimal;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Position {
     pub quantity: Decimal,
     pub average_cost: Decimal,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Fill {
     pub symbol: String,
     pub side: Side,
@@ -21,7 +21,7 @@ pub struct Fill {
     pub fee: Decimal,
     pub time_ms: u64,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Portfolio {
     pub cash: Decimal,
     pub positions: BTreeMap<String, Position>,
@@ -170,12 +170,14 @@ pub fn check_risk(
     }
     Ok(())
 }
+#[derive(Clone, Serialize, Deserialize)]
 struct Pending {
     order: OrderIntent,
     eligible_ms: u64,
     generation: u64,
     sequence: u64,
 }
+#[derive(Clone, Serialize, Deserialize)]
 pub struct PaperBroker {
     pub portfolio: Portfolio,
     pub rejected: u64,
@@ -185,6 +187,40 @@ pub struct PaperBroker {
     simulation: SimulationConfig,
 }
 impl PaperBroker {
+    pub(crate) fn validate_checkpoint(&self, config: &crate::config::Config) -> Result<()> {
+        let mut simulation = self.simulation.clone();
+        simulation.state_path = config.simulation.state_path.clone();
+        if self.risk != config.risk
+            || simulation != config.simulation
+            || self.portfolio.cash < Decimal::ZERO
+            || self.portfolio.fees < Decimal::ZERO
+            || self.portfolio.initial_equity != config.simulation.initial_cash
+            || self.portfolio.max_drawdown < Decimal::ZERO
+            || self.portfolio.positions.iter().any(|(symbol, position)| {
+                !config.symbols.contains(symbol)
+                    || position.quantity < Decimal::ZERO
+                    || position.average_cost < Decimal::ZERO
+                    || (position.quantity > Decimal::ZERO && position.average_cost <= Decimal::ZERO)
+            })
+            || self
+                .portfolio
+                .marks
+                .iter()
+                .any(|(symbol, price)| !config.symbols.contains(symbol) || *price <= Decimal::ZERO)
+            || self.pending.iter().any(|(symbol, pending)| {
+                symbol != &pending.order.symbol
+                    || !config.symbols.contains(symbol)
+                    || pending.order.quantity <= Decimal::ZERO
+                    || pending.order.limit_price <= Decimal::ZERO
+            })
+        {
+            return Err(Error::Config(
+                "paper checkpoint account/configuration is invalid".into(),
+            ));
+        }
+        Ok(())
+    }
+
     pub fn new(risk: RiskConfig, simulation: SimulationConfig) -> Self {
         Self {
             portfolio: Portfolio::new(simulation.initial_cash),

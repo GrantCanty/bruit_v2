@@ -86,3 +86,28 @@ fn self_resource_high_water_and_cpu_counters_are_monotonic() {
     assert!(after.user_cpu_us >= before.user_cpu_us);
     assert!(after.system_cpu_us >= before.system_cpu_us);
 }
+
+#[test]
+fn stale_reasons_are_exclusive_and_keep_exact_age_boundaries() {
+    let metrics = Metrics::default();
+    let mut books = Books::new(&["TEST/USD".into()], 10).unwrap();
+    let mut view = books
+        .apply(
+            book::decode(include_bytes!("../../../fixtures/snapshot.json")).unwrap(),
+            10_000,
+            7,
+        )
+        .unwrap();
+    let start = view.received_at;
+    view.exchange_ms = Some(10_000);
+    assert!(!metrics.reject_stale_at(&view, 7, start + Duration::from_millis(1000), 11_000, 1000));
+    assert!(metrics.reject_stale_at(&view, 8, start + Duration::from_millis(2000), 20_000, 1000));
+    assert!(metrics.reject_stale_at(&view, 7, start + Duration::from_millis(1001), 20_000, 1000));
+    assert!(metrics.reject_stale_at(&view, 7, start, 11_001, 1000));
+    assert!(metrics.reject_stale_at(&view, 7, start, 8_999, 1000)); // Future exchange clock remains guarded.
+    let snapshot = metrics.snapshot();
+    assert_eq!(snapshot.stale_generation_events, 1);
+    assert_eq!(snapshot.stale_local_events, 1);
+    assert_eq!(snapshot.stale_exchange_events, 2);
+    assert_eq!(snapshot.stale_events, 4);
+}

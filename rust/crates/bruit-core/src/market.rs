@@ -33,11 +33,32 @@ impl MarketView {
         (self.bid.price + self.ask.price) / rust_decimal::Decimal::from(2)
     }
     pub fn fresh(&self, max_age_ms: u64) -> bool {
-        self.received_at.elapsed().as_millis() <= max_age_ms as u128
-            && self
-                .exchange_ms
-                .is_none_or(|t| now_ms().abs_diff(t) <= max_age_ms)
+        self.freshness_failure_at(Instant::now(), now_ms(), max_age_ms)
+            .is_none()
     }
+    /// Local monotonic delay takes precedence over clock-sensitive exchange age.
+    pub fn freshness_failure_at(
+        &self,
+        now: Instant,
+        wall_ms: u64,
+        max_age_ms: u64,
+    ) -> Option<FreshnessFailure> {
+        if now.saturating_duration_since(self.received_at).as_millis() > max_age_ms as u128 {
+            Some(FreshnessFailure::LocalDelay)
+        } else if self
+            .exchange_ms
+            .is_some_and(|t| wall_ms.abs_diff(t) > max_age_ms)
+        {
+            Some(FreshnessFailure::ExchangeAge)
+        } else {
+            None
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FreshnessFailure {
+    LocalDelay,
+    ExchangeAge,
 }
 /// All books in this collection are mutated by one session task.
 pub struct Books {

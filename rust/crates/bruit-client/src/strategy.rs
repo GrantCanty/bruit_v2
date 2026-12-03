@@ -1,7 +1,7 @@
 use crate::{config::StrategyConfig, market::MarketView};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Side {
@@ -26,15 +26,16 @@ impl Strategy for Noop {
     }
 }
 /// Demonstration only: enter long on bid liquidity imbalance, exit on the reverse.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Imbalance {
-    config: StrategyConfig,
-    last_signal: HashMap<String, u64>,
+    pub(crate) config: StrategyConfig,
+    last_signal: BTreeMap<String, u64>,
 }
 impl Imbalance {
     pub fn new(config: StrategyConfig) -> Self {
         Self {
             config,
-            last_signal: HashMap::new(),
+            last_signal: BTreeMap::new(),
         }
     }
 }

@@ -36,6 +36,9 @@ def resource_samples(reader, elapsed):
                             'system_cpu_us': fields['system_cpu_us'],
                             'messages': fields['messages'], 'reconnects': fields['reconnects'],
                             'stale_events': fields.get('stale_events', 0),
+                            'stale_generation_events': fields.get('stale_generation_events'),
+                            'stale_local_events': fields.get('stale_local_events'),
+                            'stale_exchange_events': fields.get('stale_exchange_events'),
                             'queue_overflows': fields.get('queue_overflows', 0),
                             'elapsed_seconds': elapsed, 'timestamp': row.get('timestamp')})
     return samples
@@ -73,8 +76,13 @@ def assess(report, contents=None, replays=None):
         'no_stale_events': metrics['stale_events'] == 0,
         'books_accounted': metrics['book_updates'] == report['events'] + metrics['stale_events'] + metrics['shutdown_events'],
     }
+    reasons = ['stale_generation_events', 'stale_local_events', 'stale_exchange_events']
+    if all(key in metrics for key in reasons):
+        checks['stale_reasons_accounted'] = sum(metrics[key] for key in reasons) == metrics['stale_events']
     if report['mode'] == 'paper':
         checks['fills_accounted'] = metrics['fills'] == report['portfolio']['fills']
+        # The runner starts fresh accounts. Persistent-account runs must compare
+        # cumulative portfolio fills with the previous checkpoint's fill total.
     if contents is not None:
         checks.update(recorded_count=metrics['recorded'] == contents['records'],
                       message_count=metrics['messages'] == contents['messages'],
