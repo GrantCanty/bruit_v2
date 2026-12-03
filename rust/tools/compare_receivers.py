@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare a timestamp-only blocking receiver with the normal collect client.
+"""Compare blocking/Tokio timestamp-only receivers with the normal collect client.
 Uses a saved public book capture and a separate loopback replay-server process.
 """
 import argparse
@@ -51,17 +51,17 @@ def main():
     reference = [rec['received_offset_ns'] for line in source.open() if (rec := json.loads(line))['kind'] == 'message']
     result = {
         'source_path': str(source), 'source': summary, 'rounds': args.rounds,
-        'order': 'alternating minimal/runtime then runtime/minimal', 'runs': [],
+        'order': 'minimal/tokio/runtime then runtime/tokio/minimal', 'runs': [],
         'limitations': [
             'Sequential trials replay identical payloads/planned pacing, but actual sender pacing and system load can differ. Per-run sender traces are retained.',
-            'The minimal receiver is synchronous tungstenite; the normal client uses Tokio plus decoding, book application, metrics and queue delivery. Differences cannot be attributed to book processing alone.',
-            'Both conditions preallocate receive timestamps and write output only after receiving. The normal client additionally locks its trace vector; the minimal receiver does not.',
-            'The minimal receiver does not parse, hash, retain or validate payloads. Complete text-frame counts are checked; CRC/content checks belong to the server and normal client.',
+            'Minimal uses blocking Tungstenite; tokio is a timestamp-only sink on a spawned task in a default multithread Tokio runtime, with the live connection/frame-limit/idle-timeout/cancellation-select pattern. The normal client additionally decodes/applies books, records metrics and delivers through a queue. Differences cannot be attributed to book processing alone.',
+            'All conditions preallocate receive timestamps and write output only after receiving. The normal client additionally locks its trace vector; neither timestamp-only receiver does.',
+            'The timestamp-only receivers do not parse, hash, retain or validate payloads. Complete text-frame counts are checked; CRC/content checks belong to the server and normal client.',
             'Phase is normalized at the first frame; median-centered errors separately remove one constant offset without correcting drift. Neither measures absolute one-way latency.',
         ],
     }
     for round_index in range(args.rounds):
-        order = ['minimal', 'runtime'] if round_index % 2 == 0 else ['runtime', 'minimal']
+        order = ['minimal', 'tokio', 'runtime'] if round_index % 2 == 0 else ['runtime', 'tokio', 'minimal']
         for receiver in order:
             name = f'round-{round_index+1}-{receiver}'
             ready = output / (name + '-ready.json')
@@ -79,9 +79,9 @@ def main():
                         time.sleep(.05)
                     info = json.loads(ready.read_text())
                     duration = math.ceil(info['planned_span_ns'] / 1e9) + 2
-                    if receiver == 'minimal':
+                    if receiver in ['minimal', 'tokio']:
                         address = urlparse(info['url']).netloc
-                        command = [server_bin, 'receive', '--address', address, '--symbols', ','.join(summary['symbols']), '--depth', str(summary['depth']), '--messages', str(summary['messages'])]
+                        command = [server_bin, 'receive', '--transport', 'tokio' if receiver == 'tokio' else 'blocking', '--address', address, '--symbols', ','.join(summary['symbols']), '--depth', str(summary['depth']), '--messages', str(summary['messages'])]
                     else:
                         config = output / (name + '.toml')
                         config.write_text('symbols = ' + json.dumps(summary['symbols']) + f"\ndepth = {summary['depth']}\nwebsocket_url = " + json.dumps(info['url']) + f"\nmax_event_age_ms = 18446744073709551615\narrival_trace_capacity = {summary['messages']}\n")
@@ -96,7 +96,7 @@ def main():
                     if child.returncode:
                         raise RuntimeError(f'{name} server failed')
                     sender = json.loads(server_report.read_text())
-                    if receiver == 'minimal':
+                    if receiver in ['minimal', 'tokio']:
                         arrivals = client_report['received_offsets_ns']
                         if client_report['messages_received'] != summary['messages']:
                             raise RuntimeError('minimal receiver message count mismatch')

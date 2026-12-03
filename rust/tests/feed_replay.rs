@@ -225,3 +225,57 @@ fn minimal_receiver_rejects_early_close_instead_of_reporting_success() {
     assert!(result.is_err());
     server.join().unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tokio_receiver_reads_all_frames_without_parsing_json_and_handles_ping() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        ws.next().await.unwrap().unwrap();
+        ws.send(Message::Text("not JSON".into())).await.unwrap();
+        ws.send(Message::Ping(vec![7].into())).await.unwrap();
+        assert_eq!(
+            ws.next().await.unwrap().unwrap(),
+            Message::Pong(vec![7].into())
+        );
+        ws.send(Message::Text("still not JSON".into()))
+            .await
+            .unwrap();
+        assert!(matches!(
+            ws.next().await.unwrap().unwrap(),
+            Message::Close(_)
+        ));
+        let _ = ws.flush().await;
+    });
+    let report = tokio::spawn(async move {
+        feed_replay::receive_minimal_tokio(address, &["TEST/USD".into()], 10, 2, 2).await
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(report.receiver, "tokio_tungstenite_timestamp_only");
+    assert_eq!(report.messages_received, 2);
+    assert_eq!(report.payload_bytes, 22);
+    assert!(report.received_offsets_ns[1] >= report.received_offsets_ns[0]);
+    server.await.unwrap();
+}
+#[tokio::test]
+async fn tokio_receiver_rejects_an_incomplete_stream() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        ws.next().await.unwrap().unwrap();
+        ws.send(Message::Text("not JSON".into())).await.unwrap();
+        ws.close(None).await.unwrap();
+    });
+    assert!(
+        feed_replay::receive_minimal_tokio(address, &["TEST/USD".into()], 10, 2, 2)
+            .await
+            .is_err()
+    );
+    server.await.unwrap();
+}

@@ -14,10 +14,17 @@ struct Cli {
     #[command(subcommand)]
     command: Command,
 }
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum ReceiverTransport {
+    Blocking,
+    Tokio,
+}
 #[derive(Subcommand)]
 enum Command {
     /// Read exactly N text frames into a preallocated timestamp vector.
     Receive {
+        #[arg(long, value_enum, default_value = "blocking")]
+        transport: ReceiverTransport,
         #[arg(long, default_value = "127.0.0.1:8765")]
         address: SocketAddr,
         #[arg(long, value_delimiter = ',', required = true)]
@@ -83,6 +90,7 @@ fn save(path: &Path, bytes: &[u8]) -> Result<()> {
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Receive {
+            transport,
             address,
             symbols,
             depth,
@@ -90,8 +98,28 @@ fn main() -> Result<()> {
             timeout_secs,
             report,
         } => {
-            let result =
-                feed_replay::receive_minimal(address, &symbols, depth, messages, timeout_secs)?;
+            let result = match transport {
+                ReceiverTransport::Blocking => {
+                    feed_replay::receive_minimal(address, &symbols, depth, messages, timeout_secs)?
+                }
+                ReceiverTransport::Tokio => tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .build()?
+                    .block_on(async move {
+                        tokio::spawn(async move {
+                            feed_replay::receive_minimal_tokio(
+                                address,
+                                &symbols,
+                                depth,
+                                messages,
+                                timeout_secs,
+                            )
+                            .await
+                        })
+                        .await
+                        .map_err(|e| Error::Task(e.to_string()))?
+                    })?,
+            };
             let text = serde_json::to_string_pretty(&result)?;
             if let Some(path) = report {
                 save(&path, text.as_bytes())?;

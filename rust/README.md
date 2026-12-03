@@ -393,8 +393,8 @@ make receiver-compare CAPTURE=/path/to/capture.jsonl OUTPUT=/tmp/new-receiver-co
 rust/target/release/bruit-feed receive --address 127.0.0.1:8765 --symbols BTC/USD,ETH/USD --depth 10 --messages 35139
 ```
 
-The helper defaults to two alternating pairs: minimal/runtime, then
-runtime/minimal. Both receive the same capture via independent replay-server
+The helper defaults to two reversed three-receiver rounds: blocking/Tokio/runtime,
+then runtime/Tokio/blocking. All three receive the same capture via independent replay-server
 processes, with raw recording disabled. The normal client keeps its bounded
 in-memory trace and validates every book CRC. The minimal receiver checks counts
 and reports payload byte totals, but intentionally does not verify payload identity.
@@ -422,3 +422,32 @@ socket delivery or WebSocket framing. A timestamp-only Tokio receiver would be a
 closer control for isolating the normal runtime's additional work. Evidence:
 `validation/2026-12-03-minimal-receiver.json`; detailed traces are ignored locally
 under `validation/captures/receiver-compare-20261203/`.
+
+
+## Timestamp-only Tokio receiver
+
+The Tokio control is available through the same command:
+
+```sh
+rust/target/release/bruit-feed receive --transport tokio --address 127.0.0.1:8765 --symbols BTC/USD,ETH/USD --depth 10 --messages 35139
+make receiver-compare CAPTURE=/path/to/capture.jsonl OUTPUT=/tmp/new-tokio-comparison REPLAY_FLAGS=--busy-poll
+```
+
+The CLI builds a default multithread Tokio runtime and spawns the receiver onto
+its worker pool, matching how the normal client runs its market-data session.
+It uses the live session's async connection, 8 MiB message limit, subscription,
+idle timeout/cancellation-select receive pattern and ping handling. The sink
+preallocates timestamps and counts payload bytes without JSON decoding, book
+updates, queue delivery, raw recording or trace-vector mutexes. It uses no
+additional full-payload copy or payload retention. Reports are written only after
+all expected frames have arrived and the socket has closed. Worker count follows
+Tokio's existing defaults/environment; it is not tuned separately per condition.
+
+This is a closer async-networking control than the blocking sink. Remaining
+normal-client differences include metrics, wall-clock timestamp acquisition,
+trace locking, snapshot/readiness logic, JSON/book processing and consumer queue
+work. Shared-machine load and actual send pacing still vary between sequential
+trials, so a p99 difference alone does not isolate a component's cost. The first
+blocking/runtime report remains historical evidence; current runs include all
+three receivers. The proposed recorder buffer-sharing and borrowed decimal-token
+optimizations are deferred and are not part of this diagnostic.

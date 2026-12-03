@@ -464,15 +464,7 @@ pub fn receive_minimal(
     messages: usize,
     timeout_secs: u64,
 ) -> Result<ReceiveReport> {
-    if !address.ip().is_loopback()
-        || messages == 0
-        || messages > 1_000_000
-        || timeout_secs == 0
-        || symbols.is_empty()
-        || ![10, 25, 100, 500, 1000].contains(&depth)
-    {
-        return Err(Error::Config("receiver requires loopback, 1..=1000000 messages, valid subscription and positive timeout".into()));
-    }
+    validate_receiver(address, symbols, depth, messages, timeout_secs)?;
     let mut offsets = Vec::with_capacity(messages);
     let stream = TcpStream::connect_timeout(&address, Duration::from_secs(timeout_secs))?;
     configure_stream(&stream, timeout_secs)?;
@@ -514,6 +506,104 @@ pub fn receive_minimal(
     socket.close(None)?;
     Ok(ReceiveReport {
         receiver: "blocking_tungstenite_timestamp_only",
+        messages_received: offsets.len(),
+        payload_bytes,
+        received_offsets_ns: offsets,
+    })
+}
+
+fn validate_receiver(
+    address: std::net::SocketAddr,
+    symbols: &[String],
+    depth: usize,
+    messages: usize,
+    timeout_secs: u64,
+) -> Result<()> {
+    if !address.ip().is_loopback()
+        || messages == 0
+        || messages > 1_000_000
+        || timeout_secs == 0
+        || symbols.is_empty()
+        || ![10, 25, 100, 500, 1000].contains(&depth)
+    {
+        return Err(Error::Config("receiver requires loopback, 1..=1000000 messages, valid subscription and positive timeout".into()));
+    }
+    Ok(())
+}
+
+/// Timestamp-only Tokio sink. Matches the live session's async connection,
+/// worker-task placement (CLI), frame-size limit, cancellation select and idle
+/// timeout pattern, without JSON/book work, queues, metrics or payload recording.
+pub async fn receive_minimal_tokio(
+    address: std::net::SocketAddr,
+    symbols: &[String],
+    depth: usize,
+    messages: usize,
+    timeout_secs: u64,
+) -> Result<ReceiveReport> {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::time::{Instant, timeout, timeout_at};
+    let idle = Duration::from_secs(timeout_secs);
+    validate_receiver(address, symbols, depth, messages, timeout_secs)?;
+    let mut offsets = Vec::with_capacity(messages);
+    let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+        .max_message_size(Some(8 * 1024 * 1024));
+    let (mut socket, _) = timeout(
+        idle,
+        tokio_tungstenite::connect_async_with_config(
+            format!("ws://{address}"),
+            Some(config),
+            false,
+        ),
+    )
+    .await
+    .map_err(|_| Error::Disconnected)??;
+    let subscription = serde_json::json!({"method":"subscribe","params":{"channel":"book","symbol":symbols,"depth":depth,"snapshot":true},"req_id":1});
+    timeout(
+        idle,
+        socket.send(Message::Text(subscription.to_string().into())),
+    )
+    .await
+    .map_err(|_| Error::Disconnected)??;
+    let stop = tokio_util::sync::CancellationToken::new();
+    let epoch = Instant::now();
+    let mut payload_bytes = 0;
+    while offsets.len() < messages {
+        let deadline = Instant::now() + idle;
+        let frame = tokio::select! {
+            _ = stop.cancelled() => return Err(Error::Disconnected),
+            result = timeout_at(deadline, socket.next()) => result.map_err(|_| Error::Disconnected)?.ok_or(Error::Disconnected)??,
+        };
+        let received = Instant::now();
+        match frame {
+            Message::Text(text) => {
+                offsets.push(
+                    received
+                        .duration_since(epoch)
+                        .as_nanos()
+                        .min(u64::MAX as u128) as u64,
+                );
+                payload_bytes += text.len() as u64;
+            }
+            Message::Ping(data) => {
+                timeout(Duration::from_secs(2), socket.send(Message::Pong(data)))
+                    .await
+                    .map_err(|_| Error::Disconnected)??;
+            }
+            Message::Pong(_) => {}
+            Message::Close(_) => {
+                return Err(Error::Protocol(
+                    "Tokio receiver closed before expected message count".into(),
+                ));
+            }
+            _ => return Err(Error::Protocol("unsupported Tokio receiver frame".into())),
+        }
+    }
+    timeout(Duration::from_secs(1), socket.close(None))
+        .await
+        .map_err(|_| Error::Disconnected)??;
+    Ok(ReceiveReport {
+        receiver: "tokio_tungstenite_timestamp_only",
         messages_received: offsets.len(),
         payload_bytes,
         received_offsets_ns: offsets,
