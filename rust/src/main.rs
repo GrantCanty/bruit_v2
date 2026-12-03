@@ -50,6 +50,11 @@ enum Command {
     Public { method: String, params: Vec<String> },
     /// Read account balances/open orders without placing orders.
     Account,
+    /// Check account reads and private feed readiness; never submit or cancel orders.
+    PrivateCheck {
+        #[arg(long, default_value_t = 15)]
+        timeout_secs: u64,
+    },
     /// Cancel a specific exchange order. Requires live.enabled and --execute.
     Cancel {
         txid: String,
@@ -129,6 +134,19 @@ async fn execute(cli: Cli) -> Result<()> {
                 "{}",
                 serde_json::to_string_pretty(&rest.public(&method, &borrowed).await?)?
             );
+        }
+        Command::PrivateCheck { timeout_secs } => {
+            let rest = std::sync::Arc::new(RestClient::new(
+                &config.rest_url,
+                Some(Credentials::from_env()?),
+            )?);
+            let report = bruit_core::validation::private_readiness(
+                rest,
+                &config.private_websocket_url,
+                std::time::Duration::from_secs(timeout_secs),
+            )
+            .await?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
         }
         Command::Account => {
             let rest = RestClient::new(&config.rest_url, Some(Credentials::from_env()?))?;

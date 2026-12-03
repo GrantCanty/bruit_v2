@@ -11,3 +11,4 @@ pub mod rest;
 pub mod runtime;
 pub mod session;
 pub mod strategy;
+pub mod validation;

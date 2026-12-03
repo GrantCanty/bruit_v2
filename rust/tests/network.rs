@@ -520,3 +520,61 @@ async fn missing_snapshot_and_idle_connection_both_trigger_recovery() {
         server.await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn private_readiness_uses_only_read_endpoints_and_closes_its_stream() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let http = tokio::spawn(async move {
+        for method in ["Balance", "OpenOrders", "GetWebSocketsToken"] {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let text = request(&mut stream).await;
+            assert!(text.starts_with(&format!("POST /0/private/{method} ")));
+            let result = match method {
+                "Balance" => serde_json::json!({"ZUSD":"1000","XXBT":"0"}),
+                "OpenOrders" => serde_json::json!({"open":{}}),
+                _ => serde_json::json!({"token":"fake-token"}),
+            };
+            let body = serde_json::json!({"error":[],"result":result}).to_string();
+            stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+        }
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let ws = tokio::spawn(async move {
+        let (s, _) = listener.accept().await.unwrap();
+        let mut socket = accept_async(s).await.unwrap();
+        let _ = socket.next().await;
+        socket
+            .send(Message::Text(
+                r#"{"channel":"executions","type":"snapshot","sequence":1,"data":[]}"#.into(),
+            ))
+            .await
+            .unwrap();
+        while let Some(frame) = socket.next().await {
+            if matches!(frame, Ok(Message::Close(_))) {
+                break;
+            }
+        }
+    });
+    let rest = Arc::new(
+        RestClient::new(
+            &base,
+            Some(Credentials::new("test".into(), &STANDARD.encode(b"secret")).unwrap()),
+        )
+        .unwrap(),
+    );
+    let report = bruit_core::validation::private_readiness(rest, &url, Duration::from_secs(4))
+        .await
+        .unwrap();
+    assert!(report.private_stream_synchronized);
+    assert!(!report.order_submission_attempted);
+    assert_eq!(report.balance_asset_count, 2);
+    assert_eq!(report.open_order_count, 0);
+    http.await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), ws)
+        .await
+        .unwrap()
+        .unwrap();
+}

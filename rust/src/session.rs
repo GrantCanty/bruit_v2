@@ -276,6 +276,13 @@ async fn private_connection(
                 if v["success"] == false {
                     return Err(Error::Exchange("private subscription rejected".into()));
                 }
+                if v["channel"] == "status"
+                    && v["data"][0]["system"]
+                        .as_str()
+                        .is_some_and(|s| s != "online")
+                {
+                    return Err(Error::Disconnected);
+                }
                 if v["channel"] == "executions" {
                     let seq = v["sequence"]
                         .as_u64()
