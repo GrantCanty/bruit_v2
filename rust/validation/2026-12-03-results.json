@@ -15,7 +15,7 @@
     ],
     "strategy_evaluation": "deferred; no trading strategy defined",
     "paper_decisions_enabled": false,
-    "private_account_validation": "pending user read-only readiness report; credentials absent from agent environment",
+    "private_account_validation": "user-run read-only exchange preflight passed; real order submission remains unvalidated",
     "real_orders_submitted": false,
     "simulator": "deferred, no matching engine",
     "ci": "out of scope"
@@ -672,6 +672,19 @@
     "Recording bursts request 20000 updates, non-recording bursts 100000; aggregate recording throughput includes writer drain/sync. Overloaded prefixes are not sustainable throughput claims.",
     "Combined-asset recording bursts filled the 1024-entry queue at 16563 updates (depth 10) and 9637 (depth 100). Failure is explicit.",
     "The additional steady run had local processing p99 117887 ns and frame-to-consumer delivery p99 1516543 ns. Queue/scheduling/recording overhead remains a performance follow-up.",
-    "Initial soaks overlapped development activity. These single-machine bounded runs establish a baseline, not a production latency SLO or 24/7 reliability."
-  ]
+    "Initial soaks overlapped development activity. These single-machine bounded runs establish a baseline, not a production latency SLO or 24/7 reliability.",
+    "User-run private-check confirmed real read-only account access and initial private execution snapshot readiness. Long-running private-feed behavior and actual order submission are not established by this check."
+  ],
+  "private_readiness": {
+    "source": "User-supplied terminal output from make private-check",
+    "balance_asset_count": 35,
+    "open_order_count": 0,
+    "private_stream_synchronized": true,
+    "order_submission_attempted": false,
+    "elapsed_ms": 1580
+  },
+  "additional_steady_capture_replay": {
+    "financials_repeatable": true,
+    "live_replay_event_counts_match": true
+  }
 }

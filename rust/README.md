@@ -168,8 +168,10 @@ A read-only public REST smoke check and an eight-second live book capture passed
 drops occurred. This is a functional check, not an uptime or trading-latency claim.
 A separate five-second release-mode check also collected/replayed 310 book events,
 64 trades and 16 candle messages without reconnects or overflows.
-Authenticated exchange behavior and real order submission have only been tested
-against mocks; no private credentials or real orders were used during development.
+The user subsequently verified read-only account access and initial private-stream
+readiness using `make private-check` (1,580 ms; no order submission attempted).
+Actual order submission/reconciliation against the exchange remains unvalidated;
+submission tests use mocks. Private credentials were not shared with the agent.
 
 ## Performance methodology
 
@@ -237,8 +239,9 @@ private execution subscription, waits for a stable synchronized snapshot, then
 closes its stream. Output contains counts/readiness, not credentials or balances.
 It never submits or cancels an order. Readiness is an initial preflight, not proof
 of long-term account-stream reliability. Missing credentials fail before networking.
-Actual private account validation remains pending until credentials are provided
-locally. Do not send API secrets in chat.
+The read-only exchange preflight was subsequently verified by the user. Long-running
+private-feed behavior and actual exchange order submission remain separate work.
+Do not send API secrets in chat.
 
 Simulated IOC orders now expire if no executable market event arrives within
 `simulation.max_fill_delay_ms` after their configured latency (default 1000 ms).
@@ -257,5 +260,5 @@ stale drops and replayed deterministically. Offline bursts exposed recorder queu
 saturation with combined assets. A separate steady depth-100 run measured about
 118 us local-processing p99 and 1.52 ms local frame-to-consumer p99. Those larger
 whole-pipeline values must not be confused with microsecond book-core timings.
-The report records limitations, capture paths/hashes, and pending private-account
-validation; it does not claim production readiness.
+The report records limitations, capture paths/hashes, and the successful user-run
+read-only account preflight; it does not claim production readiness.
