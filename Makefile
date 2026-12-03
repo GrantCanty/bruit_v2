@@ -88,3 +88,9 @@ streaming-capacity: build
 .PHONY: paper-persistence
 paper-persistence: build
 	python3 rust/tools/validate_paper_persistence.py --bin-dir "$(FEED_BIN_DIR)" --output "$(OUTPUT)" --seconds $(FEED_SECONDS)
+
+# Read-only report for an existing soak directory; never stops or extends it.
+SOAK_STATUS_FLAGS ?=
+.PHONY: soak-status
+soak-status:
+	python3 rust/tools/soak_status.py --input "$(OUTPUT)" $(SOAK_STATUS_FLAGS)

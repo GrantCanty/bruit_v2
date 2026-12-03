@@ -720,3 +720,33 @@ latency (observed paper delivery p99 approximately 63/125 ms); it is opt-in.
 Local fault and accounting checks pass: 71 Rust tests, 21 Python tests, Clippy
 and formatting. The original long soak continues separately; a launch or a
 partial observation is not claimed as a completed 24-hour test.
+
+## Session recovery diagnostics and soak progress
+
+Public-session failures now carry a stable `failure_reason` in logs and a
+bounded `market_failures` counter map in reports. Reasons distinguish connect,
+subscription, snapshot, idle and control-write timeouts; peer close/EOF;
+transport, checksum and protocol faults; snapshot-required updates; overload;
+and fatal exchange/recorder/diagnostic failures. Unclassified disconnects stay
+explicit rather than guessing their cause. The existing reconnect, timeout,
+freshness and overload policies are unchanged.
+
+`market_sessions_started` counts attempts and `market_sessions_ready` counts
+attempts where every configured book validated. `market_ready` describes current
+book readiness and becomes false on disconnect/shutdown. Readiness is counted
+and logged without enabling a per-event latency trace. It describes validated
+books, not proof that the consumer has processed every queued view.
+
+Read progress from a running or finished soak without signaling it:
+
+```sh
+make soak-status OUTPUT=rust/validation/captures/runtime-day-20261203 SOAK_STATUS_FLAGS="--minimum-seconds 7200"
+```
+
+The optional minimum annotates the observed duration; reaching it does not mark
+a partial run accepted or complete the original requested duration. Missing
+legacy counters stay null, stale running records are flagged, and recorded
+failures remain failed. Recovery history separates resubscription, observed
+subsequent book progress, and explicit all-book readiness. Existing soak binaries
+cannot acquire the new diagnostics retroactively. A shorter observation window
+can be retained as evidence without claiming a completed 24-hour test.

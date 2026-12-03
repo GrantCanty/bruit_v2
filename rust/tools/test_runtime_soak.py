@@ -1,5 +1,6 @@
 import copy
 import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -53,6 +54,15 @@ class SoakAcceptanceTests(unittest.TestCase):
             self.assertEqual(summary['outside_age_budget_at_receipt'], {'past': 1, 'future': 1})
             self.assertEqual(summary['receipt_age_ms_by_symbol']['ETH/USD']['p50'], -3000)
             self.assertEqual(summary['outside_budget_receipt_interval_ms'], [2000, 2000])
+
+    def test_resource_samples_preserve_session_failure_map_and_readiness(self):
+        fields = {'message':'runtime metrics','peak_rss_bytes':2048,'user_cpu_us':1,'system_cpu_us':2,
+                  'messages':3,'reconnects':1,'market_sessions_started':2,'market_sessions_ready':1,
+                  'market_ready':False,'market_failures':'{"idle_timeout": 1}'}
+        sample=resource_samples(io.StringIO(json.dumps({'fields':fields})+'\n'),5)[0]
+        self.assertEqual(sample['market_failures'],{'idle_timeout':1})
+        self.assertEqual(sample['market_sessions_ready'],1)
+        self.assertFalse(sample['market_ready'])
 
 
 if __name__ == '__main__':

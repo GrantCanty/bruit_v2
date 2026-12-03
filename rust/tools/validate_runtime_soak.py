@@ -35,6 +35,10 @@ def resource_samples(reader, elapsed):
                             'user_cpu_us': fields['user_cpu_us'],
                             'system_cpu_us': fields['system_cpu_us'],
                             'messages': fields['messages'], 'reconnects': fields['reconnects'],
+                            'market_sessions_started': fields.get('market_sessions_started'),
+                            'market_sessions_ready': fields.get('market_sessions_ready'),
+                            'market_ready': fields.get('market_ready'),
+                            'market_failures': json.loads(fields['market_failures']) if isinstance(fields.get('market_failures'), str) else fields.get('market_failures'),
                             'stale_events': fields.get('stale_events', 0),
                             'stale_generation_events': fields.get('stale_generation_events'),
                             'stale_local_events': fields.get('stale_local_events'),
@@ -79,6 +83,8 @@ def assess(report, contents=None, replays=None):
     reasons = ['stale_generation_events', 'stale_local_events', 'stale_exchange_events']
     if all(key in metrics for key in reasons):
         checks['stale_reasons_accounted'] = sum(metrics[key] for key in reasons) == metrics['stale_events']
+    if 'market_sessions_started' in metrics:
+        checks['market_readiness_observed'] = 0 < metrics['market_sessions_ready'] <= metrics['market_sessions_started']
     if report['mode'] == 'paper':
         checks['fills_accounted'] = metrics['fills'] == report['portfolio']['fills']
         # The runner starts fresh accounts. Persistent-account runs must compare
