@@ -446,3 +446,76 @@ fn configure_stream(stream: &TcpStream, timeout_secs: u64) -> Result<()> {
     stream.set_write_timeout(Some(Duration::from_secs(timeout_secs)))?;
     Ok(())
 }
+
+#[derive(Debug, Serialize)]
+pub struct ReceiveReport {
+    pub receiver: &'static str,
+    pub messages_received: usize,
+    pub payload_bytes: u64,
+    pub received_offsets_ns: Vec<u64>,
+}
+/// A synchronous WebSocket sink: no JSON/book decoding, queue, metrics mutex,
+/// payload copy/retention, or disk writes between text frames. WebSocket framing
+/// and UTF-8 validation still happen inside tungstenite, as in the live client.
+pub fn receive_minimal(
+    address: std::net::SocketAddr,
+    symbols: &[String],
+    depth: usize,
+    messages: usize,
+    timeout_secs: u64,
+) -> Result<ReceiveReport> {
+    if !address.ip().is_loopback()
+        || messages == 0
+        || messages > 1_000_000
+        || timeout_secs == 0
+        || symbols.is_empty()
+        || ![10, 25, 100, 500, 1000].contains(&depth)
+    {
+        return Err(Error::Config("receiver requires loopback, 1..=1000000 messages, valid subscription and positive timeout".into()));
+    }
+    let mut offsets = Vec::with_capacity(messages);
+    let stream = TcpStream::connect_timeout(&address, Duration::from_secs(timeout_secs))?;
+    configure_stream(&stream, timeout_secs)?;
+    let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+        .max_message_size(Some(8 * 1024 * 1024));
+    let (mut socket, _) = tokio_tungstenite::tungstenite::client::client_with_config(
+        format!("ws://{address}"),
+        stream,
+        Some(config),
+    )
+    .map_err(|_| Error::Protocol("minimal receiver handshake failed".into()))?;
+    let subscription = serde_json::json!({"method":"subscribe","params":{"channel":"book","symbol":symbols,"depth":depth,"snapshot":true},"req_id":1});
+    socket.send(Message::Text(subscription.to_string().into()))?;
+    let epoch = Instant::now();
+    let mut payload_bytes = 0;
+    while offsets.len() < messages {
+        let frame = socket.read()?;
+        let received = Instant::now();
+        match frame {
+            Message::Text(text) => {
+                offsets.push(
+                    received
+                        .duration_since(epoch)
+                        .as_nanos()
+                        .min(u64::MAX as u128) as u64,
+                );
+                payload_bytes += text.len() as u64;
+            }
+            Message::Ping(_) => socket.flush()?, // tungstenite queues the pong.
+            Message::Pong(_) => {}
+            Message::Close(_) => {
+                return Err(Error::Protocol(
+                    "receiver closed before expected message count".into(),
+                ));
+            }
+            _ => return Err(Error::Protocol("unsupported minimal receiver frame".into())),
+        }
+    }
+    socket.close(None)?;
+    Ok(ReceiveReport {
+        receiver: "blocking_tungstenite_timestamp_only",
+        messages_received: offsets.len(),
+        payload_bytes,
+        received_offsets_ns: offsets,
+    })
+}

@@ -47,3 +47,9 @@ saved-feed-compare: build
 feed-server:
 	@test -n "$(CAPTURE)" || (echo 'Set CAPTURE to a recorded JSONL file'; exit 1)
 	cargo run --locked --release --manifest-path rust/Cargo.toml --bin bruit-feed -- serve --capture "$(CAPTURE)" --mode saved --spin-us $(REPLAY_SPIN_US) $(REPLAY_FLAGS)
+
+RECEIVER_ROUNDS ?= 2
+.PHONY: receiver-compare
+receiver-compare: build
+	@test -n "$(CAPTURE)" || (echo 'Set CAPTURE to a monotonic JSONL capture'; exit 1)
+	python3 rust/tools/compare_receivers.py --capture "$(CAPTURE)" --output "$(OUTPUT)" --bin-dir "$(FEED_BIN_DIR)" --rounds $(RECEIVER_ROUNDS) --spin-us $(REPLAY_SPIN_US) $(REPLAY_FLAGS)

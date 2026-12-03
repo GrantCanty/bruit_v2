@@ -375,3 +375,38 @@ busy-spin/QoS diagnostic reached 90 us sender and 755 us arrival p99, but this w
 not a repeatable bound. Recording overhead and exact live-vs-replay timing have
 not been isolated. These results establish a better-instrumented replay tool,
 not an accurate microsecond-scale replica of live arrival scheduling.
+
+
+## Minimal receiver diagnostic
+
+`bruit-feed receive` is a synchronous, timestamp-only WebSocket receiver. It
+preallocates one timestamp per expected text frame, reads until that exact count,
+then closes and writes its report. The timed loop performs no JSON/book decoding,
+raw recording, payload hashing/retention, queue delivery or metrics locking.
+WebSocket parsing, UTF-8 validation, buffer allocation and the OS/socket path
+remain. Timeouts and early close fail the run; storage is bounded to one million
+frames. It connects only to a numeric loopback address.
+
+```sh
+make receiver-compare CAPTURE=/path/to/capture.jsonl OUTPUT=/tmp/new-receiver-comparison REPLAY_FLAGS=--busy-poll
+# Or run just the sink against an already-running server:
+rust/target/release/bruit-feed receive --address 127.0.0.1:8765 --symbols BTC/USD,ETH/USD --depth 10 --messages 35139
+```
+
+The helper defaults to two alternating pairs: minimal/runtime, then
+runtime/minimal. Both receive the same capture via independent replay-server
+processes, with raw recording disabled. The normal client keeps its bounded
+in-memory trace and validates every book CRC. The minimal receiver checks counts
+and reports payload byte totals, but intentionally does not verify payload identity.
+The server validates the capture before each run. Both detailed sender and receive
+timestamps are retained in the output directory.
+
+`results.json` reports arrival phase against both the saved schedule and each
+run's actual send trace, plus interarrival errors. The first-frame anchored
+metric retains the original comparison method. A separate median-centered metric
+subtracts one constant phase offset to expose startup-anchor bias; it does not
+remove drift or measure absolute transport latency. Different actual send pacing
+and shared-machine load remain confounders. The minimal receiver uses blocking
+I/O while the runtime uses Tokio, so any difference includes async scheduling,
+tracing, JSON/book work, metrics, and queue delivery; it cannot establish the cost
+of the order book alone.

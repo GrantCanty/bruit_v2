@@ -16,6 +16,21 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Read exactly N text frames into a preallocated timestamp vector.
+    Receive {
+        #[arg(long, default_value = "127.0.0.1:8765")]
+        address: SocketAddr,
+        #[arg(long, value_delimiter = ',', required = true)]
+        symbols: Vec<String>,
+        #[arg(long, default_value_t = 10)]
+        depth: usize,
+        #[arg(long)]
+        messages: usize,
+        #[arg(long, default_value_t = 15)]
+        timeout_secs: u64,
+        #[arg(long)]
+        report: Option<PathBuf>,
+    },
     Inspect {
         capture: PathBuf,
     },
@@ -67,6 +82,22 @@ fn save(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 fn main() -> Result<()> {
     match Cli::parse().command {
+        Command::Receive {
+            address,
+            symbols,
+            depth,
+            messages,
+            timeout_secs,
+            report,
+        } => {
+            let result =
+                feed_replay::receive_minimal(address, &symbols, depth, messages, timeout_secs)?;
+            let text = serde_json::to_string_pretty(&result)?;
+            if let Some(path) = report {
+                save(&path, text.as_bytes())?;
+            }
+            println!("{text}");
+        }
         Command::Inspect { capture } => println!(
             "{}",
             serde_json::to_string_pretty(&Capture::load(&capture)?.summary)?

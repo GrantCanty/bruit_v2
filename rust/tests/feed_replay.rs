@@ -187,3 +187,41 @@ async fn websocket_replayer_preserves_every_payload_and_closes_cleanly() {
     std::fs::remove_file(source).unwrap();
     std::fs::remove_file(observed).unwrap();
 }
+
+#[test]
+fn minimal_receiver_reads_all_frames_and_closes_without_payload_processing() {
+    let path = temp();
+    capture(&path, &[Some(100), Some(200), Some(300)]);
+    let source = Capture::load(&path).unwrap();
+    let bytes = source
+        .frames
+        .iter()
+        .map(|f| f.text.len() as u64)
+        .sum::<u64>();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        feed_replay::serve_once(listener, &source, &options(Pace::Fast))
+    });
+    let report = feed_replay::receive_minimal(address, &["TEST/USD".into()], 10, 3, 2).unwrap();
+    assert_eq!(report.messages_received, 3);
+    assert_eq!(report.payload_bytes, bytes);
+    assert!(report.received_offsets_ns.windows(2).all(|p| p[0] <= p[1]));
+    assert_eq!(server.join().unwrap().unwrap().messages_sent, 3);
+    std::fs::remove_file(path).unwrap();
+}
+#[test]
+fn minimal_receiver_rejects_early_close_instead_of_reporting_success() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut ws = tokio_tungstenite::tungstenite::accept(stream).unwrap();
+        ws.read().unwrap();
+        ws.send(Message::Text("not book JSON".into())).unwrap();
+        ws.close(None).unwrap();
+    });
+    let result = feed_replay::receive_minimal(address, &["TEST/USD".into()], 10, 2, 2);
+    assert!(result.is_err());
+    server.join().unwrap();
+}
