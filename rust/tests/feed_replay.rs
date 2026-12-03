@@ -52,7 +52,9 @@ fn options(pace: Pace) -> ServeOptions {
         burst_size: 2,
         burst_gap_ms: 5,
         spin_us: 0,
+        busy_poll: true,
         timeout_secs: 2,
+        timing_trace: true,
     }
 }
 #[test]
@@ -141,7 +143,8 @@ async fn websocket_replayer_preserves_every_payload_and_closes_cleanly() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let server = tokio::task::spawn_blocking(move || {
-        feed_replay::serve_once(listener, &source_capture, &options(Pace::Saved))
+        let opts = options(Pace::Fast);
+        feed_replay::serve_once(listener, &source_capture, &opts)
     });
     let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
     socket.send(Message::Text(json!({"method":"subscribe","params":{"channel":"book","symbol":["TEST/USD"],"depth":10}}).to_string().into())).await.unwrap();
@@ -169,6 +172,9 @@ async fn websocket_replayer_preserves_every_payload_and_closes_cleanly() {
         .unwrap()
         .unwrap();
     assert_eq!(report.messages_sent, 3);
+    assert_eq!(report.socket_writes, 1);
+    assert_eq!(report.send_offsets_ns.len(), 3);
+    assert!(report.send_offsets_ns.windows(2).all(|p| p[0] == p[1]));
     assert_eq!(report.send_start_lateness.samples, 3);
     std::fs::write(&observed, records.join("\n") + "\n").unwrap();
     assert!(

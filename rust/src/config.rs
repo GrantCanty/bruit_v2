@@ -17,6 +17,8 @@ pub struct Config {
     pub private_websocket_url: String,
     pub rest_url: String,
     pub queue_capacity: usize,
+    /// Optional bounded in-memory receive timestamps for latency experiments.
+    pub arrival_trace_capacity: usize,
     pub idle_timeout_ms: u64,
     pub snapshot_timeout_ms: u64,
     pub max_event_age_ms: u64,
@@ -71,6 +73,7 @@ impl Default for Config {
             private_websocket_url: "wss://ws-auth.kraken.com/v2".into(),
             rest_url: "https://api.kraken.com".into(),
             queue_capacity: 1024,
+            arrival_trace_capacity: 0,
             idle_timeout_ms: 15_000,
             snapshot_timeout_ms: 15_000,
             max_event_age_ms: 1000,
@@ -161,6 +164,9 @@ impl Config {
         }
         if ![10, 25, 100, 500, 1000].contains(&self.depth) {
             return Err(bad("unsupported book depth"));
+        }
+        if self.arrival_trace_capacity > 1_000_000 {
+            return Err(bad("arrival trace capacity must be 0..=1000000"));
         }
         if self.queue_capacity == 0 || self.queue_capacity > 1_000_000 {
             return Err(bad("queue capacity must be 1..=1000000"));

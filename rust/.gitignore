@@ -1,2 +1,6 @@
 /target/
 
+
+# Public capture tapes and detailed timing traces; aggregate evidence is tracked.
+/validation/captures/
+/tools/__pycache__/

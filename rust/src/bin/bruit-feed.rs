@@ -24,6 +24,9 @@ enum Command {
         observed: PathBuf,
         #[arg(long)]
         report: Option<PathBuf>,
+        /// Optional p99 arrival-phase error budget; content validity alone is insufficient.
+        #[arg(long)]
+        max_arrival_error_us: Option<u64>,
     },
     Serve {
         #[arg(long)]
@@ -40,8 +43,14 @@ enum Command {
         burst_gap_ms: u64,
         #[arg(long, default_value_t = 0)]
         spin_us: u64,
+        /// Avoid timer wake-ups by keeping the replay thread busy between frames.
+        #[arg(long)]
+        busy_poll: bool,
         #[arg(long, default_value_t = 30)]
         client_timeout_secs: u64,
+        /// Include per-message send offsets in the report for receiver diagnostics.
+        #[arg(long)]
+        timing_trace: bool,
         #[arg(long)]
         ready_file: Option<PathBuf>,
         #[arg(long)]
@@ -66,10 +75,20 @@ fn main() -> Result<()> {
             reference,
             observed,
             report,
+            max_arrival_error_us,
         } => {
             let result =
                 feed_replay::compare(&Capture::load(&reference)?, &Capture::load(&observed)?);
-            let text = serde_json::to_string_pretty(&result)?;
+            let timing_budget_met = max_arrival_error_us.map(|us| {
+                result
+                    .arrival_phase_error_abs
+                    .as_ref()
+                    .is_some_and(|d| d.p99_ns <= us.saturating_mul(1000))
+            });
+            let mut output = serde_json::to_value(&result)?;
+            output["timing_budget_us"] = serde_json::json!(max_arrival_error_us);
+            output["timing_budget_met"] = serde_json::json!(timing_budget_met);
+            let text = serde_json::to_string_pretty(&output)?;
             if let Some(path) = report {
                 save(&path, text.as_bytes())?;
             }
@@ -80,6 +99,11 @@ fn main() -> Result<()> {
             {
                 return Err(Error::Protocol("capture content fidelity failed".into()));
             }
+            if timing_budget_met == Some(false) {
+                return Err(Error::Protocol(
+                    "arrival timing fidelity budget exceeded".into(),
+                ));
+            }
         }
         Command::Serve {
             capture,
@@ -89,7 +113,9 @@ fn main() -> Result<()> {
             burst_size,
             burst_gap_ms,
             spin_us,
+            busy_poll,
             client_timeout_secs,
+            timing_trace,
             ready_file,
             report,
         } => {
@@ -105,7 +131,9 @@ fn main() -> Result<()> {
                 burst_size,
                 burst_gap_ms,
                 spin_us,
+                busy_poll,
                 timeout_secs: client_timeout_secs,
+                timing_trace,
             };
             let schedule = options.schedule(&capture)?;
             let listener = TcpListener::bind(listen)?;

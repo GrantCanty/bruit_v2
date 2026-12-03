@@ -19,6 +19,12 @@ pub struct Metrics {
     pub recorded: AtomicU64,
     latency: Mutex<Option<Histogram<u64>>>,
     delivery: Mutex<Option<Histogram<u64>>>,
+    arrivals: Mutex<Option<Vec<Arrival>>>,
+}
+#[derive(Debug, Serialize)]
+pub struct Arrival {
+    pub generation: u64,
+    pub received_offset_ns: u64,
 }
 #[derive(Debug, Serialize)]
 pub struct Snapshot {
@@ -42,6 +48,39 @@ pub struct Snapshot {
     pub delivery_max_ns: u64,
 }
 impl Metrics {
+    pub fn enable_arrival_trace(&self, capacity: usize) {
+        if capacity > 0 {
+            *self.arrivals.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(Vec::with_capacity(capacity));
+        }
+    }
+    pub fn trace_arrival(
+        &self,
+        generation: u64,
+        received_offset_ns: u64,
+    ) -> crate::error::Result<()> {
+        let mut guard = self.arrivals.lock().unwrap_or_else(|e| e.into_inner());
+        let values = guard
+            .as_mut()
+            .ok_or_else(|| crate::error::Error::Task("arrival trace not initialized".into()))?;
+        if values.len() == values.capacity() {
+            return Err(crate::error::Error::Task(
+                "arrival trace capacity exceeded".into(),
+            ));
+        }
+        values.push(Arrival {
+            generation,
+            received_offset_ns,
+        });
+        Ok(())
+    }
+    pub fn take_arrival_trace(&self) -> Option<Vec<Arrival>> {
+        self.arrivals
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+    }
+
     pub fn observe(&self, nanos: u64) {
         let mut guard = self.latency.lock().unwrap_or_else(|e| e.into_inner());
         let histogram = guard.get_or_insert_with(|| Histogram::new(3).expect("valid precision"));

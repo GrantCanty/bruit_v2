@@ -1,0 +1,2172 @@
+{
+  "date": "2026-12-03",
+  "purpose": "Compare one minute of public Kraken book frames to paced WebSocket replay, measuring content and timing separately; diagnose recording overhead without raw recording in both conditions.",
+  "status": "Content correct. Avoidable server overhead and timer wake-up error reduced. Strict 100 us p99 timing budgets still fail on this shared machine; precise recorder overhead and live-vs-replay equivalence remain unresolved.",
+  "scope": {
+    "symbols": [
+      "BTC/USD",
+      "ETH/USD"
+    ],
+    "depth": 10,
+    "public_only": true,
+    "real_orders": false,
+    "account_simulator": "deferred",
+    "ci": "out of scope"
+  },
+  "source": {
+    "messages": 35139,
+    "book_events": 35078,
+    "symbols": [
+      "BTC/USD",
+      "ETH/USD"
+    ],
+    "depth": 10,
+    "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+    "timing_source": "monotonic_ns",
+    "span_ns": 59650734708,
+    "peak_messages_per_millisecond": 52,
+    "last_quotes": {
+      "BTC/USD": {
+        "bid": {
+          "price": "57132.1",
+          "quantity": "0.00010000"
+        },
+        "ask": {
+          "price": "57147.6",
+          "quantity": "0.15601410"
+        }
+      },
+      "ETH/USD": {
+        "bid": {
+          "price": "1589.93",
+          "quantity": "0.33343386"
+        },
+        "ask": {
+          "price": "1590.36",
+          "quantity": "0.25154062"
+        }
+      }
+    }
+  },
+  "source_file_sha256": "abc2c9923eb63d30e5c786cb55125d3957ce66191eebda18b4980a8808bd0f31",
+  "source_delivery_accounting": {
+    "accepted": 34218,
+    "stale": 860,
+    "book_events": 35078,
+    "accepted_plus_stale_matches_book_events": true,
+    "note": "The initial workflow incorrectly compared only accepted events with total captured book events. Those stale quotes were recorded and CRC-valid; they failed the normal live freshness guard. The helper accounting is fixed."
+  },
+  "initial_sleep_only": {
+    "source": {
+      "messages": 35139,
+      "book_events": 35078,
+      "symbols": [
+        "BTC/USD",
+        "ETH/USD"
+      ],
+      "depth": 10,
+      "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+      "timing_source": "monotonic_ns",
+      "span_ns": 59650734708,
+      "peak_messages_per_millisecond": 52,
+      "last_quotes": {
+        "BTC/USD": {
+          "bid": {
+            "price": "57132.1",
+            "quantity": "0.00010000"
+          },
+          "ask": {
+            "price": "57147.6",
+            "quantity": "0.15601410"
+          }
+        },
+        "ETH/USD": {
+          "bid": {
+            "price": "1589.93",
+            "quantity": "0.33343386"
+          },
+          "ask": {
+            "price": "1590.36",
+            "quantity": "0.25154062"
+          }
+        }
+      }
+    },
+    "live": {
+      "mode": "collect",
+      "events": 34218,
+      "events_by_symbol": {
+        "BTC/USD": 12458,
+        "ETH/USD": 21760
+      },
+      "rejected_orders": 0,
+      "canceled_orders": 0,
+      "metrics": {
+        "messages": 35139,
+        "trades": 0,
+        "candles": 0,
+        "book_updates": 35078,
+        "reconnects": 0,
+        "invalidations": 1,
+        "queue_overflows": 0,
+        "stale_events": 860,
+        "rejected_orders": 0,
+        "fills": 0,
+        "recorded": 35141,
+        "processing_p50_ns": 18799,
+        "processing_p95_ns": 60383,
+        "processing_p99_ns": 114879,
+        "processing_max_ns": 4579327,
+        "delivery_p50_ns": 36479,
+        "delivery_p99_ns": 1384447,
+        "delivery_max_ns": 7999487
+      }
+    },
+    "source_delivery_counts_match_capture": false,
+    "replays": [
+      {
+        "client_recording": true,
+        "client": {
+          "mode": "collect",
+          "events": 35078,
+          "events_by_symbol": {
+            "BTC/USD": 12765,
+            "ETH/USD": 22313
+          },
+          "rejected_orders": 0,
+          "canceled_orders": 0,
+          "metrics": {
+            "messages": 35139,
+            "trades": 0,
+            "candles": 0,
+            "book_updates": 35078,
+            "reconnects": 0,
+            "invalidations": 1,
+            "queue_overflows": 0,
+            "stale_events": 0,
+            "rejected_orders": 0,
+            "fills": 0,
+            "recorded": 35141,
+            "processing_p50_ns": 17583,
+            "processing_p95_ns": 57503,
+            "processing_p99_ns": 120767,
+            "processing_max_ns": 15007743,
+            "delivery_p50_ns": 39775,
+            "delivery_p99_ns": 1216511,
+            "delivery_max_ns": 19185663
+          }
+        },
+        "server": {
+          "mode": "saved",
+          "messages_sent": 35139,
+          "planned_span_ns": 59650734708,
+          "elapsed_send_ns": 59651175208,
+          "send_start_lateness": {
+            "samples": 35139,
+            "p50_ns": 2980042,
+            "p95_ns": 5392375,
+            "p99_ns": 7640333,
+            "max_ns": 18107750
+          },
+          "send_duration": {
+            "samples": 35139,
+            "p50_ns": 14083,
+            "p95_ns": 145958,
+            "p99_ns": 299083,
+            "max_ns": 5036667
+          },
+          "intersend_error_abs": {
+            "samples": 35138,
+            "p50_ns": 10916,
+            "p95_ns": 803916,
+            "p99_ns": 3536834,
+            "max_ns": 16225708
+          },
+          "spin_us": 0,
+          "source": {
+            "messages": 35139,
+            "book_events": 35078,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "depth": 10,
+            "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+            "timing_source": "monotonic_ns",
+            "span_ns": 59650734708,
+            "peak_messages_per_millisecond": 52,
+            "last_quotes": {
+              "BTC/USD": {
+                "bid": {
+                  "price": "57132.1",
+                  "quantity": "0.00010000"
+                },
+                "ask": {
+                  "price": "57147.6",
+                  "quantity": "0.15601410"
+                }
+              },
+              "ETH/USD": {
+                "bid": {
+                  "price": "1589.93",
+                  "quantity": "0.33343386"
+                },
+                "ask": {
+                  "price": "1590.36",
+                  "quantity": "0.25154062"
+                }
+              }
+            }
+          }
+        },
+        "fidelity": {
+          "payloads_and_order_match": true,
+          "book_counts_match": true,
+          "final_quotes_match": true,
+          "reference": {
+            "messages": 35139,
+            "book_events": 35078,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "depth": 10,
+            "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+            "timing_source": "monotonic_ns",
+            "span_ns": 59650734708,
+            "peak_messages_per_millisecond": 52,
+            "last_quotes": {
+              "BTC/USD": {
+                "bid": {
+                  "price": "57132.1",
+                  "quantity": "0.00010000"
+                },
+                "ask": {
+                  "price": "57147.6",
+                  "quantity": "0.15601410"
+                }
+              },
+              "ETH/USD": {
+                "bid": {
+                  "price": "1589.93",
+                  "quantity": "0.33343386"
+                },
+                "ask": {
+                  "price": "1590.36",
+                  "quantity": "0.25154062"
+                }
+              }
+            }
+          },
+          "observed": {
+            "messages": 35139,
+            "book_events": 35078,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "depth": 10,
+            "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+            "timing_source": "monotonic_ns",
+            "span_ns": 59651181250,
+            "peak_messages_per_millisecond": 58,
+            "last_quotes": {
+              "BTC/USD": {
+                "bid": {
+                  "price": "57132.1",
+                  "quantity": "0.00010000"
+                },
+                "ask": {
+                  "price": "57147.6",
+                  "quantity": "0.15601410"
+                }
+              },
+              "ETH/USD": {
+                "bid": {
+                  "price": "1589.93",
+                  "quantity": "0.33343386"
+                },
+                "ask": {
+                  "price": "1590.36",
+                  "quantity": "0.25154062"
+                }
+              }
+            }
+          },
+          "arrival_phase_error_abs": {
+            "samples": 35139,
+            "p50_ns": 3505083,
+            "p95_ns": 6195459,
+            "p99_ns": 9042876,
+            "max_ns": 22366084
+          },
+          "interarrival_error_abs": {
+            "samples": 35138,
+            "p50_ns": 7208,
+            "p95_ns": 794459,
+            "p99_ns": 3690125,
+            "max_ns": 21309541
+          },
+          "last_arrival_drift_ns": 446542
+        }
+      },
+      {
+        "client_recording": false,
+        "client": {
+          "mode": "collect",
+          "events": 35078,
+          "events_by_symbol": {
+            "BTC/USD": 12765,
+            "ETH/USD": 22313
+          },
+          "rejected_orders": 0,
+          "canceled_orders": 0,
+          "metrics": {
+            "messages": 35139,
+            "trades": 0,
+            "candles": 0,
+            "book_updates": 35078,
+            "reconnects": 0,
+            "invalidations": 1,
+            "queue_overflows": 0,
+            "stale_events": 0,
+            "rejected_orders": 0,
+            "fills": 0,
+            "recorded": 0,
+            "processing_p50_ns": 14167,
+            "processing_p95_ns": 47647,
+            "processing_p99_ns": 101631,
+            "processing_max_ns": 10076159,
+            "delivery_p50_ns": 40031,
+            "delivery_p99_ns": 1919999,
+            "delivery_max_ns": 10100735
+          }
+        },
+        "server": {
+          "mode": "saved",
+          "messages_sent": 35139,
+          "planned_span_ns": 59650734708,
+          "elapsed_send_ns": 59651356042,
+          "send_start_lateness": {
+            "samples": 35139,
+            "p50_ns": 2942708,
+            "p95_ns": 5622792,
+            "p99_ns": 9278333,
+            "max_ns": 25836125
+          },
+          "send_duration": {
+            "samples": 35139,
+            "p50_ns": 14167,
+            "p95_ns": 138417,
+            "p99_ns": 312208,
+            "max_ns": 22758958
+          },
+          "intersend_error_abs": {
+            "samples": 35138,
+            "p50_ns": 10792,
+            "p95_ns": 788709,
+            "p99_ns": 3559500,
+            "max_ns": 22722917
+          },
+          "spin_us": 0,
+          "source": {
+            "messages": 35139,
+            "book_events": 35078,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "depth": 10,
+            "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+            "timing_source": "monotonic_ns",
+            "span_ns": 59650734708,
+            "peak_messages_per_millisecond": 52,
+            "last_quotes": {
+              "BTC/USD": {
+                "bid": {
+                  "price": "57132.1",
+                  "quantity": "0.00010000"
+                },
+                "ask": {
+                  "price": "57147.6",
+                  "quantity": "0.15601410"
+                }
+              },
+              "ETH/USD": {
+                "bid": {
+                  "price": "1589.93",
+                  "quantity": "0.33343386"
+                },
+                "ask": {
+                  "price": "1590.36",
+                  "quantity": "0.25154062"
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "capture_sha256": "abc2c9923eb63d30e5c786cb55125d3957ce66191eebda18b4980a8808bd0f31",
+    "limitations": [
+      "Replay preserves application text payloads, ordering and recorded receive-time gaps; TCP/TLS fragmentation and remote server internals are not reproduced.",
+      "Scheduling accuracy is measured, not assumed. Zero payload errors does not imply zero timing error.",
+      "Live and first replay both record; the second replay disables client recording to estimate its overhead on the same saved input.",
+      "Arrival timing cannot be checked in the no-recording replay. Counters and book checksums are still verified.",
+      "One run per condition on a shared development machine is a baseline, not a production latency guarantee."
+    ]
+  },
+  "intermediate_diagnostics": [
+    {
+      "name": "replay-spin5000",
+      "description": "Per-frame pre-optimization writes, 5 ms spin window",
+      "server": {
+        "mode": "saved",
+        "messages_sent": 35139,
+        "planned_span_ns": 59650734708,
+        "elapsed_send_ns": 59650861083,
+        "send_start_lateness": {
+          "samples": 35139,
+          "p50_ns": 59042,
+          "p95_ns": 818875,
+          "p99_ns": 3604958,
+          "max_ns": 21713500
+        },
+        "send_duration": {
+          "samples": 35139,
+          "p50_ns": 14083,
+          "p95_ns": 116584,
+          "p99_ns": 252542,
+          "max_ns": 14610708
+        },
+        "intersend_error_abs": {
+          "samples": 35138,
+          "p50_ns": 5916,
+          "p95_ns": 114333,
+          "p99_ns": 542375,
+          "max_ns": 21307166
+        },
+        "spin_us": 5000,
+        "source": {
+          "messages": 35139,
+          "book_events": 35078,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "depth": 10,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "timing_source": "monotonic_ns",
+          "span_ns": 59650734708,
+          "peak_messages_per_millisecond": 52,
+          "last_quotes": {
+            "BTC/USD": {
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              },
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              }
+            },
+            "ETH/USD": {
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              },
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              }
+            }
+          }
+        }
+      },
+      "fidelity": {
+        "payloads_and_order_match": true,
+        "book_counts_match": true,
+        "final_quotes_match": true,
+        "reference": {
+          "messages": 35139,
+          "book_events": 35078,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "depth": 10,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "timing_source": "monotonic_ns",
+          "span_ns": 59650734708,
+          "peak_messages_per_millisecond": 52,
+          "last_quotes": {
+            "BTC/USD": {
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              },
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              }
+            },
+            "ETH/USD": {
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              },
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              }
+            }
+          }
+        },
+        "observed": {
+          "messages": 35139,
+          "book_events": 35078,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "depth": 10,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "timing_source": "monotonic_ns",
+          "span_ns": 59650842125,
+          "peak_messages_per_millisecond": 75,
+          "last_quotes": {
+            "BTC/USD": {
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              },
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              }
+            },
+            "ETH/USD": {
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              },
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              }
+            }
+          }
+        },
+        "arrival_phase_error_abs": {
+          "samples": 35139,
+          "p50_ns": 476791,
+          "p95_ns": 2319292,
+          "p99_ns": 5535500,
+          "max_ns": 22407917
+        },
+        "interarrival_error_abs": {
+          "samples": 35138,
+          "p50_ns": 7667,
+          "p95_ns": 169458,
+          "p99_ns": 927500,
+          "max_ns": 21696833
+        },
+        "last_arrival_drift_ns": 107417
+      },
+      "client": {
+        "mode": "collect",
+        "events": 35078,
+        "events_by_symbol": {
+          "BTC/USD": 12765,
+          "ETH/USD": 22313
+        },
+        "rejected_orders": 0,
+        "canceled_orders": 0,
+        "metrics": {
+          "messages": 35139,
+          "trades": 0,
+          "candles": 0,
+          "book_updates": 35078,
+          "reconnects": 0,
+          "invalidations": 1,
+          "queue_overflows": 0,
+          "stale_events": 0,
+          "rejected_orders": 0,
+          "fills": 0,
+          "recorded": 35141,
+          "processing_p50_ns": 17551,
+          "processing_p95_ns": 58591,
+          "processing_p99_ns": 139263,
+          "processing_max_ns": 5914623,
+          "delivery_p50_ns": 82047,
+          "delivery_p99_ns": 1742847,
+          "delivery_max_ns": 6328319
+        }
+      }
+    },
+    {
+      "name": "replay-preencoded-spin5000",
+      "description": "Pre-encoded individual frames, 5 ms spin window",
+      "server": {
+        "mode": "saved",
+        "messages_sent": 35139,
+        "planned_span_ns": 59650734708,
+        "elapsed_send_ns": 59650901625,
+        "send_start_lateness": {
+          "samples": 35139,
+          "p50_ns": 53166,
+          "p95_ns": 1084874,
+          "p99_ns": 3202916,
+          "max_ns": 22919083
+        },
+        "send_duration": {
+          "samples": 35139,
+          "p50_ns": 13583,
+          "p95_ns": 120792,
+          "p99_ns": 261541,
+          "max_ns": 9700709
+        },
+        "intersend_error_abs": {
+          "samples": 35138,
+          "p50_ns": 5625,
+          "p95_ns": 123291,
+          "p99_ns": 723500,
+          "max_ns": 22909167
+        },
+        "spin_us": 5000,
+        "preencoded_frames": true,
+        "source": {
+          "messages": 35139,
+          "book_events": 35078,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "depth": 10,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "timing_source": "monotonic_ns",
+          "span_ns": 59650734708,
+          "peak_messages_per_millisecond": 52,
+          "last_quotes": {
+            "BTC/USD": {
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              },
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              }
+            },
+            "ETH/USD": {
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              },
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              }
+            }
+          }
+        }
+      },
+      "fidelity": {
+        "arrival_phase_error_abs": {
+          "max_ns": 22954750,
+          "p50_ns": 395541,
+          "p95_ns": 2506166,
+          "p99_ns": 4454708,
+          "samples": 35139
+        },
+        "book_counts_match": true,
+        "final_quotes_match": true,
+        "interarrival_error_abs": {
+          "max_ns": 22903334,
+          "p50_ns": 8208,
+          "p95_ns": 181875,
+          "p99_ns": 1155958,
+          "samples": 35138
+        },
+        "last_arrival_drift_ns": 205417,
+        "observed": {
+          "book_events": 35078,
+          "depth": 10,
+          "last_quotes": {
+            "BTC/USD": {
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              },
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              }
+            },
+            "ETH/USD": {
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              },
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              }
+            }
+          },
+          "messages": 35139,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "peak_messages_per_millisecond": 70,
+          "span_ns": 59650940125,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "timing_source": "monotonic_ns"
+        },
+        "payloads_and_order_match": true,
+        "reference": {
+          "book_events": 35078,
+          "depth": 10,
+          "last_quotes": {
+            "BTC/USD": {
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              },
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              }
+            },
+            "ETH/USD": {
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              },
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              }
+            }
+          },
+          "messages": 35139,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "peak_messages_per_millisecond": 52,
+          "span_ns": 59650734708,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "timing_source": "monotonic_ns"
+        },
+        "timing_budget_met": null,
+        "timing_budget_us": null
+      },
+      "client": {
+        "mode": "collect",
+        "events": 35078,
+        "events_by_symbol": {
+          "BTC/USD": 12765,
+          "ETH/USD": 22313
+        },
+        "rejected_orders": 0,
+        "canceled_orders": 0,
+        "metrics": {
+          "messages": 35139,
+          "trades": 0,
+          "candles": 0,
+          "book_updates": 35078,
+          "reconnects": 0,
+          "invalidations": 1,
+          "queue_overflows": 0,
+          "stale_events": 0,
+          "rejected_orders": 0,
+          "fills": 0,
+          "recorded": 35141,
+          "processing_p50_ns": 16927,
+          "processing_p95_ns": 60671,
+          "processing_p99_ns": 136959,
+          "processing_max_ns": 2795519,
+          "delivery_p50_ns": 87871,
+          "delivery_p99_ns": 1436671,
+          "delivery_max_ns": 11730943
+        }
+      }
+    },
+    {
+      "name": "replay-preencoded-spin1000000",
+      "description": "Pre-encoded individual frames, 1 second spin window",
+      "server": {
+        "mode": "saved",
+        "messages_sent": 35139,
+        "planned_span_ns": 59650734708,
+        "elapsed_send_ns": 59650740958,
+        "send_start_lateness": {
+          "samples": 35139,
+          "p50_ns": 125,
+          "p95_ns": 35833,
+          "p99_ns": 102750,
+          "max_ns": 23158250
+        },
+        "send_duration": {
+          "samples": 35139,
+          "p50_ns": 6958,
+          "p95_ns": 33208,
+          "p99_ns": 63042,
+          "max_ns": 10167958
+        },
+        "intersend_error_abs": {
+          "samples": 35138,
+          "p50_ns": 41,
+          "p95_ns": 20042,
+          "p99_ns": 46541,
+          "max_ns": 23157833
+        },
+        "spin_us": 1000000,
+        "preencoded_frames": true,
+        "source": {
+          "messages": 35139,
+          "book_events": 35078,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "depth": 10,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "timing_source": "monotonic_ns",
+          "span_ns": 59650734708,
+          "peak_messages_per_millisecond": 52,
+          "last_quotes": {
+            "BTC/USD": {
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              },
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              }
+            },
+            "ETH/USD": {
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              },
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              }
+            }
+          }
+        }
+      },
+      "fidelity": {
+        "arrival_phase_error_abs": {
+          "max_ns": 32052542,
+          "p50_ns": 59249,
+          "p95_ns": 105708,
+          "p99_ns": 1675042,
+          "samples": 35139
+        },
+        "book_counts_match": true,
+        "final_quotes_match": true,
+        "interarrival_error_abs": {
+          "max_ns": 32045291,
+          "p50_ns": 11625,
+          "p95_ns": 66625,
+          "p99_ns": 132083,
+          "samples": 35138
+        },
+        "last_arrival_drift_ns": -14166,
+        "observed": {
+          "book_events": 35078,
+          "depth": 10,
+          "last_quotes": {
+            "BTC/USD": {
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              },
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              }
+            },
+            "ETH/USD": {
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              },
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              }
+            }
+          },
+          "messages": 35139,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "peak_messages_per_millisecond": 66,
+          "span_ns": 59650720542,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "timing_source": "monotonic_ns"
+        },
+        "payloads_and_order_match": true,
+        "reference": {
+          "book_events": 35078,
+          "depth": 10,
+          "last_quotes": {
+            "BTC/USD": {
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              },
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              }
+            },
+            "ETH/USD": {
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              },
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              }
+            }
+          },
+          "messages": 35139,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "peak_messages_per_millisecond": 52,
+          "span_ns": 59650734708,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "timing_source": "monotonic_ns"
+        },
+        "timing_budget_met": null,
+        "timing_budget_us": null
+      },
+      "client": {
+        "mode": "collect",
+        "events": 35078,
+        "events_by_symbol": {
+          "BTC/USD": 12765,
+          "ETH/USD": 22313
+        },
+        "rejected_orders": 0,
+        "canceled_orders": 0,
+        "metrics": {
+          "messages": 35139,
+          "trades": 0,
+          "candles": 0,
+          "book_updates": 35078,
+          "reconnects": 0,
+          "invalidations": 1,
+          "queue_overflows": 0,
+          "stale_events": 0,
+          "rejected_orders": 0,
+          "fills": 0,
+          "recorded": 35141,
+          "processing_p50_ns": 5043,
+          "processing_p95_ns": 12799,
+          "processing_p99_ns": 28591,
+          "processing_max_ns": 7528447,
+          "delivery_p50_ns": 19343,
+          "delivery_p99_ns": 86719,
+          "delivery_max_ns": 16891903
+        }
+      }
+    },
+    {
+      "name": "replay-batched-qos-spin5000",
+      "description": "Overdue batching and macOS interactive QoS override, 5 ms spin window",
+      "server": {
+        "mode": "saved",
+        "messages_sent": 35139,
+        "planned_span_ns": 59650734708,
+        "elapsed_send_ns": 59651582708,
+        "send_start_lateness": {
+          "samples": 35139,
+          "p50_ns": 2375,
+          "p95_ns": 232416,
+          "p99_ns": 2060125,
+          "max_ns": 19554375
+        },
+        "send_duration": {
+          "samples": 24613,
+          "p50_ns": 12083,
+          "p95_ns": 100292,
+          "p99_ns": 233792,
+          "max_ns": 7410959
+        },
+        "intersend_error_abs": {
+          "samples": 35138,
+          "p50_ns": 5126,
+          "p95_ns": 50625,
+          "p99_ns": 194708,
+          "max_ns": 19554250
+        },
+        "spin_us": 5000,
+        "preencoded_frames": true,
+        "interactive_qos": true,
+        "socket_writes": 24613,
+        "source": {
+          "messages": 35139,
+          "book_events": 35078,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "depth": 10,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "timing_source": "monotonic_ns",
+          "span_ns": 59650734708,
+          "peak_messages_per_millisecond": 52,
+          "last_quotes": {
+            "BTC/USD": {
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              },
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              }
+            },
+            "ETH/USD": {
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              },
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              }
+            }
+          }
+        }
+      },
+      "fidelity": {
+        "arrival_phase_error_abs": {
+          "max_ns": 31095541,
+          "p50_ns": 217041,
+          "p95_ns": 1355208,
+          "p99_ns": 6046333,
+          "samples": 35139
+        },
+        "book_counts_match": true,
+        "final_quotes_match": true,
+        "interarrival_error_abs": {
+          "max_ns": 26684583,
+          "p50_ns": 7458,
+          "p95_ns": 116084,
+          "p99_ns": 621750,
+          "samples": 35138
+        },
+        "last_arrival_drift_ns": 1641667,
+        "observed": {
+          "book_events": 35078,
+          "depth": 10,
+          "last_quotes": {
+            "BTC/USD": {
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              },
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              }
+            },
+            "ETH/USD": {
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              },
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              }
+            }
+          },
+          "messages": 35139,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "peak_messages_per_millisecond": 49,
+          "span_ns": 59652376375,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "timing_source": "monotonic_ns"
+        },
+        "payloads_and_order_match": true,
+        "reference": {
+          "book_events": 35078,
+          "depth": 10,
+          "last_quotes": {
+            "BTC/USD": {
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              },
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              }
+            },
+            "ETH/USD": {
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              },
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              }
+            }
+          },
+          "messages": 35139,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "peak_messages_per_millisecond": 52,
+          "span_ns": 59650734708,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "timing_source": "monotonic_ns"
+        },
+        "timing_budget_met": null,
+        "timing_budget_us": null
+      },
+      "client": {
+        "mode": "collect",
+        "events": 35078,
+        "events_by_symbol": {
+          "BTC/USD": 12765,
+          "ETH/USD": 22313
+        },
+        "rejected_orders": 0,
+        "canceled_orders": 0,
+        "metrics": {
+          "messages": 35139,
+          "trades": 0,
+          "candles": 0,
+          "book_updates": 35078,
+          "reconnects": 0,
+          "invalidations": 1,
+          "queue_overflows": 0,
+          "stale_events": 0,
+          "rejected_orders": 0,
+          "fills": 0,
+          "recorded": 35141,
+          "processing_p50_ns": 16463,
+          "processing_p95_ns": 48031,
+          "processing_p99_ns": 131455,
+          "processing_max_ns": 26705919,
+          "delivery_p50_ns": 45439,
+          "delivery_p99_ns": 2799615,
+          "delivery_max_ns": 28901375
+        }
+      }
+    },
+    {
+      "name": "replay-batched-qos-spin1000000",
+      "description": "Overdue batching and macOS interactive QoS override, 1 second spin window",
+      "server": {
+        "mode": "saved",
+        "messages_sent": 35139,
+        "planned_span_ns": 59650734708,
+        "elapsed_send_ns": 59650740042,
+        "send_start_lateness": {
+          "samples": 35139,
+          "p50_ns": 125,
+          "p95_ns": 24625,
+          "p99_ns": 89792,
+          "max_ns": 17033125
+        },
+        "send_duration": {
+          "samples": 32964,
+          "p50_ns": 6667,
+          "p95_ns": 30708,
+          "p99_ns": 64125,
+          "max_ns": 10020584
+        },
+        "intersend_error_abs": {
+          "samples": 35138,
+          "p50_ns": 42,
+          "p95_ns": 20416,
+          "p99_ns": 45958,
+          "max_ns": 16201750
+        },
+        "spin_us": 1000000,
+        "preencoded_frames": true,
+        "interactive_qos": true,
+        "socket_writes": 32964,
+        "source": {
+          "messages": 35139,
+          "book_events": 35078,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "depth": 10,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "timing_source": "monotonic_ns",
+          "span_ns": 59650734708,
+          "peak_messages_per_millisecond": 52,
+          "last_quotes": {
+            "BTC/USD": {
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              },
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              }
+            },
+            "ETH/USD": {
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              },
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              }
+            }
+          }
+        }
+      },
+      "fidelity": {
+        "arrival_phase_error_abs": {
+          "max_ns": 25594083,
+          "p50_ns": 130291,
+          "p95_ns": 168292,
+          "p99_ns": 755041,
+          "samples": 35139
+        },
+        "book_counts_match": true,
+        "final_quotes_match": true,
+        "interarrival_error_abs": {
+          "max_ns": 25741917,
+          "p50_ns": 10874,
+          "p95_ns": 65042,
+          "p99_ns": 146584,
+          "samples": 35138
+        },
+        "last_arrival_drift_ns": -145125,
+        "observed": {
+          "book_events": 35078,
+          "depth": 10,
+          "last_quotes": {
+            "BTC/USD": {
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              },
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              }
+            },
+            "ETH/USD": {
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              },
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              }
+            }
+          },
+          "messages": 35139,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "peak_messages_per_millisecond": 54,
+          "span_ns": 59650589583,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "timing_source": "monotonic_ns"
+        },
+        "payloads_and_order_match": true,
+        "reference": {
+          "book_events": 35078,
+          "depth": 10,
+          "last_quotes": {
+            "BTC/USD": {
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              },
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              }
+            },
+            "ETH/USD": {
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              },
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              }
+            }
+          },
+          "messages": 35139,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "peak_messages_per_millisecond": 52,
+          "span_ns": 59650734708,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "timing_source": "monotonic_ns"
+        },
+        "timing_budget_met": null,
+        "timing_budget_us": null
+      },
+      "client": {
+        "mode": "collect",
+        "events": 35078,
+        "events_by_symbol": {
+          "BTC/USD": 12765,
+          "ETH/USD": 22313
+        },
+        "rejected_orders": 0,
+        "canceled_orders": 0,
+        "metrics": {
+          "messages": 35139,
+          "trades": 0,
+          "candles": 0,
+          "book_updates": 35078,
+          "reconnects": 0,
+          "invalidations": 1,
+          "queue_overflows": 0,
+          "stale_events": 0,
+          "rejected_orders": 0,
+          "fills": 0,
+          "recorded": 35141,
+          "processing_p50_ns": 5375,
+          "processing_p95_ns": 18047,
+          "processing_p99_ns": 35263,
+          "processing_max_ns": 4110335,
+          "delivery_p50_ns": 18431,
+          "delivery_p99_ns": 107711,
+          "delivery_max_ns": 19496959
+        }
+      }
+    },
+    {
+      "name": "replay-mach-qos-spin1000",
+      "description": "Contiguous pre-encoding, native Mach absolute waits, interactive QoS override, 1 ms spin window",
+      "server": {
+        "mode": "saved",
+        "messages_sent": 35139,
+        "planned_span_ns": 59650734708,
+        "elapsed_send_ns": 59650753583,
+        "send_start_lateness": {
+          "samples": 35139,
+          "p50_ns": 1918249,
+          "p95_ns": 3954708,
+          "p99_ns": 4989917,
+          "max_ns": 14305874
+        },
+        "send_duration": {
+          "samples": 5977,
+          "p50_ns": 23125,
+          "p95_ns": 259833,
+          "p99_ns": 760875,
+          "max_ns": 6191167
+        },
+        "intersend_error_abs": {
+          "samples": 35138,
+          "p50_ns": 19959,
+          "p95_ns": 544833,
+          "p99_ns": 3131583,
+          "max_ns": 13693042
+        },
+        "spin_us": 1000,
+        "preencoded_frames": true,
+        "timer": "mach_wait_until",
+        "interactive_qos": true,
+        "socket_writes": 5977,
+        "source": {
+          "messages": 35139,
+          "book_events": 35078,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "depth": 10,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "timing_source": "monotonic_ns",
+          "span_ns": 59650734708,
+          "peak_messages_per_millisecond": 52,
+          "last_quotes": {
+            "BTC/USD": {
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              },
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              }
+            },
+            "ETH/USD": {
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              },
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              }
+            }
+          }
+        }
+      },
+      "fidelity": {
+        "arrival_phase_error_abs": {
+          "max_ns": 19692083,
+          "p50_ns": 2453041,
+          "p95_ns": 4725291,
+          "p99_ns": 6789208,
+          "samples": 35139
+        },
+        "book_counts_match": true,
+        "final_quotes_match": true,
+        "interarrival_error_abs": {
+          "max_ns": 13687167,
+          "p50_ns": 8334,
+          "p95_ns": 613500,
+          "p99_ns": 3304249,
+          "samples": 35138
+        },
+        "last_arrival_drift_ns": 162583,
+        "observed": {
+          "book_events": 35078,
+          "depth": 10,
+          "last_quotes": {
+            "BTC/USD": {
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              },
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              }
+            },
+            "ETH/USD": {
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              },
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              }
+            }
+          },
+          "messages": 35139,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "peak_messages_per_millisecond": 64,
+          "span_ns": 59650897291,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "timing_source": "monotonic_ns"
+        },
+        "payloads_and_order_match": true,
+        "reference": {
+          "book_events": 35078,
+          "depth": 10,
+          "last_quotes": {
+            "BTC/USD": {
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              },
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              }
+            },
+            "ETH/USD": {
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              },
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              }
+            }
+          },
+          "messages": 35139,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "peak_messages_per_millisecond": 52,
+          "span_ns": 59650734708,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "timing_source": "monotonic_ns"
+        },
+        "timing_budget_met": null,
+        "timing_budget_us": null
+      },
+      "client": {
+        "mode": "collect",
+        "events": 35078,
+        "events_by_symbol": {
+          "BTC/USD": 12765,
+          "ETH/USD": 22313
+        },
+        "rejected_orders": 0,
+        "canceled_orders": 0,
+        "metrics": {
+          "messages": 35139,
+          "trades": 0,
+          "candles": 0,
+          "book_updates": 35078,
+          "reconnects": 0,
+          "invalidations": 1,
+          "queue_overflows": 0,
+          "stale_events": 0,
+          "rejected_orders": 0,
+          "fills": 0,
+          "recorded": 35141,
+          "processing_p50_ns": 13543,
+          "processing_p95_ns": 56767,
+          "processing_p99_ns": 125055,
+          "processing_max_ns": 5926911,
+          "delivery_p50_ns": 62975,
+          "delivery_p99_ns": 2177023,
+          "delivery_max_ns": 10125311
+        }
+      }
+    },
+    {
+      "name": "replay-flat-singleworker-spin1000000",
+      "description": "Contiguous pre-encoding, overdue batching, 1 second spin window, TOKIO_WORKER_THREADS=1",
+      "server": {
+        "mode": "saved",
+        "messages_sent": 35139,
+        "planned_span_ns": 59650734708,
+        "elapsed_send_ns": 59650759458,
+        "send_start_lateness": {
+          "samples": 35139,
+          "p50_ns": 167,
+          "p95_ns": 64917,
+          "p99_ns": 2442791,
+          "max_ns": 42945750
+        },
+        "send_duration": {
+          "samples": 31105,
+          "p50_ns": 7042,
+          "p95_ns": 46792,
+          "p99_ns": 79875,
+          "max_ns": 16769583
+        },
+        "intersend_error_abs": {
+          "samples": 35138,
+          "p50_ns": 42,
+          "p95_ns": 25250,
+          "p99_ns": 72708,
+          "max_ns": 42945542
+        },
+        "spin_us": 1000000,
+        "preencoded_frames": true,
+        "socket_writes": 31105,
+        "source": {
+          "messages": 35139,
+          "book_events": 35078,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "depth": 10,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "timing_source": "monotonic_ns",
+          "span_ns": 59650734708,
+          "peak_messages_per_millisecond": 52,
+          "last_quotes": {
+            "BTC/USD": {
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              },
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              }
+            },
+            "ETH/USD": {
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              },
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              }
+            }
+          }
+        }
+      },
+      "fidelity": {
+        "arrival_phase_error_abs": {
+          "max_ns": 43818667,
+          "p50_ns": 151416,
+          "p95_ns": 653125,
+          "p99_ns": 6173042,
+          "samples": 35139
+        },
+        "book_counts_match": true,
+        "final_quotes_match": true,
+        "interarrival_error_abs": {
+          "max_ns": 43268708,
+          "p50_ns": 11791,
+          "p95_ns": 77875,
+          "p99_ns": 195751,
+          "samples": 35138
+        },
+        "last_arrival_drift_ns": -143249,
+        "observed": {
+          "book_events": 35078,
+          "depth": 10,
+          "last_quotes": {
+            "BTC/USD": {
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              },
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              }
+            },
+            "ETH/USD": {
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              },
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              }
+            }
+          },
+          "messages": 35139,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "peak_messages_per_millisecond": 115,
+          "span_ns": 59650591459,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "timing_source": "monotonic_ns"
+        },
+        "payloads_and_order_match": true,
+        "reference": {
+          "book_events": 35078,
+          "depth": 10,
+          "last_quotes": {
+            "BTC/USD": {
+              "ask": {
+                "price": "57147.6",
+                "quantity": "0.15601410"
+              },
+              "bid": {
+                "price": "57132.1",
+                "quantity": "0.00010000"
+              }
+            },
+            "ETH/USD": {
+              "ask": {
+                "price": "1590.36",
+                "quantity": "0.25154062"
+              },
+              "bid": {
+                "price": "1589.93",
+                "quantity": "0.33343386"
+              }
+            }
+          },
+          "messages": 35139,
+          "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+          "peak_messages_per_millisecond": 52,
+          "span_ns": 59650734708,
+          "symbols": [
+            "BTC/USD",
+            "ETH/USD"
+          ],
+          "timing_source": "monotonic_ns"
+        },
+        "timing_budget_met": null,
+        "timing_budget_us": null
+      },
+      "client": {
+        "mode": "collect",
+        "events": 35078,
+        "events_by_symbol": {
+          "BTC/USD": 12765,
+          "ETH/USD": 22313
+        },
+        "rejected_orders": 0,
+        "canceled_orders": 0,
+        "metrics": {
+          "messages": 35139,
+          "trades": 0,
+          "candles": 0,
+          "book_updates": 35078,
+          "reconnects": 0,
+          "invalidations": 1,
+          "queue_overflows": 0,
+          "stale_events": 0,
+          "rejected_orders": 0,
+          "fills": 0,
+          "recorded": 35141,
+          "processing_p50_ns": 5375,
+          "processing_p95_ns": 21679,
+          "processing_p99_ns": 47711,
+          "processing_max_ns": 4681727,
+          "delivery_p50_ns": 19887,
+          "delivery_p99_ns": 3071999,
+          "delivery_max_ns": 9879551
+        }
+      }
+    }
+  ],
+  "final_comparison": {
+    "source": {
+      "messages": 35139,
+      "book_events": 35078,
+      "symbols": [
+        "BTC/USD",
+        "ETH/USD"
+      ],
+      "depth": 10,
+      "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+      "timing_source": "monotonic_ns",
+      "span_ns": 59650734708,
+      "peak_messages_per_millisecond": 52,
+      "last_quotes": {
+        "BTC/USD": {
+          "bid": {
+            "price": "57132.1",
+            "quantity": "0.00010000"
+          },
+          "ask": {
+            "price": "57147.6",
+            "quantity": "0.15601410"
+          }
+        },
+        "ETH/USD": {
+          "bid": {
+            "price": "1589.93",
+            "quantity": "0.33343386"
+          },
+          "ask": {
+            "price": "1590.36",
+            "quantity": "0.25154062"
+          }
+        }
+      }
+    },
+    "live": null,
+    "source_delivery_counts_match_capture": null,
+    "timing_budgets_us": {
+      "send_lateness_p99": 100,
+      "arrival_phase_error_p99": 100
+    },
+    "replays": [
+      {
+        "client_recording": true,
+        "client": {
+          "mode": "collect",
+          "events": 35078,
+          "events_by_symbol": {
+            "BTC/USD": 12765,
+            "ETH/USD": 22313
+          },
+          "rejected_orders": 0,
+          "canceled_orders": 0,
+          "metrics": {
+            "messages": 35139,
+            "trades": 0,
+            "candles": 0,
+            "book_updates": 35078,
+            "reconnects": 0,
+            "invalidations": 1,
+            "queue_overflows": 0,
+            "stale_events": 0,
+            "rejected_orders": 0,
+            "fills": 0,
+            "recorded": 35141,
+            "processing_p50_ns": 5211,
+            "processing_p95_ns": 17711,
+            "processing_p99_ns": 44319,
+            "processing_max_ns": 7258111,
+            "delivery_p50_ns": 19679,
+            "delivery_p99_ns": 119935,
+            "delivery_max_ns": 11116543
+          }
+        },
+        "server": {
+          "mode": "saved",
+          "messages_sent": 35139,
+          "planned_span_ns": 59650734708,
+          "elapsed_send_ns": 59650742000,
+          "send_start_lateness": {
+            "samples": 35139,
+            "p50_ns": 167,
+            "p95_ns": 35541,
+            "p99_ns": 172042,
+            "max_ns": 26127250
+          },
+          "send_duration": {
+            "samples": 32033,
+            "p50_ns": 7417,
+            "p95_ns": 47291,
+            "p99_ns": 71917,
+            "max_ns": 13867750
+          },
+          "intersend_error_abs": {
+            "samples": 35138,
+            "p50_ns": 42,
+            "p95_ns": 24666,
+            "p99_ns": 55000,
+            "max_ns": 21873375
+          },
+          "spin_us": 1000,
+          "busy_poll": true,
+          "preencoded_frames": true,
+          "socket_writes": 32033,
+          "source": {
+            "messages": 35139,
+            "book_events": 35078,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "depth": 10,
+            "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+            "timing_source": "monotonic_ns",
+            "span_ns": 59650734708,
+            "peak_messages_per_millisecond": 52,
+            "last_quotes": {
+              "BTC/USD": {
+                "bid": {
+                  "price": "57132.1",
+                  "quantity": "0.00010000"
+                },
+                "ask": {
+                  "price": "57147.6",
+                  "quantity": "0.15601410"
+                }
+              },
+              "ETH/USD": {
+                "bid": {
+                  "price": "1589.93",
+                  "quantity": "0.33343386"
+                },
+                "ask": {
+                  "price": "1590.36",
+                  "quantity": "0.25154062"
+                }
+              }
+            }
+          }
+        },
+        "send_timing_budget_met": false,
+        "arrival_phase_error_abs_ns": {
+          "p50": 124833,
+          "p95": 178541,
+          "p99": 2463042,
+          "max": 42995875
+        },
+        "arrival_timing_budget_met": false,
+        "send_to_receive_phase_error_abs_ns": {
+          "p50": 104458,
+          "p95": 154208,
+          "p99": 1738500,
+          "max": 38320417
+        },
+        "fidelity": {
+          "arrival_phase_error_abs": {
+            "max_ns": 42995875,
+            "p50_ns": 124833,
+            "p95_ns": 178541,
+            "p99_ns": 2463042,
+            "samples": 35139
+          },
+          "book_counts_match": true,
+          "final_quotes_match": true,
+          "interarrival_error_abs": {
+            "max_ns": 42982624,
+            "p50_ns": 11916,
+            "p95_ns": 74000,
+            "p99_ns": 164458,
+            "samples": 35138
+          },
+          "last_arrival_drift_ns": -70958,
+          "observed": {
+            "book_events": 35078,
+            "depth": 10,
+            "last_quotes": {
+              "BTC/USD": {
+                "ask": {
+                  "price": "57147.6",
+                  "quantity": "0.15601410"
+                },
+                "bid": {
+                  "price": "57132.1",
+                  "quantity": "0.00010000"
+                }
+              },
+              "ETH/USD": {
+                "ask": {
+                  "price": "1590.36",
+                  "quantity": "0.25154062"
+                },
+                "bid": {
+                  "price": "1589.93",
+                  "quantity": "0.33343386"
+                }
+              }
+            },
+            "messages": 35139,
+            "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+            "peak_messages_per_millisecond": 54,
+            "span_ns": 59650663750,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "timing_source": "monotonic_ns"
+          },
+          "payloads_and_order_match": true,
+          "reference": {
+            "book_events": 35078,
+            "depth": 10,
+            "last_quotes": {
+              "BTC/USD": {
+                "ask": {
+                  "price": "57147.6",
+                  "quantity": "0.15601410"
+                },
+                "bid": {
+                  "price": "57132.1",
+                  "quantity": "0.00010000"
+                }
+              },
+              "ETH/USD": {
+                "ask": {
+                  "price": "1590.36",
+                  "quantity": "0.25154062"
+                },
+                "bid": {
+                  "price": "1589.93",
+                  "quantity": "0.33343386"
+                }
+              }
+            },
+            "messages": 35139,
+            "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+            "peak_messages_per_millisecond": 52,
+            "span_ns": 59650734708,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "timing_source": "monotonic_ns"
+          },
+          "timing_budget_met": null,
+          "timing_budget_us": null
+        }
+      },
+      {
+        "client_recording": false,
+        "client": {
+          "mode": "collect",
+          "events": 35078,
+          "events_by_symbol": {
+            "BTC/USD": 12765,
+            "ETH/USD": 22313
+          },
+          "rejected_orders": 0,
+          "canceled_orders": 0,
+          "metrics": {
+            "messages": 35139,
+            "trades": 0,
+            "candles": 0,
+            "book_updates": 35078,
+            "reconnects": 0,
+            "invalidations": 1,
+            "queue_overflows": 0,
+            "stale_events": 0,
+            "rejected_orders": 0,
+            "fills": 0,
+            "recorded": 0,
+            "processing_p50_ns": 4667,
+            "processing_p95_ns": 15631,
+            "processing_p99_ns": 37983,
+            "processing_max_ns": 14360575,
+            "delivery_p50_ns": 17295,
+            "delivery_p99_ns": 152063,
+            "delivery_max_ns": 23216127
+          }
+        },
+        "server": {
+          "mode": "saved",
+          "messages_sent": 35139,
+          "planned_span_ns": 59650734708,
+          "elapsed_send_ns": 59650740500,
+          "send_start_lateness": {
+            "samples": 35139,
+            "p50_ns": 167,
+            "p95_ns": 36583,
+            "p99_ns": 896750,
+            "max_ns": 15483500
+          },
+          "send_duration": {
+            "samples": 31886,
+            "p50_ns": 7167,
+            "p95_ns": 46666,
+            "p99_ns": 70917,
+            "max_ns": 11601958
+          },
+          "intersend_error_abs": {
+            "samples": 35138,
+            "p50_ns": 42,
+            "p95_ns": 24500,
+            "p99_ns": 54124,
+            "max_ns": 15483333
+          },
+          "spin_us": 1000,
+          "busy_poll": true,
+          "preencoded_frames": true,
+          "socket_writes": 31886,
+          "source": {
+            "messages": 35139,
+            "book_events": 35078,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "depth": 10,
+            "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+            "timing_source": "monotonic_ns",
+            "span_ns": 59650734708,
+            "peak_messages_per_millisecond": 52,
+            "last_quotes": {
+              "BTC/USD": {
+                "bid": {
+                  "price": "57132.1",
+                  "quantity": "0.00010000"
+                },
+                "ask": {
+                  "price": "57147.6",
+                  "quantity": "0.15601410"
+                }
+              },
+              "ETH/USD": {
+                "bid": {
+                  "price": "1589.93",
+                  "quantity": "0.33343386"
+                },
+                "ask": {
+                  "price": "1590.36",
+                  "quantity": "0.25154062"
+                }
+              }
+            }
+          }
+        },
+        "send_timing_budget_met": false,
+        "arrival_phase_error_abs_ns": {
+          "p50": 61417,
+          "p95": 110209,
+          "p99": 4501708,
+          "max": 54363375
+        },
+        "arrival_timing_budget_met": false,
+        "send_to_receive_phase_error_abs_ns": {
+          "p50": 62291,
+          "p95": 108584,
+          "p99": 3757207,
+          "max": 50454999
+        }
+      }
+    ],
+    "capture_sha256": "abc2c9923eb63d30e5c786cb55125d3957ce66191eebda18b4980a8808bd0f31",
+    "limitations": [
+      "Replay targets application-observed receive-time gaps; those already include receiver scheduling. Exchange send times, TCP/TLS fragmentation and remote server internals are not reconstructed.",
+      "Scheduling accuracy is measured, not assumed. Zero payload errors does not imply zero timing error.",
+      "When captured live, live and first replay both record; the second replay disables client recording on the same saved input. Unequal observed pacing prevents a clean recorder-cost conclusion.",
+      "Both replay conditions use the same bounded, preallocated in-memory timestamp trace. Its allocation and final JSON output occur outside the measurement window; per-frame trace overhead is present in both conditions. No-recording payload identity is checked by counts/book CRCs rather than a raw-payload hash.",
+      "One run per condition on a shared development machine is a baseline, not a production latency guarantee."
+    ],
+    "recording_pair_arrival_phase_difference_abs_ns": {
+      "p50": 76207,
+      "p95": 250666,
+      "p99": 10567667,
+      "max": 54448166
+    },
+    "timing_validated_for_comparison": false,
+    "recorder_comparison_timing_accepted": false
+  },
+  "implementation_retained": [
+    "pre-encode all WebSocket frames into contiguous bytes before pacing",
+    "batch only frames already overdue; preserve frame/payload order and never intentionally send early",
+    "opt-in busy polling instead of timer sleeps",
+    "optional per-message sender trace",
+    "bounded preallocated in-memory client arrival timestamps in both recording conditions; final output after shutdown",
+    "independent content and timing acceptance, including recording-pair arrival phase difference",
+    "reuse saved capture without a new Kraken connection"
+  ],
+  "experiments_not_retained": [
+    "native Mach timer API",
+    "macOS scheduler QoS override",
+    "single Tokio worker as the default"
+  ],
+  "validation": {
+    "full_rust_suite_tests_passed": 44,
+    "clippy_all_targets_warnings_denied": "passed",
+    "release_bins": "built",
+    "additional_recording_on_off_trace_shutdown_test": "passed after full suite",
+    "cli_budget_self_compare_zero_us": "exit 0; content true; timing true",
+    "cli_budget_observed_compare_100_us": "exit 1; content true; timing false",
+    "final_workflow": "exit 1 as expected because timing budgets failed; all evidence saved"
+  },
+  "artifacts": {
+    "directory": "/Users/cheoso/bruit_v2/rust/validation/captures/saved-feed-20261203",
+    "raw_public_source": "/Users/cheoso/bruit_v2/rust/validation/captures/saved-feed-20261203/live.jsonl",
+    "final_detailed_results": "/Users/cheoso/bruit_v2/rust/validation/captures/saved-feed-20261203/final/results.json",
+    "final_recorded_replay": "/Users/cheoso/bruit_v2/rust/validation/captures/saved-feed-20261203/final/replay-recording.jsonl",
+    "large_files_tracked": false
+  },
+  "limitations": [
+    "Application-observed source timestamps include original receiver scheduling/processing; replay adds another transport/receiver pass. Exchange send times and packet/TLS batching are unknown.",
+    "Arrival and send traces are independently normalized at the first frame; constant startup/transport offsets affect phase comparisons. Send-to-receive phase variation is not absolute network latency.",
+    "Busy polling consumes roughly one CPU thread while waiting, but cannot prevent OS preemption or blocking socket writes. Both sending and receiving still have long tails.",
+    "Single trials under changing shared-machine load do not isolate the effect of QoS, worker count, encoding or recording. Intermediate rows are diagnostics, not controlled causal estimates.",
+    "Final both-condition arrival traces show unequal pacing: the strict comparison is rejected. Do not infer recorder cost from differences in client p99 values."
+  ]
+}

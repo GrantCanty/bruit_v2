@@ -250,8 +250,9 @@ messages outside a connection; raw fixtures remain supported but cannot be mixed
 with envelopes. Order journals reject orphan/duplicate/reused transitions and
 incomplete trailing records rather than silently accepting inconsistent state.
 
-The proposed fake Kraken account/protocol server is deferred. Its eventual scope
-excludes a matching engine. No simulator or CI implementation was added here.
+The broader fake Kraken account/order server remains deferred and excludes a
+matching engine. The public book-feed replayer below is a separate, narrower tool.
+CI remains out of scope.
 
 Validation evidence for 2026-12-03 is in
 [`validation/2026-12-03-results.json`](validation/2026-12-03-results.json).
@@ -291,3 +292,86 @@ versus 2.54 ms for Go. Both had millisecond tails. These single-run shared-machi
 measurements do not establish a consistent live-tail advantage for either runtime.
 The earlier Rust depth-10 runs measured roughly 0.65–0.69 ms delivery p99, showing
 why distributions/workloads and repeated controlled tests matter.
+
+
+## Saved public WebSocket feed
+
+`bruit-feed` serves a saved public book capture through a loopback WebSocket.
+Modes are `saved` (original application-observed gaps), `fixed` (constant frame
+interval), `burst` (groups separated by a gap), and `fast` (send without pacing).
+It validates the subscription, preserves raw payload bytes and ordering, and
+validates book checksums/final quotes before serving. It has no account, order,
+or matching-engine endpoints. Captures must contain a single connection generation.
+
+```sh
+make build
+rust/target/release/bruit-feed inspect /path/to/capture.jsonl
+make feed-server CAPTURE=/path/to/capture.jsonl REPLAY_FLAGS=--busy-poll
+# Point a collect-only config at ws://127.0.0.1:8765 with matching symbols/depth.
+rust/target/release/bruit-feed compare /path/to/source.jsonl /path/to/replayed.jsonl --max-arrival-error-us 100
+
+# Capture a fresh public minute, then replay with raw recording on and off.
+make saved-feed-compare OUTPUT=/tmp/new-feed-test FEED_SECONDS=60 REPLAY_FLAGS=--busy-poll
+# Reuse exactly the same saved input without connecting to Kraken.
+make saved-feed-compare OUTPUT=/tmp/new-replay-test CAPTURE=/path/to/capture.jsonl REPLAY_FLAGS=--busy-poll
+```
+
+The helper defaults to BTC/USD and ETH/USD at depth 10. For an existing capture,
+its symbols/depth define the subscription. Set `FEED_BIN_DIR` if using a custom
+build destination; `CARGO_TARGET_DIR` is honored by default. Output directories
+must be new. Each contains the source/observed JSONL, client metrics, server
+reports/logs, payload/state fidelity, arrival timing, and `results.json`.
+
+New message envelopes contain `received_ms`, a monotonic `received_offset_ns`
+relative to connection start, and the exact raw `message` JSON. Legacy envelopes
+remain readable but are labeled `legacy_wall_ms` and are rejected by the precise
+timing experiment. Historical exchange timestamps remain unchanged; only the
+helper's loopback collect config permits arbitrarily old events. Its counts must
+include all book events, with no reconnects, stale drops or queue overflows.
+
+Frames are encoded into contiguous memory before the pacing clock starts.
+Overdue messages share a socket write, retaining separate WebSocket frames;
+future messages are never intentionally sent early. `--spin-us` controls the final
+spin window before each deadline (helper default 1000 us). `--busy-poll` avoids
+pacing sleeps entirely and can keep one CPU core busy. It improves timer precision
+but does not guarantee timely OS scheduling or receiver delivery. Server reports
+separate send-start lateness from write duration; `--timing-trace` includes every
+send offset for diagnosis. No platform-specific scheduler policy is changed.
+
+Both recording conditions enable `arrival_trace_capacity` in the client config.
+This optional diagnostic defaults to zero/off. When enabled, timestamps go to a
+bounded preallocated vector and appear in the final report after shutdown; no raw
+payload copy or per-message disk write is needed for the recording-off trace.
+The trace stops the run on overflow rather than silently dropping timestamps.
+It adds a short trace-lock/push operation to both conditions. Regular metrics logs
+do not dump the trace. This does not change order-journal durability.
+
+Content fidelity and timing fidelity are separate outcomes. The helper checks
+p99 send lateness, arrival phase error against the saved schedule, and the phase
+difference between the recording conditions. Default budgets are 100 us; override
+with `--max-send-lateness-us` / `--max-arrival-error-us` when justified by the
+experiment. Budget failures save evidence and exit unsuccessfully. A content pass
+alone must not be interpreted as a precise latency or recorder-overhead result.
+All phase comparisons anchor clocks at the first frame; send-to-receive phase
+variation is not an absolute one-way network latency measurement.
+
+Replay reproduces application-observed arrival gaps. Those already contain the
+original receiver's scheduling/processing effects. Remote exchange send times,
+TCP/TLS fragmentation, and packet batching are not reconstructed. Shared-machine
+trials can have long scheduling pauses; repeated on/off runs and acceptable
+observed timing are needed before attributing a latency difference to recording.
+Aggregate experimental evidence is in `validation/2026-12-03-saved-feed.json`;
+large public tapes/traces are kept locally under ignored `validation/captures/`.
+
+
+In the final saved-minute paired trial, all 35,139 text frames and 35,078 valid
+book updates arrived in each replay, with no reconnects/overflow/stale drops.
+The recorded replay matched raw payloads/order and final quotes exactly.
+Sender p99 lateness was 172 us with recording on and 897 us with recording off,
+versus 7.64 ms in the initial sleep-only recorded replay. Application arrival
+phase error remained 2.46/4.50 ms p99, and the on/off arrival-phase difference was
+10.57 ms p99. Thus the strict 100 us comparison failed as intended. A separate
+busy-spin/QoS diagnostic reached 90 us sender and 755 us arrival p99, but this was
+not a repeatable bound. Recording overhead and exact live-vs-replay timing have
+not been isolated. These results establish a better-instrumented replay tool,
+not an accurate microsecond-scale replica of live arrival scheduling.

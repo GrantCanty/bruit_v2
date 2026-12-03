@@ -42,6 +42,7 @@ impl Session {
         recorder: Option<Recorder>,
         stop: CancellationToken,
     ) -> Self {
+        metrics.enable_arrival_trace(config.arrival_trace_capacity);
         Self {
             config,
             metrics,
@@ -162,6 +163,15 @@ impl Session {
                     let started = Instant::now();
                     let received_ms = market::now_ms();
                     self.metrics.messages.fetch_add(1, Ordering::Relaxed);
+                    if self.config.arrival_trace_capacity > 0 {
+                        self.metrics.trace_arrival(
+                            generation,
+                            started
+                                .duration_since(generation_started)
+                                .as_nanos()
+                                .min(u64::MAX as u128) as u64,
+                        )?;
+                    }
                     if self.recorder.is_some() {
                         self.record(Record::Message {
                             generation,

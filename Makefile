@@ -1,7 +1,7 @@
 .PHONY: build check test bench demo soak capture-bench private-check
 
 build:
-	cargo build --release --manifest-path rust/Cargo.toml
+	cargo build --locked --release --bins --manifest-path rust/Cargo.toml
 
 check:
 	cargo fmt --manifest-path rust/Cargo.toml -- --check
@@ -32,3 +32,18 @@ capture-bench:
 
 private-check:
 	cargo run --locked --release --manifest-path rust/Cargo.toml -- private-check
+
+# Saved public book-feed validation. OUTPUT must name a new directory.
+FEED_BIN_DIR ?= $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),rust/target)/release
+FEED_SECONDS ?= 60
+REPLAY_SPIN_US ?= 1000
+REPLAY_FLAGS ?=
+SAVED_CAPTURE_ARG = $(if $(CAPTURE),--capture "$(CAPTURE)",)
+
+.PHONY: saved-feed-compare feed-server
+saved-feed-compare: build
+	python3 rust/tools/compare_saved_feed.py --bin-dir "$(FEED_BIN_DIR)" --output "$(OUTPUT)" --seconds $(FEED_SECONDS) --depth $(DEPTH) --spin-us $(REPLAY_SPIN_US) $(SAVED_CAPTURE_ARG) $(REPLAY_FLAGS)
+
+feed-server:
+	@test -n "$(CAPTURE)" || (echo 'Set CAPTURE to a recorded JSONL file'; exit 1)
+	cargo run --locked --release --manifest-path rust/Cargo.toml --bin bruit-feed -- serve --capture "$(CAPTURE)" --mode saved --spin-us $(REPLAY_SPIN_US) $(REPLAY_FLAGS)

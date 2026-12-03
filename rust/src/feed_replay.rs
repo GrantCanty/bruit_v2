@@ -9,12 +9,18 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
     path::Path,
     time::{Duration, Instant},
 };
-use tokio_tungstenite::tungstenite::{Message, accept};
+use tokio_tungstenite::tungstenite::{
+    Message, accept,
+    protocol::frame::{
+        Frame as WebSocketFrame,
+        coding::{Data, OpCode},
+    },
+};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct LastQuote {
@@ -246,7 +252,9 @@ pub struct ServeOptions {
     pub burst_size: usize,
     pub burst_gap_ms: u64,
     pub spin_us: u64,
+    pub busy_poll: bool,
     pub timeout_secs: u64,
+    pub timing_trace: bool,
 }
 impl ServeOptions {
     pub fn schedule(&self, capture: &Capture) -> Result<Vec<u64>> {
@@ -286,6 +294,12 @@ pub struct ServeReport {
     pub send_duration: Distribution,
     pub intersend_error_abs: Distribution,
     pub spin_us: u64,
+    pub busy_poll: bool,
+    pub preencoded_frames: bool,
+    pub socket_writes: usize,
+    /// Per-message send-start offsets, including identical offsets for a batched write.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub send_offsets_ns: Vec<u64>,
     pub source: CaptureSummary,
 }
 fn wait_until(deadline: Instant, spin: Duration) {
@@ -324,30 +338,73 @@ pub fn serve_once(
             "subscription must match the capture's book symbols/depth".into(),
         ));
     }
+    // Encode known uncompressed server text frames before starting the clock.
+    // Handshake/control frames still use tungstenite. This keeps allocation and
+    // frame formatting out of the replay deadline path, without changing bytes.
+    let mut encoded = Vec::new();
+    let mut boundaries = Vec::with_capacity(capture.frames.len() + 1);
+    boundaries.push(0);
+    for frame in &capture.frames {
+        let wire = WebSocketFrame::message(
+            frame.text.as_bytes().to_vec(),
+            OpCode::Data(Data::Text),
+            true,
+        );
+        wire.format(&mut encoded)?;
+        boundaries.push(encoded.len());
+    }
     let epoch = Instant::now();
-    let spin = Duration::from_micros(options.spin_us);
+    let spin = if options.busy_poll {
+        Duration::MAX
+    } else {
+        Duration::from_micros(options.spin_us)
+    };
     let mut lateness = Vec::with_capacity(schedule.len());
     let mut durations = Vec::with_capacity(schedule.len());
     let mut gaps = Vec::with_capacity(schedule.len());
     let mut previous = 0;
-    for (i, frame) in capture.frames.iter().enumerate() {
+    let mut i = 0;
+    let mut socket_writes = 0;
+    let mut send_offsets_ns = if options.timing_trace {
+        Vec::with_capacity(schedule.len())
+    } else {
+        Vec::new()
+    };
+    while i < schedule.len() {
         let deadline = epoch
             .checked_add(Duration::from_nanos(schedule[i]))
             .ok_or_else(|| Error::Config("pacing deadline overflow".into()))?;
         wait_until(deadline, spin);
+        let due = epoch.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+        // Catch up frames whose deadlines have already passed in one write.
+        // Never send a future frame early. Pre-encoded contiguous bytes retain
+        // every WS boundary without allocation/copying in the deadline loop.
+        let begin = i;
+        while i < schedule.len() && schedule[i] <= due {
+            i += 1;
+        }
         let start = Instant::now();
         let actual = start.duration_since(epoch).as_nanos().min(u64::MAX as u128) as u64;
-        lateness.push(actual.saturating_sub(schedule[i]));
-        if i > 0 {
-            gaps.push(
-                actual
-                    .saturating_sub(previous)
-                    .abs_diff(schedule[i] - schedule[i - 1]),
-            );
+        socket
+            .get_mut()
+            .write_all(&encoded[boundaries[begin]..boundaries[i]])?;
+        let duration = start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+        socket_writes += 1;
+        durations.push(duration);
+        for index in begin..i {
+            lateness.push(actual.saturating_sub(schedule[index]));
+            if options.timing_trace {
+                send_offsets_ns.push(actual);
+            }
+            if index > 0 {
+                gaps.push(
+                    actual
+                        .saturating_sub(previous)
+                        .abs_diff(schedule[index] - schedule[index - 1]),
+                );
+            }
+            previous = actual;
         }
-        previous = actual;
-        socket.send(Message::Text(frame.text.clone().into()))?;
-        durations.push(start.elapsed().as_nanos().min(u64::MAX as u128) as u64);
     }
     let elapsed_send_ns = epoch.elapsed().as_nanos().min(u64::MAX as u128) as u64;
     // Hold open after EOF, allowing the client to drain and stop normally. No
@@ -376,6 +433,10 @@ pub fn serve_once(
         send_duration: Distribution::from_samples(durations),
         intersend_error_abs: Distribution::from_samples(gaps),
         spin_us: options.spin_us,
+        busy_poll: options.busy_poll,
+        preencoded_frames: true,
+        socket_writes,
+        send_offsets_ns,
         source: capture.summary.clone(),
     })
 }

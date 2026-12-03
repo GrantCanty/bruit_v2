@@ -428,51 +428,89 @@ async fn private_sequence_gap_closes_the_execution_gate() {
 
 #[tokio::test]
 async fn runtime_shutdown_flushes_a_replayable_capture_and_reports_no_fake_account() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("ws://{}", listener.local_addr().unwrap());
-    let (processed, wait_processed) = oneshot::channel();
-    let server = tokio::spawn(async move {
-        let (stream, _) = listener.accept().await.unwrap();
-        let mut socket = accept_async(stream).await.unwrap();
-        let _ = socket.next().await;
-        socket.send(Message::Text(SNAPSHOT.into())).await.unwrap();
-        socket.send(Message::Text(UPDATE.into())).await.unwrap();
-        socket.send(Message::Ping(vec![1].into())).await.unwrap();
-        while let Some(frame) = socket.next().await {
-            if matches!(frame, Ok(Message::Pong(_))) {
-                break;
+    for recording in [true, false] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (processed, wait_processed) = oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+            let _ = socket.next().await;
+            socket.send(Message::Text(SNAPSHOT.into())).await.unwrap();
+            socket.send(Message::Text(UPDATE.into())).await.unwrap();
+            socket.send(Message::Ping(vec![1].into())).await.unwrap();
+            while let Some(frame) = socket.next().await {
+                if matches!(frame, Ok(Message::Pong(_))) {
+                    break;
+                }
             }
+            let _ = processed.send(());
+            while socket.next().await.is_some() {}
+        });
+        let path =
+            std::env::temp_dir().join(format!("bruit-runtime-{}.jsonl", uuid::Uuid::new_v4()));
+        let mut c = config(url);
+        c.record_path = recording.then(|| path.clone());
+        c.arrival_trace_capacity = 10;
+        let stop = CancellationToken::new();
+        let runtime_stop = stop.clone();
+        let task = tokio::spawn(bruit_core::runtime::run(
+            c.clone(),
+            bruit_core::runtime::Mode::Collect,
+            runtime_stop,
+        ));
+        tokio::time::timeout(Duration::from_secs(3), wait_processed)
+            .await
+            .unwrap()
+            .unwrap();
+        stop.cancel();
+        let report = tokio::time::timeout(Duration::from_secs(3), task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(report.metrics.book_updates, 2);
+        assert!(report.portfolio.is_none());
+        assert!(report.equity.is_none());
+        let trace = report.arrival_trace.as_ref().unwrap();
+        assert_eq!(trace.len(), 2);
+        if recording {
+            let records: Vec<bruit_core::recording::Record> = std::fs::read_to_string(&path)
+                .unwrap()
+                .lines()
+                .map(|line| bruit_core::recording::parse(line, 0).unwrap())
+                .collect();
+            let offsets: Vec<_> = records
+                .iter()
+                .filter_map(|rec| {
+                    if let bruit_core::recording::Record::Message {
+                        received_offset_ns, ..
+                    } = rec
+                    {
+                        *received_offset_ns
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            assert_eq!(
+                offsets,
+                trace
+                    .iter()
+                    .map(|a| a.received_offset_ns)
+                    .collect::<Vec<_>>()
+            );
+            let replay = bruit_core::runtime::replay(&c, &path).await.unwrap();
+            assert_eq!(replay.events, 2);
+        } else {
+            assert_eq!(report.metrics.recorded, 0);
+            assert!(!path.exists());
         }
-        let _ = processed.send(());
-        while socket.next().await.is_some() {}
-    });
-    let path = std::env::temp_dir().join(format!("bruit-runtime-{}.jsonl", uuid::Uuid::new_v4()));
-    let mut c = config(url);
-    c.record_path = Some(path.clone());
-    let stop = CancellationToken::new();
-    let runtime_stop = stop.clone();
-    let task = tokio::spawn(bruit_core::runtime::run(
-        c.clone(),
-        bruit_core::runtime::Mode::Collect,
-        runtime_stop,
-    ));
-    tokio::time::timeout(Duration::from_secs(3), wait_processed)
-        .await
-        .unwrap()
-        .unwrap();
-    stop.cancel();
-    let report = tokio::time::timeout(Duration::from_secs(3), task)
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    assert_eq!(report.metrics.book_updates, 2);
-    assert!(report.portfolio.is_none());
-    assert!(report.equity.is_none());
-    let replay = bruit_core::runtime::replay(&c, &path).await.unwrap();
-    assert_eq!(replay.events, 2);
-    server.await.unwrap();
-    tokio::fs::remove_file(path).await.unwrap();
+        server.await.unwrap();
+        if recording {
+            tokio::fs::remove_file(path).await.unwrap();
+        }
+    }
 }
 
 #[tokio::test]
@@ -577,4 +615,16 @@ async fn private_readiness_uses_only_read_endpoints_and_closes_its_stream() {
         .await
         .unwrap()
         .unwrap();
+}
+
+#[test]
+fn arrival_trace_is_bounded_and_never_silently_truncates() {
+    let metrics = Metrics::default();
+    metrics.enable_arrival_trace(1);
+    metrics.trace_arrival(3, 100).unwrap();
+    assert!(matches!(metrics.trace_arrival(3, 200), Err(Error::Task(_))));
+    let trace = metrics.take_arrival_trace().unwrap();
+    assert_eq!(trace.len(), 1);
+    assert_eq!(trace[0].generation, 3);
+    assert_eq!(trace[0].received_offset_ns, 100);
 }
