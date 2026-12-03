@@ -32,6 +32,7 @@ pub enum Mode {
 pub struct Report {
     pub mode: String,
     pub events: u64,
+    pub events_by_symbol: std::collections::BTreeMap<String, u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub equity: Option<rust_decimal::Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -47,6 +48,7 @@ struct Engine {
     paper: PaperBroker,
     mode: Mode,
     events: u64,
+    events_by_symbol: std::collections::BTreeMap<String, u64>,
     metrics: Arc<Metrics>,
     generation: Option<u64>,
 }
@@ -57,12 +59,17 @@ impl Engine {
             paper: PaperBroker::new(config.risk.clone(), config.simulation.clone()),
             mode,
             events: 0,
+            events_by_symbol: std::collections::BTreeMap::new(),
             metrics,
             generation: None,
         }
     }
     fn process(&mut self, view: &MarketView) -> Result<()> {
         self.events += 1;
+        *self
+            .events_by_symbol
+            .entry(view.symbol.clone())
+            .or_default() += 1;
         if self.generation.is_some_and(|g| g != view.generation) {
             self.paper.cancel_pending();
         }
@@ -90,6 +97,7 @@ impl Engine {
         Report {
             mode: format!("{:?}", self.mode).to_lowercase(),
             events: self.events,
+            events_by_symbol: self.events_by_symbol,
             equity: (self.mode != Mode::Collect).then(|| self.paper.portfolio.equity()),
             pnl: (self.mode != Mode::Collect).then(|| self.paper.portfolio.pnl()),
             rejected_orders: self.paper.rejected,
@@ -289,6 +297,7 @@ pub async fn run(config: Config, mode: Mode, stop: CancellationToken) -> Result<
                 _=interval.tick()=>{let portfolio=live.as_ref().map_or(&engine.paper.portfolio,|b| &b.portfolio);metrics.log((mode != Mode::Collect).then_some(portfolio));},
                 view=receiver.recv()=>{
                     let Some(view)=view else{return Ok(());};
+                    metrics.observe_delivery(view.received_at.elapsed().as_nanos().min(u64::MAX as u128) as u64);
                     if view.generation!=epoch.load(Ordering::SeqCst) || !view.fresh(config.max_event_age_ms) {metrics.stale_events.fetch_add(1,Ordering::Relaxed);engine.paper.cancel_pending();continue;}
                     engine.process(&view)?;
                     if let Some(broker)=&mut live {

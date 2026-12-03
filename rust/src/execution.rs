@@ -261,6 +261,14 @@ impl PaperBroker {
             self.canceled += 1;
             return Ok(None);
         }
+        if view.received_ms
+            > p.eligible_ms
+                .saturating_add(self.simulation.max_fill_delay_ms)
+        {
+            self.pending.remove(&view.symbol);
+            self.canceled += 1;
+            return Ok(None);
+        }
         if view.sequence <= p.sequence || view.received_ms < p.eligible_ms {
             return Ok(None);
         }

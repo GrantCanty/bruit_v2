@@ -158,3 +158,52 @@ fn configuration_rejects_typo_duplicates_insecure_urls_and_mixed_currencies() {
     assert!(c.validate().is_err());
     assert!(toml::from_str::<Config>("deppth=10").is_err());
 }
+
+#[test]
+fn delayed_ioc_cannot_fill_across_an_unobserved_market_gap() {
+    let mut c = config();
+    c.simulation.max_fill_delay_ms = 50;
+    let mut b = PaperBroker::new(c.risk, c.simulation);
+    b.submit(buy(), &view(100, 1)).unwrap();
+    assert!(b.on_market(&view(1000, 2)).unwrap().is_none());
+    assert_eq!(b.portfolio.fills, 0);
+    assert_eq!(b.canceled, 1);
+    assert!(!b.has_pending("TEST/USD"));
+}
+#[test]
+fn financial_identity_holds_for_multiple_assets_and_reducing_orders_survive_loss_limit() {
+    use bruit_core::execution::{Fill, Portfolio};
+    let c = config();
+    let mut p = Portfolio::new(d("1000"));
+    for (symbol, price) in [("TEST/USD", "100"), ("OTHER/USD", "50")] {
+        p.apply_fill(&Fill {
+            symbol: symbol.into(),
+            side: Side::Buy,
+            quantity: d("1"),
+            price: d(price),
+            fee: d("1"),
+            time_ms: 1,
+        })
+        .unwrap();
+        let mut v = view(1, 1);
+        v.symbol = symbol.into();
+        v.bid.price = d(price) - d("2");
+        v.ask.price = d(price);
+        p.mark(&v);
+    }
+    let unrealized = p
+        .positions
+        .values()
+        .map(|pos| pos.quantity * d("-2"))
+        .sum::<Decimal>();
+    assert_eq!(p.pnl(), p.realized_pnl + unrealized);
+    p.cash -= d("100");
+    let order = OrderIntent {
+        symbol: "TEST/USD".into(),
+        side: Side::Sell,
+        quantity: d("1"),
+        limit_price: d("99"),
+    };
+    assert!(check_risk(&order, &view(2, 2), &p, &c.risk, Decimal::ZERO).is_ok());
+    assert!(check_risk(&buy(), &view(2, 2), &p, &c.risk, Decimal::ZERO).is_err());
+}

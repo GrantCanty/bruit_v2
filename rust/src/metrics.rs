@@ -18,6 +18,7 @@ pub struct Metrics {
     pub fills: AtomicU64,
     pub recorded: AtomicU64,
     latency: Mutex<Option<Histogram<u64>>>,
+    delivery: Mutex<Option<Histogram<u64>>>,
 }
 #[derive(Debug, Serialize)]
 pub struct Snapshot {
@@ -36,10 +37,20 @@ pub struct Snapshot {
     pub processing_p95_ns: u64,
     pub processing_p99_ns: u64,
     pub processing_max_ns: u64,
+    pub delivery_p50_ns: u64,
+    pub delivery_p99_ns: u64,
+    pub delivery_max_ns: u64,
 }
 impl Metrics {
     pub fn observe(&self, nanos: u64) {
         let mut guard = self.latency.lock().unwrap_or_else(|e| e.into_inner());
+        let histogram = guard.get_or_insert_with(|| Histogram::new(3).expect("valid precision"));
+        let _ = histogram.record(nanos.max(1));
+    }
+    /// Local frame receipt through decoding, book application and consumer delivery.
+    /// Includes queueing, excludes exchange/network time.
+    pub fn observe_delivery(&self, nanos: u64) {
+        let mut guard = self.delivery.lock().unwrap_or_else(|e| e.into_inner());
         let histogram = guard.get_or_insert_with(|| Histogram::new(3).expect("valid precision"));
         let _ = histogram.record(nanos.max(1));
     }
@@ -63,6 +74,7 @@ impl Metrics {
             processing_p95_ns = s.processing_p95_ns,
             processing_p99_ns = s.processing_p99_ns,
             processing_max_ns = s.processing_max_ns,
+            delivery_p99_ns = s.delivery_p99_ns,
             equity = equity.as_deref(),
             pnl = pnl.as_deref(),
             "runtime metrics"
@@ -71,6 +83,7 @@ impl Metrics {
     pub fn snapshot(&self) -> Snapshot {
         let load = |a: &AtomicU64| a.load(Ordering::Relaxed);
         let guard = self.latency.lock().unwrap_or_else(|e| e.into_inner());
+        let delivery = self.delivery.lock().unwrap_or_else(|e| e.into_inner());
         let quantile = |q| guard.as_ref().map_or(0, |h| h.value_at_quantile(q));
         Snapshot {
             messages: load(&self.messages),
@@ -88,6 +101,9 @@ impl Metrics {
             processing_p95_ns: quantile(0.95),
             processing_p99_ns: quantile(0.99),
             processing_max_ns: guard.as_ref().map_or(0, |h| h.max()),
+            delivery_p50_ns: delivery.as_ref().map_or(0, |h| h.value_at_quantile(0.5)),
+            delivery_p99_ns: delivery.as_ref().map_or(0, |h| h.value_at_quantile(0.99)),
+            delivery_max_ns: delivery.as_ref().map_or(0, |h| h.max()),
         }
     }
 }

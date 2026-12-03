@@ -52,6 +52,7 @@ pub struct SimulationConfig {
     pub fee_bps: Decimal,
     pub slippage_bps: Decimal,
     pub latency_ms: u64,
+    pub max_fill_delay_ms: u64,
 }
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -111,6 +112,7 @@ impl Default for SimulationConfig {
             fee_bps: 26.into(),
             slippage_bps: 5.into(),
             latency_ms: 10,
+            max_fill_delay_ms: 1000,
         }
     }
 }
@@ -194,6 +196,9 @@ impl Config {
         .any(|v| *v <= Decimal::ZERO)
         {
             return Err(bad("risk limits and initial cash must be positive"));
+        }
+        if self.simulation.max_fill_delay_ms == 0 {
+            return Err(bad("maximum simulation fill delay must be positive"));
         }
         if [self.simulation.fee_bps, self.simulation.slippage_bps]
             .iter()
