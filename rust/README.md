@@ -758,3 +758,14 @@ with successful all-book readiness/replay and no enabled latency trace. Checks:
 soak's real reconnect is retained as unclassified legacy evidence; subsequent
 book progress is observed, while full-symbol readiness cannot be reconstructed
 from its old logs. Its running observation is not a completed soak result.
+
+The [process-crash and three-hour observation report](validation/2026-12-03-process-crash-and-three-hour-soak.json)
+adds actual SIGKILL/restart CLI tests at committed-fill and pending-IOC boundaries.
+They verify OS lock release, exact portfolio/fee restoration, no duplicate fills,
+and durable pending cancellation before resubscription. The tests wait for a
+matching post-fsync `paper state committed` debug event. Checks: 74 Rust tests,
+26 Python tests, Clippy and formatting passed. The older copied-binary soak
+exceeded three observed hours with no queue overflow, one recovered disconnect
+and recorded stale rejections. Its final graceful-shutdown accounting remains
+pending: the sandbox denied signaling that detached process. The report retains
+this as an ongoing observation, not a completed 24-hour test.
