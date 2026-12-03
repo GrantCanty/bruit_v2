@@ -54,6 +54,16 @@ impl Journal {
             .open(path)?;
         file.try_lock()
             .map_err(|_| Error::Config("order journal already in use".into()))?;
+        // A newly created journal's directory entry must survive a crash before
+        // any durable intent can authorize an exchange submission.
+        file.sync_all()?;
+        #[cfg(unix)]
+        File::open(
+            path.parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new(".")),
+        )?
+        .sync_all()?;
         let mut pending = BTreeMap::new();
         let mut seen = BTreeSet::new();
         let mut accepted = BTreeSet::new();
@@ -118,7 +128,9 @@ fn transition(
             accepted.insert(id.clone());
         }
         JournalEntry::Settled { id, .. } | JournalEntry::Rejected { id } => {
-            if !pending.contains_key(id) {
+            if !pending.contains_key(id)
+                || (matches!(entry, JournalEntry::Rejected { .. }) && accepted.contains(id))
+            {
                 return Err(invalid());
             }
             pending.remove(id);
@@ -419,29 +431,46 @@ impl LiveBroker {
             let orders = closed["closed"]
                 .as_object()
                 .ok_or_else(|| Error::Protocol("closed order response missing orders".into()))?;
-            if let Some((_, order)) = orders
-                .iter()
-                .find(|(_, o)| o["cl_ord_id"].as_str() == Some(id))
-            {
-                if self.initialized {
-                    let intent = self
-                        .journal
-                        .pending
-                        .get(id)
-                        .ok_or_else(|| Error::Protocol("journal intent missing".into()))?;
-                    let quantity = decimal(&order["vol_exec"])?;
-                    if quantity > Decimal::ZERO {
-                        let cost = decimal(&order["cost"])?;
-                        let fee = decimal(&order["fee"])?;
-                        self.portfolio.apply_fill(&Fill {
-                            symbol: intent.symbol.clone(),
-                            side: intent.side,
-                            quantity,
-                            price: cost / quantity,
-                            fee,
-                            time_ms: now_ms(),
-                        })?;
-                    }
+            let mut matching = orders
+                .values()
+                .filter(|o| o["cl_ord_id"].as_str() == Some(id));
+            if let Some(order) = matching.next() {
+                if matching.next().is_some() {
+                    return Err(Error::Uncertain(
+                        "multiple exchange orders match one client ID".into(),
+                    ));
+                }
+                let intent = self
+                    .journal
+                    .pending
+                    .get(id)
+                    .ok_or_else(|| Error::Protocol("journal intent missing".into()))?;
+                let quantity = decimal(&order["vol_exec"])?;
+                let cost = decimal(&order["cost"])?;
+                let fee = decimal(&order["fee"])?;
+                if !matches!(
+                    order["status"].as_str(),
+                    Some("closed" | "canceled" | "expired")
+                ) || quantity < Decimal::ZERO
+                    || quantity > intent.quantity
+                    || cost < Decimal::ZERO
+                    || fee < Decimal::ZERO
+                    || (quantity.is_zero() && (!cost.is_zero() || !fee.is_zero()))
+                    || (quantity > Decimal::ZERO && cost <= Decimal::ZERO)
+                {
+                    return Err(Error::Uncertain(
+                        "invalid or nonterminal order settlement".into(),
+                    ));
+                }
+                if self.initialized && quantity > Decimal::ZERO {
+                    self.portfolio.apply_fill(&Fill {
+                        symbol: intent.symbol.clone(),
+                        side: intent.side,
+                        quantity,
+                        price: cost / quantity,
+                        fee,
+                        time_ms: now_ms(),
+                    })?;
                 }
                 self.journal.append(&JournalEntry::Settled {
                     id: id.into(),

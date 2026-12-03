@@ -238,3 +238,41 @@ fn journal_rejects_orphan_transitions_reused_ids_and_torn_records() {
     assert!(Journal::open(&path).is_err());
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn accepted_order_cannot_be_rewritten_as_a_rejection() {
+    use bruit_client::{
+        live::{Journal, JournalEntry},
+        strategy::{OrderIntent, Side},
+    };
+    let path = temp();
+    let mut journal = Journal::open(&path).unwrap();
+    journal
+        .append(&JournalEntry::Prepared {
+            id: "id".into(),
+            order: OrderIntent {
+                symbol: "TEST/USD".into(),
+                side: Side::Buy,
+                quantity: 1.into(),
+                limit_price: 1.into(),
+            },
+            time_ms: 1,
+        })
+        .unwrap();
+    journal
+        .append(&JournalEntry::Accepted {
+            id: "id".into(),
+            txid: "OID".into(),
+        })
+        .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    assert!(
+        journal
+            .append(&JournalEntry::Rejected { id: "id".into() })
+            .is_err()
+    );
+    assert_eq!(before, std::fs::read(&path).unwrap());
+    assert_eq!(journal.pending.len(), 1);
+    drop(journal);
+    std::fs::remove_file(path).unwrap();
+}
