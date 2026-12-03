@@ -410,3 +410,15 @@ and shared-machine load remain confounders. The minimal receiver uses blocking
 I/O while the runtime uses Tokio, so any difference includes async scheduling,
 tracing, JSON/book work, metrics, and queue delivery; it cannot establish the cost
 of the order book alone.
+
+
+Two alternating pairs on the saved minute completed successfully. Relative to each
+run's actual send trace, median-centered receive phase p99 was 0.920/0.278 ms for
+the minimal receiver and 0.423/2.059 ms for the normal client (rounds 1/2).
+Sender p99 lateness varied from 60 to 363 us. The winner changed between pairs;
+there is no consistent isolated runtime penalty in these trials. Tails persist
+without JSON/book work, but the data does not separate OS wakeups/scheduling from
+socket delivery or WebSocket framing. A timestamp-only Tokio receiver would be a
+closer control for isolating the normal runtime's additional work. Evidence:
+`validation/2026-12-03-minimal-receiver.json`; detailed traces are ignored locally
+under `validation/captures/receiver-compare-20261203/`.

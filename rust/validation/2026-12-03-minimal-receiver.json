@@ -1,0 +1,601 @@
+{
+  "date": "2026-12-03",
+  "implementation_commit": "9e5eac4",
+  "question": "Does a minimal receiver without book processing show the replay arrival-time tail?",
+  "receiver_language": "Rust",
+  "minimal_receiver": "Synchronous Tungstenite WebSocket reader; preallocated timestamp-only vector, payload byte counts, no JSON/book decoding, payload hashing/copy/retention, queue, metrics mutex or disk writes between text frames. WebSocket framing/UTF-8 validation and library allocations remain.",
+  "normal_receiver": "Existing Rust Tokio collect runtime, raw recording disabled, bounded in-memory arrival trace enabled; JSON/book/CRC, metrics and queue delivery retained.",
+  "workload": {
+    "messages_per_run": 35139,
+    "book_events_per_normal_run": 35078,
+    "symbols": [
+      "BTC/USD",
+      "ETH/USD"
+    ],
+    "depth": 10,
+    "saved_span_ns": 59650734708,
+    "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+    "replay": "saved timing, separate server process per trial, busy polling enabled, four sequential runs with alternating order"
+  },
+  "results": {
+    "source_path": "/Users/cheoso/bruit_v2/rust/validation/captures/saved-feed-20261203/live.jsonl",
+    "source": {
+      "messages": 35139,
+      "book_events": 35078,
+      "symbols": [
+        "BTC/USD",
+        "ETH/USD"
+      ],
+      "depth": 10,
+      "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+      "timing_source": "monotonic_ns",
+      "span_ns": 59650734708,
+      "peak_messages_per_millisecond": 52,
+      "last_quotes": {
+        "BTC/USD": {
+          "bid": {
+            "price": "57132.1",
+            "quantity": "0.00010000"
+          },
+          "ask": {
+            "price": "57147.6",
+            "quantity": "0.15601410"
+          }
+        },
+        "ETH/USD": {
+          "bid": {
+            "price": "1589.93",
+            "quantity": "0.33343386"
+          },
+          "ask": {
+            "price": "1590.36",
+            "quantity": "0.25154062"
+          }
+        }
+      }
+    },
+    "rounds": 2,
+    "order": "alternating minimal/runtime then runtime/minimal",
+    "runs": [
+      {
+        "name": "round-1-minimal",
+        "receiver": "minimal",
+        "client_metrics": {
+          "messages_received": 35139,
+          "payload_bytes": 6845155
+        },
+        "sender": {
+          "mode": "saved",
+          "messages_sent": 35139,
+          "planned_span_ns": 59650734708,
+          "elapsed_send_ns": 59650738958,
+          "send_start_lateness": {
+            "samples": 35139,
+            "p50_ns": 167,
+            "p95_ns": 18125,
+            "p99_ns": 81500,
+            "max_ns": 17817459
+          },
+          "send_duration": {
+            "samples": 33461,
+            "p50_ns": 6333,
+            "p95_ns": 19083,
+            "p99_ns": 59542,
+            "max_ns": 5410458
+          },
+          "intersend_error_abs": {
+            "samples": 35138,
+            "p50_ns": 41,
+            "p95_ns": 18583,
+            "p99_ns": 41625,
+            "max_ns": 17688334
+          },
+          "spin_us": 1000,
+          "busy_poll": true,
+          "preencoded_frames": true,
+          "socket_writes": 33461,
+          "source": {
+            "messages": 35139,
+            "book_events": 35078,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "depth": 10,
+            "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+            "timing_source": "monotonic_ns",
+            "span_ns": 59650734708,
+            "peak_messages_per_millisecond": 52,
+            "last_quotes": {
+              "BTC/USD": {
+                "bid": {
+                  "price": "57132.1",
+                  "quantity": "0.00010000"
+                },
+                "ask": {
+                  "price": "57147.6",
+                  "quantity": "0.15601410"
+                }
+              },
+              "ETH/USD": {
+                "bid": {
+                  "price": "1589.93",
+                  "quantity": "0.33343386"
+                },
+                "ask": {
+                  "price": "1590.36",
+                  "quantity": "0.25154062"
+                }
+              }
+            }
+          }
+        },
+        "arrival_vs_saved": {
+          "first_frame_anchored_phase_error_abs_ns": {
+            "p50": 43042,
+            "p95": 77583,
+            "p99": 1418834,
+            "max": 23770876
+          },
+          "median_phase_offset_ns": -35042,
+          "median_centered_phase_error_abs_ns": {
+            "p50": 23416,
+            "p95": 105084,
+            "p99": 1453876,
+            "max": 23805918
+          },
+          "interarrival_error_abs_ns": {
+            "p50": 17583,
+            "p95": 69251,
+            "p99": 125375,
+            "max": 23831584
+          },
+          "last_phase_drift_ns": -13541
+        },
+        "arrival_vs_actual_send": {
+          "first_frame_anchored_phase_error_abs_ns": {
+            "p50": 42416,
+            "p95": 76376,
+            "p99": 884918,
+            "max": 13643043
+          },
+          "median_phase_offset_ns": -35416,
+          "median_centered_phase_error_abs_ns": {
+            "p50": 22208,
+            "p95": 102958,
+            "p99": 920334,
+            "max": 13678459
+          },
+          "interarrival_error_abs_ns": {
+            "p50": 17000,
+            "p95": 70000,
+            "p99": 125333,
+            "max": 13638751
+          },
+          "last_phase_drift_ns": -12791
+        }
+      },
+      {
+        "name": "round-1-runtime",
+        "receiver": "runtime",
+        "client_metrics": {
+          "messages": 35139,
+          "trades": 0,
+          "candles": 0,
+          "book_updates": 35078,
+          "reconnects": 0,
+          "invalidations": 1,
+          "queue_overflows": 0,
+          "stale_events": 0,
+          "rejected_orders": 0,
+          "fills": 0,
+          "recorded": 0,
+          "processing_p50_ns": 4583,
+          "processing_p95_ns": 11631,
+          "processing_p99_ns": 27343,
+          "processing_max_ns": 5320703,
+          "delivery_p50_ns": 16295,
+          "delivery_p99_ns": 94143,
+          "delivery_max_ns": 38535167
+        },
+        "sender": {
+          "mode": "saved",
+          "messages_sent": 35139,
+          "planned_span_ns": 59650734708,
+          "elapsed_send_ns": 59650739041,
+          "send_start_lateness": {
+            "samples": 35139,
+            "p50_ns": 167,
+            "p95_ns": 26875,
+            "p99_ns": 103791,
+            "max_ns": 18092000
+          },
+          "send_duration": {
+            "samples": 32833,
+            "p50_ns": 7125,
+            "p95_ns": 31375,
+            "p99_ns": 61625,
+            "max_ns": 4143292
+          },
+          "intersend_error_abs": {
+            "samples": 35138,
+            "p50_ns": 41,
+            "p95_ns": 21125,
+            "p99_ns": 46125,
+            "max_ns": 18091792
+          },
+          "spin_us": 1000,
+          "busy_poll": true,
+          "preencoded_frames": true,
+          "socket_writes": 32833,
+          "source": {
+            "messages": 35139,
+            "book_events": 35078,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "depth": 10,
+            "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+            "timing_source": "monotonic_ns",
+            "span_ns": 59650734708,
+            "peak_messages_per_millisecond": 52,
+            "last_quotes": {
+              "BTC/USD": {
+                "bid": {
+                  "price": "57132.1",
+                  "quantity": "0.00010000"
+                },
+                "ask": {
+                  "price": "57147.6",
+                  "quantity": "0.15601410"
+                }
+              },
+              "ETH/USD": {
+                "bid": {
+                  "price": "1589.93",
+                  "quantity": "0.33343386"
+                },
+                "ask": {
+                  "price": "1590.36",
+                  "quantity": "0.25154062"
+                }
+              }
+            }
+          }
+        },
+        "arrival_vs_saved": {
+          "first_frame_anchored_phase_error_abs_ns": {
+            "p50": 114042,
+            "p95": 157667,
+            "p99": 799334,
+            "max": 27708000
+          },
+          "median_phase_offset_ns": -112334,
+          "median_centered_phase_error_abs_ns": {
+            "p50": 27041,
+            "p95": 120834,
+            "p99": 911668,
+            "max": 27820334
+          },
+          "interarrival_error_abs_ns": {
+            "p50": 11667,
+            "p95": 64834,
+            "p99": 137375,
+            "max": 27843750
+          },
+          "last_phase_drift_ns": -91208
+        },
+        "arrival_vs_actual_send": {
+          "first_frame_anchored_phase_error_abs_ns": {
+            "p50": 113125,
+            "p95": 155250,
+            "p99": 311333,
+            "max": 26408792
+          },
+          "median_phase_offset_ns": -111751,
+          "median_centered_phase_error_abs_ns": {
+            "p50": 25208,
+            "p95": 115626,
+            "p99": 423084,
+            "max": 26520543
+          },
+          "interarrival_error_abs_ns": {
+            "p50": 10875,
+            "p95": 66500,
+            "p99": 138416,
+            "max": 24147083
+          },
+          "last_phase_drift_ns": -89167
+        }
+      },
+      {
+        "name": "round-2-runtime",
+        "receiver": "runtime",
+        "client_metrics": {
+          "messages": 35139,
+          "trades": 0,
+          "candles": 0,
+          "book_updates": 35078,
+          "reconnects": 0,
+          "invalidations": 1,
+          "queue_overflows": 0,
+          "stale_events": 0,
+          "rejected_orders": 0,
+          "fills": 0,
+          "recorded": 0,
+          "processing_p50_ns": 4627,
+          "processing_p95_ns": 13087,
+          "processing_p99_ns": 34335,
+          "processing_max_ns": 1206271,
+          "delivery_p50_ns": 16879,
+          "delivery_p99_ns": 267519,
+          "delivery_max_ns": 31260671
+        },
+        "sender": {
+          "mode": "saved",
+          "messages_sent": 35139,
+          "planned_span_ns": 59650734708,
+          "elapsed_send_ns": 59650761250,
+          "send_start_lateness": {
+            "samples": 35139,
+            "p50_ns": 167,
+            "p95_ns": 32875,
+            "p99_ns": 363417,
+            "max_ns": 66560625
+          },
+          "send_duration": {
+            "samples": 32242,
+            "p50_ns": 7250,
+            "p95_ns": 44333,
+            "p99_ns": 67458,
+            "max_ns": 50030833
+          },
+          "intersend_error_abs": {
+            "samples": 35138,
+            "p50_ns": 41,
+            "p95_ns": 24042,
+            "p99_ns": 49709,
+            "max_ns": 66196333
+          },
+          "spin_us": 1000,
+          "busy_poll": true,
+          "preencoded_frames": true,
+          "socket_writes": 32242,
+          "source": {
+            "messages": 35139,
+            "book_events": 35078,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "depth": 10,
+            "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+            "timing_source": "monotonic_ns",
+            "span_ns": 59650734708,
+            "peak_messages_per_millisecond": 52,
+            "last_quotes": {
+              "BTC/USD": {
+                "bid": {
+                  "price": "57132.1",
+                  "quantity": "0.00010000"
+                },
+                "ask": {
+                  "price": "57147.6",
+                  "quantity": "0.15601410"
+                }
+              },
+              "ETH/USD": {
+                "bid": {
+                  "price": "1589.93",
+                  "quantity": "0.33343386"
+                },
+                "ask": {
+                  "price": "1590.36",
+                  "quantity": "0.25154062"
+                }
+              }
+            }
+          }
+        },
+        "arrival_vs_saved": {
+          "first_frame_anchored_phase_error_abs_ns": {
+            "p50": 103501,
+            "p95": 152042,
+            "p99": 2651124,
+            "max": 85072916
+          },
+          "median_phase_offset_ns": -99709,
+          "median_centered_phase_error_abs_ns": {
+            "p50": 33958,
+            "p95": 144750,
+            "p99": 2750833,
+            "max": 85172625
+          },
+          "interarrival_error_abs_ns": {
+            "p50": 12001,
+            "p95": 71917,
+            "p99": 160667,
+            "max": 85152041
+          },
+          "last_phase_drift_ns": -112542
+        },
+        "arrival_vs_actual_send": {
+          "first_frame_anchored_phase_error_abs_ns": {
+            "p50": 105376,
+            "p95": 151292,
+            "p99": 1956249,
+            "max": 85033957
+          },
+          "median_phase_offset_ns": -102459,
+          "median_centered_phase_error_abs_ns": {
+            "p50": 30709,
+            "p95": 141458,
+            "p99": 2058708,
+            "max": 85136416
+          },
+          "interarrival_error_abs_ns": {
+            "p50": 10917,
+            "p95": 75041,
+            "p99": 161292,
+            "max": 85112583
+          },
+          "last_phase_drift_ns": -125001
+        }
+      },
+      {
+        "name": "round-2-minimal",
+        "receiver": "minimal",
+        "client_metrics": {
+          "messages_received": 35139,
+          "payload_bytes": 6845155
+        },
+        "sender": {
+          "mode": "saved",
+          "messages_sent": 35139,
+          "planned_span_ns": 59650734708,
+          "elapsed_send_ns": 59650743583,
+          "send_start_lateness": {
+            "samples": 35139,
+            "p50_ns": 167,
+            "p95_ns": 29833,
+            "p99_ns": 59916,
+            "max_ns": 26017916
+          },
+          "send_duration": {
+            "samples": 32464,
+            "p50_ns": 7125,
+            "p95_ns": 45792,
+            "p99_ns": 65708,
+            "max_ns": 3550458
+          },
+          "intersend_error_abs": {
+            "samples": 35138,
+            "p50_ns": 41,
+            "p95_ns": 24209,
+            "p99_ns": 47126,
+            "max_ns": 25914666
+          },
+          "spin_us": 1000,
+          "busy_poll": true,
+          "preencoded_frames": true,
+          "socket_writes": 32464,
+          "source": {
+            "messages": 35139,
+            "book_events": 35078,
+            "symbols": [
+              "BTC/USD",
+              "ETH/USD"
+            ],
+            "depth": 10,
+            "payload_sha256": "656ba812d34889ab0c590150405d13d0bd3d9f0dd0918dbb1b559b2f9063bc55",
+            "timing_source": "monotonic_ns",
+            "span_ns": 59650734708,
+            "peak_messages_per_millisecond": 52,
+            "last_quotes": {
+              "BTC/USD": {
+                "bid": {
+                  "price": "57132.1",
+                  "quantity": "0.00010000"
+                },
+                "ask": {
+                  "price": "57147.6",
+                  "quantity": "0.15601410"
+                }
+              },
+              "ETH/USD": {
+                "bid": {
+                  "price": "1589.93",
+                  "quantity": "0.33343386"
+                },
+                "ask": {
+                  "price": "1590.36",
+                  "quantity": "0.25154062"
+                }
+              }
+            }
+          }
+        },
+        "arrival_vs_saved": {
+          "first_frame_anchored_phase_error_abs_ns": {
+            "p50": 52417,
+            "p95": 94667,
+            "p99": 275083,
+            "max": 35575416
+          },
+          "median_phase_offset_ns": -46542,
+          "median_centered_phase_error_abs_ns": {
+            "p50": 27000,
+            "p95": 107250,
+            "p99": 321625,
+            "max": 35621958
+          },
+          "interarrival_error_abs_ns": {
+            "p50": 17750,
+            "p95": 78208,
+            "p99": 144041,
+            "max": 35517333
+          },
+          "last_phase_drift_ns": -35833
+        },
+        "arrival_vs_actual_send": {
+          "first_frame_anchored_phase_error_abs_ns": {
+            "p50": 41792,
+            "p95": 81793,
+            "p99": 244083,
+            "max": 9574333
+          },
+          "median_phase_offset_ns": -33501,
+          "median_centered_phase_error_abs_ns": {
+            "p50": 24459,
+            "p95": 105167,
+            "p99": 277584,
+            "max": 9607834
+          },
+          "interarrival_error_abs_ns": {
+            "p50": 16959,
+            "p95": 80208,
+            "p99": 144708,
+            "max": 9602667
+          },
+          "last_phase_drift_ns": -20084
+        }
+      }
+    ],
+    "limitations": [
+      "Sequential trials replay identical payloads/planned pacing, but actual sender pacing and system load can differ. Per-run sender traces are retained.",
+      "The minimal receiver is synchronous tungstenite; the normal client uses Tokio plus decoding, book application, metrics and queue delivery. Differences cannot be attributed to book processing alone.",
+      "Both conditions preallocate receive timestamps and write output only after receiving. The normal client additionally locks its trace vector; the minimal receiver does not.",
+      "The minimal receiver does not parse, hash, retain or validate payloads. Complete text-frame counts are checked; CRC/content checks belong to the server and normal client.",
+      "Phase is normalized at the first frame; median-centered errors separately remove one constant offset without correcting drift. Neither measures absolute one-way latency."
+    ]
+  },
+  "interpretation": [
+    "Minimal receive-vs-actual-send median-centered phase error p99: 920334 ns then 277584 ns. Normal client: 423084 ns then 2058708 ns. The winner changed between pairs.",
+    "Submillisecond/millisecond tails remain without JSON/book processing, strategies, channels, raw recording, or trace mutexes. Those components are not required for the observed tail.",
+    "Actual sender pacing also varied (p99 lateness 59916..363417 ns); sequential shared-machine trials cannot isolate a precise incremental cost of the normal runtime.",
+    "This supports further investigation of transport/wakeup/scheduling and batching, but does not prove which of OS scheduling, TCP/socket delivery, WebSocket framing or client implementation dominates.",
+    "The minimal receiver is blocking and the normal receiver asynchronous; this comparison does not isolate book processing alone. A timestamp-only Tokio receiver would be a closer follow-up control.",
+    "Median-centered phase variation removes one constant phase offset and includes no slope/drift correction. It is not absolute network latency or frame-to-consumer latency."
+  ],
+  "validation": {
+    "feed_replay_tests": {
+      "passed": 7,
+      "new_tests": [
+        "minimal receiver complete frame count and byte total with clean close",
+        "early disconnect fails rather than reporting complete success"
+      ]
+    },
+    "clippy_all_targets_warnings_denied": "passed",
+    "release_bins": "built",
+    "analysis_sanity_checks": "passed",
+    "all_four_runs": "completed successfully; normal clients had expected valid book counts, no stale drops/reconnects/overflow/raw recording"
+  },
+  "artifacts": {
+    "directory": "/Users/cheoso/bruit_v2/rust/validation/captures/receiver-compare-20261203",
+    "detailed_results": "/Users/cheoso/bruit_v2/rust/validation/captures/receiver-compare-20261203/results.json",
+    "raw_source": "/Users/cheoso/bruit_v2/rust/validation/captures/saved-feed-20261203/live.jsonl",
+    "large_traces_tracked": false
+  },
+  "no_real_orders": true
+}
