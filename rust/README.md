@@ -836,3 +836,25 @@ retains the derived disk index. To analyze an existing pair into a new directory
 ```sh
 python3 rust/tools/analyze_paired_stalls.py --input /path/to/pair --output /tmp/bruit-pair-analysis-new
 ```
+
+The completed 2026-12-04 pair is recorded in
+`validation/2026-12-04-paired-native-stalls.json`. Each connection captured about
+1.38 million messages in 30 minutes. Unique exact-update match coverage exceeded
+99.98% for both symbols; both full captures replayed with valid checksums and all
+books accounted for. There were no queue overflows, reconnects, local-delay
+rejections or obsolete-generation rejections. Freshness acceptance still failed:
+A rejected 26,201 events for exchange age and B rejected 23,189.
+
+Two patterns were reproduced. Both connections had an overlapping 6.55-second
+text-frame receipt gap while runtime metric timers continued with flat message
+counts. Neither observed a matching pong inside that gap. Separately, 7,158
+matched stale A updates arrived more than one second after B, with a median
+receipt difference of 5.06 seconds and maximum of 7.91 seconds. This establishes
+a connection-specific component alongside the shared stall. Local delivery p99
+remained below 1 ms; detected local clock discontinuities were below 8 ms.
+
+The next attribution experiment needs a second host on a different network,
+overlapping the local pair, plus retention of late/expired pong observations.
+The current evidence cannot separate a shared host/network issue from upstream
+gateway behavior, and reconnect/failover has not been validated as a remedy.
+Keep the 1,000-ms guard unchanged.

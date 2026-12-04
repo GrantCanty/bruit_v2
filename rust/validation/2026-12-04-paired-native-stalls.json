@@ -1,0 +1,4028 @@
+{
+  "status": "Completed paired diagnosis; shared and connection-specific delays reproduced. Exact network/gateway/read-path cause remains unresolved; freshness acceptance failed.",
+  "experiment": {
+    "status": "completed",
+    "seconds_requested": 1800,
+    "started_utc": "2026-12-04T12:09:13.377523+00:00",
+    "binary_sha256": "d1ec43857413ba000107e01ba3aaa335c82d180682c9c551a0931edbefa46aa3",
+    "clients": [
+      {
+        "name": "a",
+        "pid": 88722,
+        "command": [
+          "/Users/cheoso/bruit_v2/rust/target/release/bruit",
+          "--json-logs",
+          "--config",
+          "/Users/cheoso/bruit_v2/rust/validation/captures/paired-native-stalls-20261204/a.toml",
+          "paper",
+          "--duration-secs",
+          "1800",
+          "--record",
+          "/Users/cheoso/bruit_v2/rust/validation/captures/paired-native-stalls-20261204/a.jsonl"
+        ]
+      },
+      {
+        "name": "b",
+        "pid": 88723,
+        "command": [
+          "/Users/cheoso/bruit_v2/rust/target/release/bruit",
+          "--json-logs",
+          "--config",
+          "/Users/cheoso/bruit_v2/rust/validation/captures/paired-native-stalls-20261204/b.toml",
+          "paper",
+          "--duration-secs",
+          "1800",
+          "--record",
+          "/Users/cheoso/bruit_v2/rust/validation/captures/paired-native-stalls-20261204/b.jsonl"
+        ]
+      }
+    ],
+    "configuration": {
+      "symbols": [
+        "BTC/USD",
+        "ETH/USD"
+      ],
+      "depth": 100,
+      "mode": "paper",
+      "probe_interval_ms": 1000,
+      "latency_trace_freshness": false,
+      "max_event_age_ms": 1000,
+      "gap_ms": 2000
+    },
+    "limits": {
+      "capture_mib_per_client": 2048,
+      "rss_mib_per_client": 512,
+      "log_mib_per_client": 32
+    },
+    "latest_observations": {
+      "a": {
+        "peak_rss_kib": 8288.0,
+        "user_cpu_us": 54238114,
+        "system_cpu_us": 35902975,
+        "messages": 1381010,
+        "reconnects": 0,
+        "market_sessions_started": 1,
+        "market_sessions_ready": 1,
+        "market_ready": true,
+        "market_failures": {},
+        "stale_events": 26201,
+        "stale_generation_events": 0,
+        "stale_local_events": 0,
+        "stale_exchange_events": 26201,
+        "queue_overflows": 0,
+        "elapsed_seconds": 1795.1793659579707,
+        "timestamp": "2026-12-04T12:39:08.368640Z"
+      },
+      "b": {
+        "peak_rss_kib": 8256.0,
+        "user_cpu_us": 55016019,
+        "system_cpu_us": 36779486,
+        "messages": 1381078,
+        "reconnects": 0,
+        "market_sessions_started": 1,
+        "market_sessions_ready": 1,
+        "market_ready": true,
+        "market_failures": {},
+        "stale_events": 23189,
+        "stale_generation_events": 0,
+        "stale_local_events": 0,
+        "stale_exchange_events": 23189,
+        "queue_overflows": 0,
+        "elapsed_seconds": 1795.1793659579707,
+        "timestamp": "2026-12-04T12:39:08.370817Z"
+      }
+    },
+    "elapsed_seconds": 1800.2048894579639,
+    "analysis_path": "/Users/cheoso/bruit_v2/rust/validation/captures/paired-native-stalls-20261204/analysis/results.json",
+    "integrity_accepted": true,
+    "text_gap_episodes": 2,
+    "old_age_episodes": 38
+  },
+  "artifacts": {
+    "root": "rust/validation/captures/paired-native-stalls-20261204",
+    "analysis_sha256": "d1d9b34303b300790c8c6ca6426acc36baa4a4e942c45d27df8bd3b9c6f30367",
+    "analysis_path": "rust/validation/captures/paired-native-stalls-20261204/analysis/results.json",
+    "raw_captures_git_ignored": true
+  },
+  "findings": [
+    "Both public native depth-100 connections completed the fixed 1800-second paper workload, without real orders. Both symbols had over 99.98% unique exact-update matching coverage.",
+    "All 26201 A and 23189 B stale rejections were exchange-age rejections; local-delay and obsolete-generation rejections, queue overflows and reconnects were all zero.",
+    "A and B had a coincident 6.554-second complete-text-frame receipt gap at 12:26:22-12:26:28 UTC. Gap overlap was 6553ms; both runtime metric timers continued with flat message counts. Each emitted six probe-send samples and five timeout samples strictly inside its gap, with no matching pong observed inside.",
+    "There was also a connection-specific component: 7158 matched aged A updates arrived more than 1000ms after B, with median 5060ms and maximum 7910ms difference. 4853 matched A updates aged over 1000ms had counterpart B receipt age at most 1000ms.",
+    "During the illustrative later 12:32:34-12:32:43 UTC window, A had zero matched pongs and nine timeout samples, while B had seven matched pongs and three timeout samples. Timeouts refer to probe expiry, not proven packet loss.",
+    "Local receipt-to-consumer delivery p99 was 0.863ms on A and 0.968ms on B, with maxima 89.260ms and 88.080ms; seconds of delay are before complete-frame receipt. Full-process sleep and post-frame order-book processing do not explain the shared multi-second gap.",
+    "Largest consecutive wall-minus-monotonic delta disagreement was below 8ms for raw frames and below 3ms for probe events. No seconds-scale local clock jump was detected; constant exchange/local clock offset remains unmeasured.",
+    "Both complete captures replayed with valid checksums and all books accounted for. Freshness acceptance remains failed; record integrity and matching coverage passed. Replay uses event time and consumes books intentionally rejected as stale live, so paper PnL equivalence is not an acceptance criterion."
+  ],
+  "integrity_accepted": true,
+  "matching_coverage_at_least_90_percent": true,
+  "freshness_accepted": false,
+  "matching": {
+    "BTC/USD": {
+      "matched_unique_updates": 635560,
+      "coverage": [
+        0.9999087502241912,
+        0.9998914461108602
+      ],
+      "b_minus_a_receipt_ms": {
+        "count": 635560,
+        "min": -7910,
+        "max": 988,
+        "p50": -1,
+        "p95": 24,
+        "p99": 112
+      }
+    },
+    "ETH/USD": {
+      "matched_unique_updates": 746993,
+      "coverage": [
+        1.0,
+        0.9999424391863311
+      ],
+      "b_minus_a_receipt_ms": {
+        "count": 746993,
+        "min": -7909,
+        "max": 988,
+        "p50": -1,
+        "p95": 22,
+        "p99": 111
+      }
+    }
+  },
+  "connection_specific_comparisons": {
+    "a": {
+      "aged_updates_received_over_1s_after_counterpart": 7158,
+      "receipt_difference_ms": {
+        "p50": 5060,
+        "p95": 6641,
+        "p99": 7765,
+        "max": 7910,
+        "min": 1010,
+        "count": 7158
+      },
+      "source_age_ms": {
+        "p50": 5554,
+        "p95": 7814,
+        "p99": 8005,
+        "max": 8112,
+        "min": 1699,
+        "count": 7158
+      },
+      "counterpart_age_ms": {
+        "p50": 431,
+        "p95": 1682,
+        "p99": 1954,
+        "max": 2046,
+        "min": -21,
+        "count": 7158
+      },
+      "aged_updates_with_counterpart_age_at_most_1s": 4853
+    },
+    "b": {
+      "aged_updates_received_over_1s_after_counterpart": 0,
+      "receipt_difference_ms": null,
+      "source_age_ms": null,
+      "counterpart_age_ms": null,
+      "aged_updates_with_counterpart_age_at_most_1s": 1829
+    }
+  },
+  "later_probe_window": {
+    "start_ms": 1796387554000,
+    "end_ms": 1796387563000,
+    "start_utc": "2026-12-04T12:32:34+00:00",
+    "end_utc": "2026-12-04T12:32:43+00:00",
+    "probes": {
+      "a": {
+        "sent": 9,
+        "matching_pongs": 0,
+        "timeouts": 9,
+        "events": [
+          {
+            "kind": "ping_timeout",
+            "generation": 1,
+            "sequence": 1397,
+            "offset_ns": 1401365809292,
+            "wall_ms": 1796387554706
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1398,
+            "offset_ns": 1401365821084,
+            "wall_ms": 1796387554706
+          },
+          {
+            "kind": "ping_timeout",
+            "generation": 1,
+            "sequence": 1398,
+            "offset_ns": 1402368669292,
+            "wall_ms": 1796387555708
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1399,
+            "offset_ns": 1402368684875,
+            "wall_ms": 1796387555708
+          },
+          {
+            "kind": "ping_timeout",
+            "generation": 1,
+            "sequence": 1399,
+            "offset_ns": 1403372485750,
+            "wall_ms": 1796387556712
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1400,
+            "offset_ns": 1403372496792,
+            "wall_ms": 1796387556712
+          },
+          {
+            "kind": "ping_timeout",
+            "generation": 1,
+            "sequence": 1400,
+            "offset_ns": 1404375040000,
+            "wall_ms": 1796387557715
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1401,
+            "offset_ns": 1404375059709,
+            "wall_ms": 1796387557715
+          },
+          {
+            "kind": "ping_timeout",
+            "generation": 1,
+            "sequence": 1401,
+            "offset_ns": 1405376960459,
+            "wall_ms": 1796387558717
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1402,
+            "offset_ns": 1405376964792,
+            "wall_ms": 1796387558717
+          },
+          {
+            "kind": "ping_timeout",
+            "generation": 1,
+            "sequence": 1402,
+            "offset_ns": 1406379714750,
+            "wall_ms": 1796387559719
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1403,
+            "offset_ns": 1406379719417,
+            "wall_ms": 1796387559719
+          },
+          {
+            "kind": "ping_timeout",
+            "generation": 1,
+            "sequence": 1403,
+            "offset_ns": 1407383554667,
+            "wall_ms": 1796387560723
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1404,
+            "offset_ns": 1407383570334,
+            "wall_ms": 1796387560723
+          },
+          {
+            "kind": "ping_timeout",
+            "generation": 1,
+            "sequence": 1404,
+            "offset_ns": 1408385341959,
+            "wall_ms": 1796387561725
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1405,
+            "offset_ns": 1408385354542,
+            "wall_ms": 1796387561725
+          },
+          {
+            "kind": "ping_timeout",
+            "generation": 1,
+            "sequence": 1405,
+            "offset_ns": 1409385631500,
+            "wall_ms": 1796387562725
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1406,
+            "offset_ns": 1409385638125,
+            "wall_ms": 1796387562725
+          }
+        ]
+      },
+      "b": {
+        "sent": 9,
+        "matching_pongs": 7,
+        "timeouts": 3,
+        "events": [
+          {
+            "kind": "ping_rtt",
+            "generation": 1,
+            "offset_ns": 1400664734500,
+            "wall_ms": 1796387554006,
+            "active_at_send": false,
+            "active_at_receive": false,
+            "sequence": 1397,
+            "elapsed_ns": 371139291
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1398,
+            "offset_ns": 1401297003041,
+            "wall_ms": 1796387554638
+          },
+          {
+            "kind": "ping_timeout",
+            "generation": 1,
+            "sequence": 1398,
+            "offset_ns": 1402299689125,
+            "wall_ms": 1796387555641
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1399,
+            "offset_ns": 1402299704750,
+            "wall_ms": 1796387555641
+          },
+          {
+            "kind": "ping_timeout",
+            "generation": 1,
+            "sequence": 1399,
+            "offset_ns": 1403303555291,
+            "wall_ms": 1796387556644
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1400,
+            "offset_ns": 1403303572208,
+            "wall_ms": 1796387556644
+          },
+          {
+            "kind": "ping_rtt",
+            "generation": 1,
+            "offset_ns": 1403695927458,
+            "wall_ms": 1796387557037,
+            "active_at_send": false,
+            "active_at_receive": false,
+            "sequence": 1400,
+            "elapsed_ns": 392354750
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1401,
+            "offset_ns": 1404306115625,
+            "wall_ms": 1796387557647
+          },
+          {
+            "kind": "ping_rtt",
+            "generation": 1,
+            "offset_ns": 1404557899833,
+            "wall_ms": 1796387557899,
+            "active_at_send": false,
+            "active_at_receive": false,
+            "sequence": 1401,
+            "elapsed_ns": 251780083
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1402,
+            "offset_ns": 1405309007333,
+            "wall_ms": 1796387558650
+          },
+          {
+            "kind": "ping_rtt",
+            "generation": 1,
+            "offset_ns": 1405536413625,
+            "wall_ms": 1796387558877,
+            "active_at_send": false,
+            "active_at_receive": false,
+            "sequence": 1402,
+            "elapsed_ns": 227402292
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1403,
+            "offset_ns": 1406312570833,
+            "wall_ms": 1796387559653
+          },
+          {
+            "kind": "ping_rtt",
+            "generation": 1,
+            "offset_ns": 1406616351625,
+            "wall_ms": 1796387559957,
+            "active_at_send": false,
+            "active_at_receive": false,
+            "sequence": 1403,
+            "elapsed_ns": 303779083
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1404,
+            "offset_ns": 1407314867916,
+            "wall_ms": 1796387560656
+          },
+          {
+            "kind": "ping_timeout",
+            "generation": 1,
+            "sequence": 1404,
+            "offset_ns": 1408317770958,
+            "wall_ms": 1796387561659
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1405,
+            "offset_ns": 1408317784875,
+            "wall_ms": 1796387561659
+          },
+          {
+            "kind": "ping_rtt",
+            "generation": 1,
+            "offset_ns": 1409066776166,
+            "wall_ms": 1796387562408,
+            "active_at_send": false,
+            "active_at_receive": false,
+            "sequence": 1405,
+            "elapsed_ns": 748990458
+          },
+          {
+            "kind": "ping_sent",
+            "generation": 1,
+            "sequence": 1406,
+            "offset_ns": 1409321033416,
+            "wall_ms": 1796387562662
+          },
+          {
+            "kind": "ping_rtt",
+            "generation": 1,
+            "offset_ns": 1409392954791,
+            "wall_ms": 1796387562734,
+            "active_at_send": false,
+            "active_at_receive": false,
+            "sequence": 1406,
+            "elapsed_ns": 71919750
+          }
+        ]
+      }
+    }
+  },
+  "streams": [
+    {
+      "name": "a",
+      "client": {
+        "mode": "paper",
+        "events": 1356412,
+        "events_by_symbol": {
+          "BTC/USD": 623977,
+          "ETH/USD": 732435
+        },
+        "metrics": {
+          "messages": 1384392,
+          "trades": 0,
+          "candles": 0,
+          "book_updates": 1382613,
+          "reconnects": 0,
+          "market_sessions_started": 1,
+          "market_sessions_ready": 1,
+          "market_ready": false,
+          "market_failures": {},
+          "invalidations": 1,
+          "queue_overflows": 0,
+          "stale_events": 26201,
+          "stale_generation_events": 0,
+          "stale_local_events": 0,
+          "stale_exchange_events": 26201,
+          "shutdown_events": 0,
+          "rejected_orders": 0,
+          "fills": 2369,
+          "recorded": 1384394,
+          "processing_p50_ns": 21215,
+          "processing_p95_ns": 52671,
+          "processing_p99_ns": 100223,
+          "processing_max_ns": 22003711,
+          "delivery_p50_ns": 60191,
+          "delivery_p99_ns": 863231,
+          "delivery_max_ns": 89260031
+        },
+        "process_resources": {
+          "peak_rss_bytes": 8486912,
+          "user_cpu_us": 54372507,
+          "system_cpu_us": 35997015
+        }
+      },
+      "capture_counts": {
+        "records": 1384394,
+        "messages": 1384392,
+        "books": 1382613
+      },
+      "update_counts": {
+        "BTC/USD": 635618,
+        "ETH/USD": 746993
+      },
+      "capture_sha256": "a0030a4b8a9bfb6cf2cf38bf4527a2cf19cc7673e2fc0a9961bbff4332d272eb",
+      "integrity_checks": {
+        "record_count": true,
+        "message_count": true,
+        "book_count": true,
+        "consumer_accounting": true,
+        "no_consumer_overload": true,
+        "both_symbols": true,
+        "no_per_book_trace": true,
+        "probe_samples_present": true,
+        "probe_timestamps_present": true
+      },
+      "text_gaps": [
+        {
+          "generation": 1,
+          "start_ms": 1796387182114,
+          "end_ms": 1796387188668,
+          "monotonic_gap_ms": 6554.3005,
+          "gap_kind": "text_gaps",
+          "start_utc": "2026-12-04T12:26:22.114000+00:00",
+          "end_utc": "2026-12-04T12:26:28.668000+00:00",
+          "match_window_ms": [
+            1796387188668,
+            1796387190668
+          ],
+          "matched_updates_in_window": 4576,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 139,
+            "p95": 189,
+            "p99": 213,
+            "max": 6556,
+            "min": 0,
+            "count": 4576
+          },
+          "matched_aged_updates": 4576,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 139,
+            "p95": 189,
+            "p99": 213,
+            "max": 6556,
+            "min": 0,
+            "count": 4576
+          },
+          "counterpart_updates_received_during_gap": 1,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387182113,
+              "end_ms": 1796387188667,
+              "overlap_ms": 6553
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 6,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 5,
+            "rtt_ns_received": null,
+            "events": [
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1029494219542,
+                "wall_ms": 1796387182840
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1030497020209,
+                "wall_ms": 1796387183842
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1030497029584,
+                "wall_ms": 1796387183842
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1031499328084,
+                "wall_ms": 1796387184845
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1031499341667,
+                "wall_ms": 1796387184845
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1032501376459,
+                "wall_ms": 1796387185847
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1032501386584,
+                "wall_ms": 1796387185847
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1033503616917,
+                "wall_ms": 1796387186849
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1033503626959,
+                "wall_ms": 1796387186849
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1034506263375,
+                "wall_ms": 1796387187852
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1032,
+                "offset_ns": 1034506281459,
+                "wall_ms": 1796387187852
+              }
+            ]
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 6,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 5,
+            "rtt_ns_received": null,
+            "events": [
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1029445775291,
+                "wall_ms": 1796387182792
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1030448204000,
+                "wall_ms": 1796387183795
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1030448219166,
+                "wall_ms": 1796387183795
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1031450629625,
+                "wall_ms": 1796387184797
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1031450642291,
+                "wall_ms": 1796387184797
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1032452748750,
+                "wall_ms": 1796387185799
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1032452763333,
+                "wall_ms": 1796387185799
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1033455056750,
+                "wall_ms": 1796387186801
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1033455071708,
+                "wall_ms": 1796387186801
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1034457417625,
+                "wall_ms": 1796387187804
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1032,
+                "offset_ns": 1034457430000,
+                "wall_ms": 1796387187804
+              }
+            ]
+          },
+          "observation": "overlapping_text_gaps",
+          "source_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387183346.926,
+              "messages": 796162,
+              "book_updates": 795144,
+              "stale_exchange_events": 3195,
+              "queue_overflows": 0
+            },
+            {
+              "wall_ms": 1796387188348.514,
+              "messages": 796162,
+              "book_updates": 795144,
+              "stale_exchange_events": 3195,
+              "queue_overflows": 0
+            }
+          ],
+          "counterpart_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387183348.675,
+              "messages": 796220,
+              "book_updates": 795201,
+              "stale_exchange_events": 4076,
+              "queue_overflows": 0
+            },
+            {
+              "wall_ms": 1796387188349.658,
+              "messages": 796220,
+              "book_updates": 795201,
+              "stale_exchange_events": 4076,
+              "queue_overflows": 0
+            }
+          ]
+        }
+      ],
+      "book_gaps": [
+        {
+          "generation": 1,
+          "start_ms": 1796387182114,
+          "end_ms": 1796387188668,
+          "monotonic_gap_ms": 6554.3005,
+          "gap_kind": "book_gaps",
+          "start_utc": "2026-12-04T12:26:22.114000+00:00",
+          "end_utc": "2026-12-04T12:26:28.668000+00:00",
+          "match_window_ms": [
+            1796387188668,
+            1796387190668
+          ],
+          "matched_updates_in_window": 4576,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 139,
+            "p95": 189,
+            "p99": 213,
+            "max": 6556,
+            "min": 0,
+            "count": 4576
+          },
+          "matched_aged_updates": 4576,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 139,
+            "p95": 189,
+            "p99": 213,
+            "max": 6556,
+            "min": 0,
+            "count": 4576
+          },
+          "counterpart_updates_received_during_gap": 1,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387182113,
+              "end_ms": 1796387188667,
+              "overlap_ms": 6553
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 6,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 5,
+            "rtt_ns_received": null,
+            "events": [
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1029494219542,
+                "wall_ms": 1796387182840
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1030497020209,
+                "wall_ms": 1796387183842
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1030497029584,
+                "wall_ms": 1796387183842
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1031499328084,
+                "wall_ms": 1796387184845
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1031499341667,
+                "wall_ms": 1796387184845
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1032501376459,
+                "wall_ms": 1796387185847
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1032501386584,
+                "wall_ms": 1796387185847
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1033503616917,
+                "wall_ms": 1796387186849
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1033503626959,
+                "wall_ms": 1796387186849
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1034506263375,
+                "wall_ms": 1796387187852
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1032,
+                "offset_ns": 1034506281459,
+                "wall_ms": 1796387187852
+              }
+            ]
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 6,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 5,
+            "rtt_ns_received": null,
+            "events": [
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1029445775291,
+                "wall_ms": 1796387182792
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1030448204000,
+                "wall_ms": 1796387183795
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1030448219166,
+                "wall_ms": 1796387183795
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1031450629625,
+                "wall_ms": 1796387184797
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1031450642291,
+                "wall_ms": 1796387184797
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1032452748750,
+                "wall_ms": 1796387185799
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1032452763333,
+                "wall_ms": 1796387185799
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1033455056750,
+                "wall_ms": 1796387186801
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1033455071708,
+                "wall_ms": 1796387186801
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1034457417625,
+                "wall_ms": 1796387187804
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1032,
+                "offset_ns": 1034457430000,
+                "wall_ms": 1796387187804
+              }
+            ]
+          },
+          "observation": "overlapping_book_gaps",
+          "source_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387183346.926,
+              "messages": 796162,
+              "book_updates": 795144,
+              "stale_exchange_events": 3195,
+              "queue_overflows": 0
+            },
+            {
+              "wall_ms": 1796387188348.514,
+              "messages": 796162,
+              "book_updates": 795144,
+              "stale_exchange_events": 3195,
+              "queue_overflows": 0
+            }
+          ],
+          "counterpart_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387183348.675,
+              "messages": 796220,
+              "book_updates": 795201,
+              "stale_exchange_events": 4076,
+              "queue_overflows": 0
+            },
+            {
+              "wall_ms": 1796387188349.658,
+              "messages": 796220,
+              "book_updates": 795201,
+              "stale_exchange_events": 4076,
+              "queue_overflows": 0
+            }
+          ]
+        }
+      ],
+      "generation_boundary_gaps": [],
+      "maximum_wall_monotonic_delta_disagreement_ms": 7.222084,
+      "maximum_probe_wall_monotonic_delta_disagreement_ms": 2.9157920000000104,
+      "probe_counts": {
+        "ping_sent": 1795,
+        "ping_rtt": 1760,
+        "ping_timeout": 35
+      },
+      "unresolved_ping_sends": 0,
+      "ping_rtt_ns": {
+        "p50": 63754833,
+        "p95": 243830375,
+        "p99": 481062916,
+        "max": 1000778292,
+        "min": 31614292,
+        "count": 1760
+      },
+      "old_age_episodes": [
+        {
+          "generation": 1,
+          "start_ms": 1796386785931,
+          "end_ms": 1796386785934,
+          "updates": 69,
+          "max_raw_age_ms": 1250,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:19:45.931000+00:00",
+          "end_utc": "2026-12-04T12:19:45.934000+00:00",
+          "match_window_ms": [
+            1796386785931,
+            1796386785934
+          ],
+          "matched_updates_in_window": 105,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -3,
+            "p95": -1,
+            "p99": -1,
+            "max": -1,
+            "min": -4,
+            "count": 105
+          },
+          "matched_aged_updates": 69,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -2,
+            "p95": -1,
+            "p99": -1,
+            "max": -1,
+            "min": -4,
+            "count": 69
+          },
+          "counterpart_updates_received_during_gap": 14,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796386785932,
+              "end_ms": 1796386785937,
+              "overlap_ms": 2
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796386787774,
+          "end_ms": 1796386788648,
+          "updates": 3126,
+          "max_raw_age_ms": 2615,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:19:47.774000+00:00",
+          "end_utc": "2026-12-04T12:19:48.648000+00:00",
+          "match_window_ms": [
+            1796386787774,
+            1796386788648
+          ],
+          "matched_updates_in_window": 3130,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -878,
+            "p95": 1188,
+            "p99": 1205,
+            "max": 1835,
+            "min": -956,
+            "count": 3130
+          },
+          "matched_aged_updates": 3126,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -878,
+            "p95": 1188,
+            "p99": 1205,
+            "max": 1835,
+            "min": -956,
+            "count": 3126
+          },
+          "counterpart_updates_received_during_gap": 0,
+          "counterpart_overlapping_gaps": [],
+          "source_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "observation": "no_strong_connection_specific_or_shared_gap_attribution",
+          "source_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796386788352.993,
+              "messages": 450113,
+              "book_updates": 449484,
+              "stale_exchange_events": 1369,
+              "queue_overflows": 0
+            }
+          ],
+          "counterpart_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796386788355.664,
+              "messages": 449530,
+              "book_updates": 448900,
+              "stale_exchange_events": 715,
+              "queue_overflows": 0
+            }
+          ]
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387188668,
+          "end_ms": 1796387190879,
+          "updates": 7652,
+          "max_raw_age_ms": 7044,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:26:28.668000+00:00",
+          "end_utc": "2026-12-04T12:26:30.879000+00:00",
+          "match_window_ms": [
+            1796387188668,
+            1796387190879
+          ],
+          "matched_updates_in_window": 7655,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 112,
+            "p95": 176,
+            "p99": 213,
+            "max": 6556,
+            "min": 0,
+            "count": 7655
+          },
+          "matched_aged_updates": 7652,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 112,
+            "p95": 176,
+            "p99": 213,
+            "max": 6556,
+            "min": 0,
+            "count": 7652
+          },
+          "counterpart_updates_received_during_gap": 8718,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387188667,
+              "end_ms": 1796387190781,
+              "overlap_ms": 2113
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 3,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 3,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 3,
+            "matching_pongs_received": 2,
+            "timeouts_observed": 2,
+            "rtt_ns_received": {
+              "p50": 61025209,
+              "p95": 977551042,
+              "p99": 977551042,
+              "max": 977551042,
+              "min": 61025209,
+              "count": 2
+            }
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387494602,
+          "end_ms": 1796387494605,
+          "updates": 109,
+          "max_raw_age_ms": 1120,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:31:34.602000+00:00",
+          "end_utc": "2026-12-04T12:31:34.605000+00:00",
+          "match_window_ms": [
+            1796387494602,
+            1796387494605
+          ],
+          "matched_updates_in_window": 133,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 39,
+            "p95": 663,
+            "p99": 663,
+            "max": 663,
+            "min": 38,
+            "count": 133
+          },
+          "matched_aged_updates": 109,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 41,
+            "p95": 663,
+            "p99": 663,
+            "max": 663,
+            "min": 38,
+            "count": 109
+          },
+          "counterpart_updates_received_during_gap": 0,
+          "counterpart_overlapping_gaps": [],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "no_strong_connection_specific_or_shared_gap_attribution",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387496526,
+          "end_ms": 1796387496677,
+          "updates": 771,
+          "max_raw_age_ms": 1727,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:31:36.526000+00:00",
+          "end_utc": "2026-12-04T12:31:36.677000+00:00",
+          "match_window_ms": [
+            1796387496526,
+            1796387496677
+          ],
+          "matched_updates_in_window": 788,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 28,
+            "p95": 44,
+            "p99": 815,
+            "max": 856,
+            "min": -1,
+            "count": 788
+          },
+          "matched_aged_updates": 771,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 29,
+            "p95": 44,
+            "p99": 815,
+            "max": 856,
+            "min": -1,
+            "count": 771
+          },
+          "counterpart_updates_received_during_gap": 1414,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387496521,
+              "end_ms": 1796387496649,
+              "overlap_ms": 123
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 1,
+            "timeouts_observed": 0,
+            "rtt_ns_received": {
+              "p50": 153589833,
+              "p95": 153589833,
+              "p99": 153589833,
+              "max": 153589833,
+              "min": 153589833,
+              "count": 1
+            }
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387500986,
+          "end_ms": 1796387501111,
+          "updates": 229,
+          "max_raw_age_ms": 1496,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:31:40.986000+00:00",
+          "end_utc": "2026-12-04T12:31:41.111000+00:00",
+          "match_window_ms": [
+            1796387500986,
+            1796387501111
+          ],
+          "matched_updates_in_window": 263,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 55,
+            "p95": 56,
+            "p99": 56,
+            "max": 56,
+            "min": -62,
+            "count": 263
+          },
+          "matched_aged_updates": 229,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 55,
+            "p95": 56,
+            "p99": 56,
+            "max": 56,
+            "min": -62,
+            "count": 229
+          },
+          "counterpart_updates_received_during_gap": 998,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387501047,
+              "end_ms": 1796387501055,
+              "overlap_ms": 8
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 1,
+            "timeouts_observed": 0,
+            "rtt_ns_received": {
+              "p50": 548108875,
+              "p95": 548108875,
+              "p99": 548108875,
+              "max": 548108875,
+              "min": 548108875,
+              "count": 1
+            }
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387527199,
+          "end_ms": 1796387527956,
+          "updates": 383,
+          "max_raw_age_ms": 1688,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:07.199000+00:00",
+          "end_utc": "2026-12-04T12:32:07.956000+00:00",
+          "match_window_ms": [
+            1796387527199,
+            1796387527956
+          ],
+          "matched_updates_in_window": 442,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 3,
+            "p95": 5,
+            "p99": 55,
+            "max": 597,
+            "min": -2,
+            "count": 442
+          },
+          "matched_aged_updates": 383,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 2,
+            "p95": 5,
+            "p99": 55,
+            "max": 597,
+            "min": -2,
+            "count": 383
+          },
+          "counterpart_updates_received_during_gap": 534,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387527200,
+              "end_ms": 1796387527953,
+              "overlap_ms": 753
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387540712,
+          "end_ms": 1796387540713,
+          "updates": 27,
+          "max_raw_age_ms": 1021,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:20.712000+00:00",
+          "end_utc": "2026-12-04T12:32:20.713000+00:00",
+          "match_window_ms": [
+            1796387540712,
+            1796387540713
+          ],
+          "matched_updates_in_window": 36,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -1,
+            "p95": 1,
+            "p99": 1,
+            "max": 1,
+            "min": -3,
+            "count": 36
+          },
+          "matched_aged_updates": 27,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 0,
+            "p95": 1,
+            "p99": 1,
+            "max": 1,
+            "min": -2,
+            "count": 27
+          },
+          "counterpart_updates_received_during_gap": 0,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387540712,
+              "end_ms": 1796387541075,
+              "overlap_ms": 1
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387543248,
+          "end_ms": 1796387543249,
+          "updates": 24,
+          "max_raw_age_ms": 1253,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:23.248000+00:00",
+          "end_utc": "2026-12-04T12:32:23.249000+00:00",
+          "match_window_ms": [
+            1796387543248,
+            1796387543249
+          ],
+          "matched_updates_in_window": 24,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 687,
+            "p95": 695,
+            "p99": 695,
+            "max": 695,
+            "min": 687,
+            "count": 24
+          },
+          "matched_aged_updates": 24,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 687,
+            "p95": 695,
+            "p99": 695,
+            "max": 695,
+            "min": 687,
+            "count": 24
+          },
+          "counterpart_updates_received_during_gap": 0,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387543248,
+              "end_ms": 1796387546083,
+              "overlap_ms": 1
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387544503,
+          "end_ms": 1796387545660,
+          "updates": 2677,
+          "max_raw_age_ms": 2499,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:24.503000+00:00",
+          "end_utc": "2026-12-04T12:32:25.660000+00:00",
+          "match_window_ms": [
+            1796387544503,
+            1796387545660
+          ],
+          "matched_updates_in_window": 2700,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -191,
+            "p95": 3,
+            "p99": 1255,
+            "max": 1941,
+            "min": -417,
+            "count": 2700
+          },
+          "matched_aged_updates": 2677,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -183,
+            "p95": 3,
+            "p99": 1255,
+            "max": 1941,
+            "min": -417,
+            "count": 2677
+          },
+          "counterpart_updates_received_during_gap": 1828,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387543248,
+              "end_ms": 1796387546083,
+              "overlap_ms": 1157
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 2,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 2,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387553076,
+          "end_ms": 1796387555047,
+          "updates": 477,
+          "max_raw_age_ms": 3116,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:33.076000+00:00",
+          "end_utc": "2026-12-04T12:32:35.047000+00:00",
+          "match_window_ms": [
+            1796387553076,
+            1796387555047
+          ],
+          "matched_updates_in_window": 477,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 32,
+            "p95": 1151,
+            "p99": 1961,
+            "max": 1961,
+            "min": 29,
+            "count": 477
+          },
+          "matched_aged_updates": 477,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 32,
+            "p95": 1151,
+            "p99": 1961,
+            "max": 1961,
+            "min": 29,
+            "count": 477
+          },
+          "counterpart_updates_received_during_gap": 1411,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387553046,
+              "end_ms": 1796387553409,
+              "overlap_ms": 333
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 2,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 2,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 2,
+            "matching_pongs_received": 2,
+            "timeouts_observed": 0,
+            "rtt_ns_received": {
+              "p50": 371139291,
+              "p95": 783174875,
+              "p99": 783174875,
+              "max": 783174875,
+              "min": 371139291,
+              "count": 2
+            }
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387553341.342,
+              "messages": 1110043,
+              "book_updates": 1108662,
+              "stale_exchange_events": 15472,
+              "queue_overflows": 0
+            }
+          ],
+          "counterpart_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387553343.412,
+              "messages": 1110256,
+              "book_updates": 1108872,
+              "stale_exchange_events": 16981,
+              "queue_overflows": 0
+            }
+          ]
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387556741,
+          "end_ms": 1796387560478,
+          "updates": 1041,
+          "max_raw_age_ms": 6868,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:36.741000+00:00",
+          "end_utc": "2026-12-04T12:32:40.478000+00:00",
+          "match_window_ms": [
+            1796387556741,
+            1796387560478
+          ],
+          "matched_updates_in_window": 1041,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 5723,
+            "p95": 6505,
+            "p99": 6642,
+            "max": 6653,
+            "min": 3654,
+            "count": 1041
+          },
+          "matched_aged_updates": 1041,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 5723,
+            "p95": 6505,
+            "p99": 6642,
+            "max": 6653,
+            "min": 3654,
+            "count": 1041
+          },
+          "counterpart_updates_received_during_gap": 3477,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387556350,
+              "end_ms": 1796387556926,
+              "overlap_ms": 185
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 3,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 3,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 3,
+            "matching_pongs_received": 4,
+            "timeouts_observed": 0,
+            "rtt_ns_received": {
+              "p50": 251780083,
+              "p95": 392354750,
+              "p99": 392354750,
+              "max": 392354750,
+              "min": 227402292,
+              "count": 4
+            }
+          },
+          "observation": "matched_aged_updates_arrived_later_on_this_connection",
+          "source_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387558342.192,
+              "messages": 1110431,
+              "book_updates": 1109049,
+              "stale_exchange_events": 15859,
+              "queue_overflows": 0
+            }
+          ],
+          "counterpart_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387558343.571,
+              "messages": 1114911,
+              "book_updates": 1113521,
+              "stale_exchange_events": 18602,
+              "queue_overflows": 0
+            }
+          ]
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387561762,
+          "end_ms": 1796387563022,
+          "updates": 6375,
+          "max_raw_age_ms": 8112,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:41.762000+00:00",
+          "end_utc": "2026-12-04T12:32:43.022000+00:00",
+          "match_window_ms": [
+            1796387561762,
+            1796387563022
+          ],
+          "matched_updates_in_window": 6384,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 4797,
+            "p95": 7420,
+            "p99": 7776,
+            "max": 7910,
+            "min": 582,
+            "count": 6384
+          },
+          "matched_aged_updates": 6375,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 4806,
+            "p95": 7420,
+            "p99": 7776,
+            "max": 7910,
+            "min": 582,
+            "count": 6375
+          },
+          "counterpart_updates_received_during_gap": 2210,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387561762,
+              "end_ms": 1796387562345,
+              "overlap_ms": 583
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 2,
+            "timeouts_observed": 0,
+            "rtt_ns_received": {
+              "p50": 71919750,
+              "p95": 748990458,
+              "p99": 748990458,
+              "max": 748990458,
+              "min": 71919750,
+              "count": 2
+            }
+          },
+          "observation": "matched_aged_updates_arrived_later_on_this_connection",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387578443,
+          "end_ms": 1796387578448,
+          "updates": 173,
+          "max_raw_age_ms": 1443,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:58.443000+00:00",
+          "end_utc": "2026-12-04T12:32:58.448000+00:00",
+          "match_window_ms": [
+            1796387578443,
+            1796387578448
+          ],
+          "matched_updates_in_window": 194,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -7,
+            "p95": 45,
+            "p99": 46,
+            "max": 682,
+            "min": -11,
+            "count": 194
+          },
+          "matched_aged_updates": 173,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -6,
+            "p95": 45,
+            "p99": 46,
+            "max": 682,
+            "min": -10,
+            "count": 173
+          },
+          "counterpart_updates_received_during_gap": 46,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387578398,
+              "end_ms": 1796387578458,
+              "overlap_ms": 5
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387587354,
+          "end_ms": 1796387587371,
+          "updates": 648,
+          "max_raw_age_ms": 1318,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:33:07.354000+00:00",
+          "end_utc": "2026-12-04T12:33:07.371000+00:00",
+          "match_window_ms": [
+            1796387587354,
+            1796387587371
+          ],
+          "matched_updates_in_window": 688,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -47,
+            "p95": -45,
+            "p99": 633,
+            "max": 633,
+            "min": -53,
+            "count": 688
+          },
+          "matched_aged_updates": 648,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -47,
+            "p95": -45,
+            "p99": 633,
+            "max": 633,
+            "min": -53,
+            "count": 648
+          },
+          "counterpart_updates_received_during_gap": 0,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387587354,
+              "end_ms": 1796387587422,
+              "overlap_ms": 17
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387595701,
+          "end_ms": 1796387595793,
+          "updates": 48,
+          "max_raw_age_ms": 1012,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:33:15.701000+00:00",
+          "end_utc": "2026-12-04T12:33:15.793000+00:00",
+          "match_window_ms": [
+            1796387595701,
+            1796387595793
+          ],
+          "matched_updates_in_window": 112,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 1,
+            "p95": 21,
+            "p99": 21,
+            "max": 21,
+            "min": -61,
+            "count": 112
+          },
+          "matched_aged_updates": 48,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 0,
+            "p95": 21,
+            "p99": 21,
+            "max": 21,
+            "min": -1,
+            "count": 48
+          },
+          "counterpart_updates_received_during_gap": 382,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387595701,
+              "end_ms": 1796387595772,
+              "overlap_ms": 71
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387618081,
+          "end_ms": 1796387618829,
+          "updates": 1119,
+          "max_raw_age_ms": 1959,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:33:38.081000+00:00",
+          "end_utc": "2026-12-04T12:33:38.829000+00:00",
+          "match_window_ms": [
+            1796387618081,
+            1796387618829
+          ],
+          "matched_updates_in_window": 1183,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -2,
+            "p95": 6,
+            "p99": 714,
+            "max": 715,
+            "min": -17,
+            "count": 1183
+          },
+          "matched_aged_updates": 1119,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -2,
+            "p95": 6,
+            "p99": 714,
+            "max": 715,
+            "min": -15,
+            "count": 1119
+          },
+          "counterpart_updates_received_during_gap": 656,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387618081,
+              "end_ms": 1796387618845,
+              "overlap_ms": 748
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387618342.739,
+              "messages": 1156576,
+              "book_updates": 1155130,
+              "stale_exchange_events": 24062,
+              "queue_overflows": 0
+            }
+          ],
+          "counterpart_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387618343.9,
+              "messages": 1156678,
+              "book_updates": 1155230,
+              "stale_exchange_events": 21036,
+              "queue_overflows": 0
+            }
+          ]
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387623248,
+          "end_ms": 1796387624081,
+          "updates": 939,
+          "max_raw_age_ms": 2101,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:33:43.248000+00:00",
+          "end_utc": "2026-12-04T12:33:44.081000+00:00",
+          "match_window_ms": [
+            1796387623248,
+            1796387624081
+          ],
+          "matched_updates_in_window": 972,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 47,
+            "p95": 115,
+            "p99": 116,
+            "max": 116,
+            "min": -662,
+            "count": 972
+          },
+          "matched_aged_updates": 939,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 48,
+            "p95": 115,
+            "p99": 116,
+            "max": 116,
+            "min": -662,
+            "count": 939
+          },
+          "counterpart_updates_received_during_gap": 1349,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387623248,
+              "end_ms": 1796387624046,
+              "overlap_ms": 798
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 1,
+            "timeouts_observed": 1,
+            "rtt_ns_received": {
+              "p50": 261446875,
+              "p95": 261446875,
+              "p99": 261446875,
+              "max": 261446875,
+              "min": 261446875,
+              "count": 1
+            }
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387623341.41,
+              "messages": 1159718,
+              "book_updates": 1158267,
+              "stale_exchange_events": 24972,
+              "queue_overflows": 0
+            }
+          ],
+          "counterpart_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387623341.345,
+              "messages": 1159754,
+              "book_updates": 1158301,
+              "stale_exchange_events": 21896,
+              "queue_overflows": 0
+            }
+          ]
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387632155,
+          "end_ms": 1796387632222,
+          "updates": 313,
+          "max_raw_age_ms": 1333,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:33:52.155000+00:00",
+          "end_utc": "2026-12-04T12:33:52.222000+00:00",
+          "match_window_ms": [
+            1796387632155,
+            1796387632222
+          ],
+          "matched_updates_in_window": 344,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -22,
+            "p95": 0,
+            "p99": 2,
+            "max": 614,
+            "min": -77,
+            "count": 344
+          },
+          "matched_aged_updates": 313,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -22,
+            "p95": 1,
+            "p99": 2,
+            "max": 614,
+            "min": -77,
+            "count": 313
+          },
+          "counterpart_updates_received_during_gap": 18,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387632155,
+              "end_ms": 1796387632246,
+              "overlap_ms": 67
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        }
+      ],
+      "raw_update_age_at_receipt_counts": {
+        "past_over_1s": 26200,
+        "future_over_1s": 0,
+        "missing_timestamp": 0
+      },
+      "offline_replay": {
+        "returncode": 0,
+        "elapsed_seconds": 7.289494332973845,
+        "events": 1382613,
+        "book_updates": 1382613,
+        "checksums_and_all_books_valid": true
+      }
+    },
+    {
+      "name": "b",
+      "client": {
+        "mode": "paper",
+        "events": 1359477,
+        "events_by_symbol": {
+          "BTC/USD": 625129,
+          "ETH/USD": 734348
+        },
+        "metrics": {
+          "messages": 1384449,
+          "trades": 0,
+          "candles": 0,
+          "book_updates": 1382667,
+          "reconnects": 0,
+          "market_sessions_started": 1,
+          "market_sessions_ready": 1,
+          "market_ready": false,
+          "market_failures": {},
+          "invalidations": 1,
+          "queue_overflows": 0,
+          "stale_events": 23189,
+          "stale_generation_events": 0,
+          "stale_local_events": 0,
+          "stale_exchange_events": 23189,
+          "shutdown_events": 1,
+          "rejected_orders": 0,
+          "fills": 2345,
+          "recorded": 1384451,
+          "processing_p50_ns": 21503,
+          "processing_p95_ns": 53343,
+          "processing_p99_ns": 100735,
+          "processing_max_ns": 11263999,
+          "delivery_p50_ns": 59935,
+          "delivery_p99_ns": 968191,
+          "delivery_max_ns": 88080383
+        },
+        "process_resources": {
+          "peak_rss_bytes": 8454144,
+          "user_cpu_us": 55160545,
+          "system_cpu_us": 36883781
+        }
+      },
+      "capture_counts": {
+        "records": 1384451,
+        "messages": 1384449,
+        "books": 1382667
+      },
+      "update_counts": {
+        "BTC/USD": 635629,
+        "ETH/USD": 747036
+      },
+      "capture_sha256": "8433bfd5ef542e68688df312f893d0981827846e71630897d81ad1b7a4f6ba3f",
+      "integrity_checks": {
+        "record_count": true,
+        "message_count": true,
+        "book_count": true,
+        "consumer_accounting": true,
+        "no_consumer_overload": true,
+        "both_symbols": true,
+        "no_per_book_trace": true,
+        "probe_samples_present": true,
+        "probe_timestamps_present": true
+      },
+      "text_gaps": [
+        {
+          "generation": 1,
+          "start_ms": 1796387182113,
+          "end_ms": 1796387188667,
+          "monotonic_gap_ms": 6553.52925,
+          "gap_kind": "text_gaps",
+          "start_utc": "2026-12-04T12:26:22.113000+00:00",
+          "end_utc": "2026-12-04T12:26:28.667000+00:00",
+          "match_window_ms": [
+            1796387188667,
+            1796387190667
+          ],
+          "matched_updates_in_window": 6002,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -129,
+            "p95": -38,
+            "p99": -23,
+            "max": 0,
+            "min": -226,
+            "count": 6002
+          },
+          "matched_aged_updates": 6002,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -129,
+            "p95": -38,
+            "p99": -23,
+            "max": 0,
+            "min": -226,
+            "count": 6002
+          },
+          "counterpart_updates_received_during_gap": 4,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387182114,
+              "end_ms": 1796387188668,
+              "overlap_ms": 6553
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 6,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 5,
+            "rtt_ns_received": null,
+            "events": [
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1029445775291,
+                "wall_ms": 1796387182792
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1030448204000,
+                "wall_ms": 1796387183795
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1030448219166,
+                "wall_ms": 1796387183795
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1031450629625,
+                "wall_ms": 1796387184797
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1031450642291,
+                "wall_ms": 1796387184797
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1032452748750,
+                "wall_ms": 1796387185799
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1032452763333,
+                "wall_ms": 1796387185799
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1033455056750,
+                "wall_ms": 1796387186801
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1033455071708,
+                "wall_ms": 1796387186801
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1034457417625,
+                "wall_ms": 1796387187804
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1032,
+                "offset_ns": 1034457430000,
+                "wall_ms": 1796387187804
+              }
+            ]
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 6,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 5,
+            "rtt_ns_received": null,
+            "events": [
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1029494219542,
+                "wall_ms": 1796387182840
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1030497020209,
+                "wall_ms": 1796387183842
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1030497029584,
+                "wall_ms": 1796387183842
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1031499328084,
+                "wall_ms": 1796387184845
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1031499341667,
+                "wall_ms": 1796387184845
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1032501376459,
+                "wall_ms": 1796387185847
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1032501386584,
+                "wall_ms": 1796387185847
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1033503616917,
+                "wall_ms": 1796387186849
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1033503626959,
+                "wall_ms": 1796387186849
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1034506263375,
+                "wall_ms": 1796387187852
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1032,
+                "offset_ns": 1034506281459,
+                "wall_ms": 1796387187852
+              }
+            ]
+          },
+          "observation": "overlapping_text_gaps",
+          "source_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387183348.675,
+              "messages": 796220,
+              "book_updates": 795201,
+              "stale_exchange_events": 4076,
+              "queue_overflows": 0
+            },
+            {
+              "wall_ms": 1796387188349.658,
+              "messages": 796220,
+              "book_updates": 795201,
+              "stale_exchange_events": 4076,
+              "queue_overflows": 0
+            }
+          ],
+          "counterpart_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387183346.926,
+              "messages": 796162,
+              "book_updates": 795144,
+              "stale_exchange_events": 3195,
+              "queue_overflows": 0
+            },
+            {
+              "wall_ms": 1796387188348.514,
+              "messages": 796162,
+              "book_updates": 795144,
+              "stale_exchange_events": 3195,
+              "queue_overflows": 0
+            }
+          ]
+        }
+      ],
+      "book_gaps": [
+        {
+          "generation": 1,
+          "start_ms": 1796387182113,
+          "end_ms": 1796387188667,
+          "monotonic_gap_ms": 6553.52925,
+          "gap_kind": "book_gaps",
+          "start_utc": "2026-12-04T12:26:22.113000+00:00",
+          "end_utc": "2026-12-04T12:26:28.667000+00:00",
+          "match_window_ms": [
+            1796387188667,
+            1796387190667
+          ],
+          "matched_updates_in_window": 6002,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -129,
+            "p95": -38,
+            "p99": -23,
+            "max": 0,
+            "min": -226,
+            "count": 6002
+          },
+          "matched_aged_updates": 6002,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -129,
+            "p95": -38,
+            "p99": -23,
+            "max": 0,
+            "min": -226,
+            "count": 6002
+          },
+          "counterpart_updates_received_during_gap": 4,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387182114,
+              "end_ms": 1796387188668,
+              "overlap_ms": 6553
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 6,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 5,
+            "rtt_ns_received": null,
+            "events": [
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1029445775291,
+                "wall_ms": 1796387182792
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1030448204000,
+                "wall_ms": 1796387183795
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1030448219166,
+                "wall_ms": 1796387183795
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1031450629625,
+                "wall_ms": 1796387184797
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1031450642291,
+                "wall_ms": 1796387184797
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1032452748750,
+                "wall_ms": 1796387185799
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1032452763333,
+                "wall_ms": 1796387185799
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1033455056750,
+                "wall_ms": 1796387186801
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1033455071708,
+                "wall_ms": 1796387186801
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1034457417625,
+                "wall_ms": 1796387187804
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1032,
+                "offset_ns": 1034457430000,
+                "wall_ms": 1796387187804
+              }
+            ]
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 6,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 5,
+            "rtt_ns_received": null,
+            "events": [
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1029494219542,
+                "wall_ms": 1796387182840
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1027,
+                "offset_ns": 1030497020209,
+                "wall_ms": 1796387183842
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1030497029584,
+                "wall_ms": 1796387183842
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1028,
+                "offset_ns": 1031499328084,
+                "wall_ms": 1796387184845
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1031499341667,
+                "wall_ms": 1796387184845
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1029,
+                "offset_ns": 1032501376459,
+                "wall_ms": 1796387185847
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1032501386584,
+                "wall_ms": 1796387185847
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1030,
+                "offset_ns": 1033503616917,
+                "wall_ms": 1796387186849
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1033503626959,
+                "wall_ms": 1796387186849
+              },
+              {
+                "kind": "ping_timeout",
+                "generation": 1,
+                "sequence": 1031,
+                "offset_ns": 1034506263375,
+                "wall_ms": 1796387187852
+              },
+              {
+                "kind": "ping_sent",
+                "generation": 1,
+                "sequence": 1032,
+                "offset_ns": 1034506281459,
+                "wall_ms": 1796387187852
+              }
+            ]
+          },
+          "observation": "overlapping_book_gaps",
+          "source_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387183348.675,
+              "messages": 796220,
+              "book_updates": 795201,
+              "stale_exchange_events": 4076,
+              "queue_overflows": 0
+            },
+            {
+              "wall_ms": 1796387188349.658,
+              "messages": 796220,
+              "book_updates": 795201,
+              "stale_exchange_events": 4076,
+              "queue_overflows": 0
+            }
+          ],
+          "counterpart_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387183346.926,
+              "messages": 796162,
+              "book_updates": 795144,
+              "stale_exchange_events": 3195,
+              "queue_overflows": 0
+            },
+            {
+              "wall_ms": 1796387188348.514,
+              "messages": 796162,
+              "book_updates": 795144,
+              "stale_exchange_events": 3195,
+              "queue_overflows": 0
+            }
+          ]
+        }
+      ],
+      "generation_boundary_gaps": [],
+      "maximum_wall_monotonic_delta_disagreement_ms": 7.837584,
+      "maximum_probe_wall_monotonic_delta_disagreement_ms": 2.8576249999999845,
+      "probe_counts": {
+        "ping_sent": 1795,
+        "ping_rtt": 1766,
+        "ping_timeout": 29
+      },
+      "unresolved_ping_sends": 0,
+      "ping_rtt_ns": {
+        "p50": 62481542,
+        "p95": 241806208,
+        "p99": 538392709,
+        "max": 977551042,
+        "min": 31685458,
+        "count": 1766
+      },
+      "old_age_episodes": [
+        {
+          "generation": 1,
+          "start_ms": 1796386785932,
+          "end_ms": 1796386785937,
+          "updates": 69,
+          "max_raw_age_ms": 1251,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:19:45.932000+00:00",
+          "end_utc": "2026-12-04T12:19:45.937000+00:00",
+          "match_window_ms": [
+            1796386785932,
+            1796386785937
+          ],
+          "matched_updates_in_window": 108,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 3,
+            "p95": 3,
+            "p99": 3,
+            "max": 4,
+            "min": 1,
+            "count": 108
+          },
+          "matched_aged_updates": 69,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 2,
+            "p95": 3,
+            "p99": 4,
+            "max": 4,
+            "min": 1,
+            "count": 69
+          },
+          "counterpart_updates_received_during_gap": 150,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796386785931,
+              "end_ms": 1796386785934,
+              "overlap_ms": 2
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796386786999,
+          "end_ms": 1796386787017,
+          "updates": 644,
+          "max_raw_age_ms": 1793,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:19:46.999000+00:00",
+          "end_utc": "2026-12-04T12:19:47.017000+00:00",
+          "match_window_ms": [
+            1796386786999,
+            1796386787017
+          ],
+          "matched_updates_in_window": 644,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -1126,
+            "p95": -883,
+            "p99": -804,
+            "max": -804,
+            "min": -1205,
+            "count": 644
+          },
+          "matched_aged_updates": 644,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -1126,
+            "p95": -883,
+            "p99": -804,
+            "max": -804,
+            "min": -1205,
+            "count": 644
+          },
+          "counterpart_updates_received_during_gap": 0,
+          "counterpart_overlapping_gaps": [],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "no_strong_connection_specific_or_shared_gap_attribution",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796386788876,
+          "end_ms": 1796386789705,
+          "updates": 3360,
+          "max_raw_age_ms": 2974,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:19:48.876000+00:00",
+          "end_utc": "2026-12-04T12:19:49.705000+00:00",
+          "match_window_ms": [
+            1796386788876,
+            1796386789705
+          ],
+          "matched_updates_in_window": 3364,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 926,
+            "p95": 957,
+            "p99": 967,
+            "max": 978,
+            "min": 609,
+            "count": 3364
+          },
+          "matched_aged_updates": 3360,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 926,
+            "p95": 957,
+            "p99": 967,
+            "max": 978,
+            "min": 609,
+            "count": 3360
+          },
+          "counterpart_updates_received_during_gap": 973,
+          "counterpart_overlapping_gaps": [],
+          "source_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 1,
+            "timeouts_observed": 0,
+            "rtt_ns_received": {
+              "p50": 97736250,
+              "p95": 97736250,
+              "p99": 97736250,
+              "max": 97736250,
+              "min": 97736250,
+              "count": 1
+            }
+          },
+          "observation": "no_strong_connection_specific_or_shared_gap_attribution",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387188667,
+          "end_ms": 1796387190781,
+          "updates": 7603,
+          "max_raw_age_ms": 7002,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:26:28.667000+00:00",
+          "end_utc": "2026-12-04T12:26:30.781000+00:00",
+          "match_window_ms": [
+            1796387188667,
+            1796387190781
+          ],
+          "matched_updates_in_window": 7616,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -112,
+            "p95": -42,
+            "p99": -32,
+            "max": 0,
+            "min": -226,
+            "count": 7616
+          },
+          "matched_aged_updates": 7603,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -112,
+            "p95": -42,
+            "p99": -32,
+            "max": 0,
+            "min": -226,
+            "count": 7603
+          },
+          "counterpart_updates_received_during_gap": 6007,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387188668,
+              "end_ms": 1796387190879,
+              "overlap_ms": 2113
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 2,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 2,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 2,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 2,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387494561,
+          "end_ms": 1796387494566,
+          "updates": 46,
+          "max_raw_age_ms": 1047,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:31:34.561000+00:00",
+          "end_utc": "2026-12-04T12:31:34.566000+00:00",
+          "match_window_ms": [
+            1796387494561,
+            1796387494566
+          ],
+          "matched_updates_in_window": 72,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -39,
+            "p95": -38,
+            "p99": -38,
+            "max": -38,
+            "min": -42,
+            "count": 72
+          },
+          "matched_aged_updates": 46,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -41,
+            "p95": -38,
+            "p99": -38,
+            "max": -38,
+            "min": -42,
+            "count": 46
+          },
+          "counterpart_updates_received_during_gap": 0,
+          "counterpart_overlapping_gaps": [],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "no_strong_connection_specific_or_shared_gap_attribution",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387496521,
+          "end_ms": 1796387496649,
+          "updates": 713,
+          "max_raw_age_ms": 1727,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:31:36.521000+00:00",
+          "end_utc": "2026-12-04T12:31:36.649000+00:00",
+          "match_window_ms": [
+            1796387496521,
+            1796387496649
+          ],
+          "matched_updates_in_window": 789,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -28,
+            "p95": 0,
+            "p99": 1,
+            "max": 1,
+            "min": -47,
+            "count": 789
+          },
+          "matched_aged_updates": 713,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -29,
+            "p95": 0,
+            "p99": 1,
+            "max": 1,
+            "min": -47,
+            "count": 713
+          },
+          "counterpart_updates_received_during_gap": 198,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387496526,
+              "end_ms": 1796387496677,
+              "overlap_ms": 123
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387501047,
+          "end_ms": 1796387501055,
+          "updates": 238,
+          "max_raw_age_ms": 1528,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:31:41.047000+00:00",
+          "end_utc": "2026-12-04T12:31:41.055000+00:00",
+          "match_window_ms": [
+            1796387501047,
+            1796387501055
+          ],
+          "matched_updates_in_window": 239,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -29,
+            "p95": 987,
+            "p99": 988,
+            "max": 988,
+            "min": -56,
+            "count": 239
+          },
+          "matched_aged_updates": 238,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -29,
+            "p95": 987,
+            "p99": 988,
+            "max": 988,
+            "min": -56,
+            "count": 238
+          },
+          "counterpart_updates_received_during_gap": 0,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387500986,
+              "end_ms": 1796387501111,
+              "overlap_ms": 8
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387527200,
+          "end_ms": 1796387527953,
+          "updates": 380,
+          "max_raw_age_ms": 1682,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:07.200000+00:00",
+          "end_utc": "2026-12-04T12:32:07.953000+00:00",
+          "match_window_ms": [
+            1796387527200,
+            1796387527953
+          ],
+          "matched_updates_in_window": 480,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -3,
+            "p95": 2,
+            "p99": 2,
+            "max": 2,
+            "min": -56,
+            "count": 480
+          },
+          "matched_aged_updates": 380,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -2,
+            "p95": 2,
+            "p99": 2,
+            "max": 2,
+            "min": -56,
+            "count": 380
+          },
+          "counterpart_updates_received_during_gap": 223,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387527199,
+              "end_ms": 1796387527956,
+              "overlap_ms": 753
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387540712,
+          "end_ms": 1796387541075,
+          "updates": 327,
+          "max_raw_age_ms": 1119,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:20.712000+00:00",
+          "end_utc": "2026-12-04T12:32:21.075000+00:00",
+          "match_window_ms": [
+            1796387540712,
+            1796387541075
+          ],
+          "matched_updates_in_window": 735,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 2,
+            "p95": 339,
+            "p99": 339,
+            "max": 340,
+            "min": -8,
+            "count": 735
+          },
+          "matched_aged_updates": 327,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 338,
+            "p95": 339,
+            "p99": 340,
+            "max": 340,
+            "min": -1,
+            "count": 327
+          },
+          "counterpart_updates_received_during_gap": 1187,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387540712,
+              "end_ms": 1796387540713,
+              "overlap_ms": 1
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 1,
+            "timeouts_observed": 0,
+            "rtt_ns_received": {
+              "p50": 293270666,
+              "p95": 293270666,
+              "p99": 293270666,
+              "max": 293270666,
+              "min": 293270666,
+              "count": 1
+            }
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387543248,
+          "end_ms": 1796387546083,
+          "updates": 3039,
+          "max_raw_age_ms": 2501,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:23.248000+00:00",
+          "end_utc": "2026-12-04T12:32:26.083000+00:00",
+          "match_window_ms": [
+            1796387543248,
+            1796387546083
+          ],
+          "matched_updates_in_window": 3072,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 216,
+            "p95": 398,
+            "p99": 413,
+            "max": 417,
+            "min": -1256,
+            "count": 3072
+          },
+          "matched_aged_updates": 3039,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 216,
+            "p95": 399,
+            "p99": 413,
+            "max": 417,
+            "min": -1256,
+            "count": 3039
+          },
+          "counterpart_updates_received_during_gap": 3980,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387543248,
+              "end_ms": 1796387543249,
+              "overlap_ms": 1
+            },
+            {
+              "generation": 1,
+              "start_ms": 1796387544503,
+              "end_ms": 1796387545660,
+              "overlap_ms": 1157
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 3,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 3,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 3,
+            "matching_pongs_received": 2,
+            "timeouts_observed": 2,
+            "rtt_ns_received": {
+              "p50": 299346000,
+              "p95": 1000778292,
+              "p99": 1000778292,
+              "max": 1000778292,
+              "min": 299346000,
+              "count": 2
+            }
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387543344.443,
+              "messages": 1101191,
+              "book_updates": 1099817,
+              "stale_exchange_events": 13412,
+              "queue_overflows": 0
+            }
+          ],
+          "counterpart_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387543342.922,
+              "messages": 1101097,
+              "book_updates": 1099725,
+              "stale_exchange_events": 12391,
+              "queue_overflows": 0
+            }
+          ]
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387553046,
+          "end_ms": 1796387553409,
+          "updates": 823,
+          "max_raw_age_ms": 1669,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:33.046000+00:00",
+          "end_utc": "2026-12-04T12:32:33.409000+00:00",
+          "match_window_ms": [
+            1796387553046,
+            1796387553409
+          ],
+          "matched_updates_in_window": 841,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -320,
+            "p95": -30,
+            "p99": -29,
+            "max": -29,
+            "min": -5273,
+            "count": 841
+          },
+          "matched_aged_updates": 823,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -303,
+            "p95": -30,
+            "p99": -29,
+            "max": -29,
+            "min": -5178,
+            "count": 823
+          },
+          "counterpart_updates_received_during_gap": 434,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387553076,
+              "end_ms": 1796387555047,
+              "overlap_ms": 333
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387553343.412,
+              "messages": 1110256,
+              "book_updates": 1108872,
+              "stale_exchange_events": 16981,
+              "queue_overflows": 0
+            }
+          ],
+          "counterpart_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387553341.342,
+              "messages": 1110043,
+              "book_updates": 1108662,
+              "stale_exchange_events": 15472,
+              "queue_overflows": 0
+            }
+          ]
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387556350,
+          "end_ms": 1796387556926,
+          "updates": 1348,
+          "max_raw_age_ms": 2046,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:36.350000+00:00",
+          "end_utc": "2026-12-04T12:32:36.926000+00:00",
+          "match_window_ms": [
+            1796387556350,
+            1796387556926
+          ],
+          "matched_updates_in_window": 1417,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -5865,
+            "p95": -5592,
+            "p99": -5577,
+            "max": -5577,
+            "min": -5938,
+            "count": 1417
+          },
+          "matched_aged_updates": 1348,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -5856,
+            "p95": -5592,
+            "p99": -5577,
+            "max": -5577,
+            "min": -5938,
+            "count": 1348
+          },
+          "counterpart_updates_received_during_gap": 19,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387556741,
+              "end_ms": 1796387560478,
+              "overlap_ms": 185
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387561762,
+          "end_ms": 1796387562345,
+          "updates": 1142,
+          "max_raw_age_ms": 1761,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:41.762000+00:00",
+          "end_utc": "2026-12-04T12:32:42.345000+00:00",
+          "match_window_ms": [
+            1796387561762,
+            1796387562345
+          ],
+          "matched_updates_in_window": 1172,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -1079,
+            "p95": -615,
+            "p99": -614,
+            "max": -614,
+            "min": -1107,
+            "count": 1172
+          },
+          "matched_aged_updates": 1142,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -1079,
+            "p95": -616,
+            "p99": -614,
+            "max": -614,
+            "min": -1107,
+            "count": 1142
+          },
+          "counterpart_updates_received_during_gap": 826,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387561762,
+              "end_ms": 1796387563022,
+              "overlap_ms": 583
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387578398,
+          "end_ms": 1796387578458,
+          "updates": 172,
+          "max_raw_age_ms": 1401,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:32:58.398000+00:00",
+          "end_utc": "2026-12-04T12:32:58.458000+00:00",
+          "match_window_ms": [
+            1796387578398,
+            1796387578458
+          ],
+          "matched_updates_in_window": 189,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 7,
+            "p95": 10,
+            "p99": 10,
+            "max": 10,
+            "min": -46,
+            "count": 189
+          },
+          "matched_aged_updates": 172,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 6,
+            "p95": 9,
+            "p99": 10,
+            "max": 10,
+            "min": -46,
+            "count": 172
+          },
+          "counterpart_updates_received_during_gap": 556,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387578443,
+              "end_ms": 1796387578448,
+              "overlap_ms": 5
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 1,
+            "timeouts_observed": 0,
+            "rtt_ns_received": {
+              "p50": 695756166,
+              "p95": 695756166,
+              "p99": 695756166,
+              "max": 695756166,
+              "min": 695756166,
+              "count": 1
+            }
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387587354,
+          "end_ms": 1796387587422,
+          "updates": 794,
+          "max_raw_age_ms": 1351,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:33:07.354000+00:00",
+          "end_utc": "2026-12-04T12:33:07.422000+00:00",
+          "match_window_ms": [
+            1796387587354,
+            1796387587422
+          ],
+          "matched_updates_in_window": 837,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 48,
+            "p95": 49,
+            "p99": 52,
+            "max": 53,
+            "min": 0,
+            "count": 837
+          },
+          "matched_aged_updates": 794,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 48,
+            "p95": 49,
+            "p99": 52,
+            "max": 53,
+            "min": 0,
+            "count": 794
+          },
+          "counterpart_updates_received_during_gap": 1427,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387587354,
+              "end_ms": 1796387587371,
+              "overlap_ms": 17
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 1,
+            "timeouts_observed": 0,
+            "rtt_ns_received": {
+              "p50": 630376083,
+              "p95": 630376083,
+              "p99": 630376083,
+              "max": 630376083,
+              "min": 630376083,
+              "count": 1
+            }
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387595701,
+          "end_ms": 1796387595772,
+          "updates": 48,
+          "max_raw_age_ms": 1038,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:33:15.701000+00:00",
+          "end_utc": "2026-12-04T12:33:15.772000+00:00",
+          "match_window_ms": [
+            1796387595701,
+            1796387595772
+          ],
+          "matched_updates_in_window": 115,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -1,
+            "p95": 61,
+            "p99": 61,
+            "max": 61,
+            "min": -22,
+            "count": 115
+          },
+          "matched_aged_updates": 48,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 0,
+            "p95": 61,
+            "p99": 61,
+            "max": 61,
+            "min": 0,
+            "count": 48
+          },
+          "counterpart_updates_received_during_gap": 88,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387595701,
+              "end_ms": 1796387595793,
+              "overlap_ms": 71
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387618081,
+          "end_ms": 1796387618845,
+          "updates": 1135,
+          "max_raw_age_ms": 1951,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:33:38.081000+00:00",
+          "end_utc": "2026-12-04T12:33:38.845000+00:00",
+          "match_window_ms": [
+            1796387618081,
+            1796387618845
+          ],
+          "matched_updates_in_window": 1162,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 2,
+            "p95": 15,
+            "p99": 16,
+            "max": 16,
+            "min": -715,
+            "count": 1162
+          },
+          "matched_aged_updates": 1135,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 2,
+            "p95": 15,
+            "p99": 15,
+            "max": 16,
+            "min": -715,
+            "count": 1135
+          },
+          "counterpart_updates_received_during_gap": 1591,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387618081,
+              "end_ms": 1796387618829,
+              "overlap_ms": 748
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 1,
+            "timeouts_observed": 0,
+            "rtt_ns_received": {
+              "p50": 990997709,
+              "p95": 990997709,
+              "p99": 990997709,
+              "max": 990997709,
+              "min": 990997709,
+              "count": 1
+            }
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387618343.9,
+              "messages": 1156678,
+              "book_updates": 1155230,
+              "stale_exchange_events": 21036,
+              "queue_overflows": 0
+            }
+          ],
+          "counterpart_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387618342.739,
+              "messages": 1156576,
+              "book_updates": 1155130,
+              "stale_exchange_events": 24062,
+              "queue_overflows": 0
+            }
+          ]
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387623248,
+          "end_ms": 1796387624046,
+          "updates": 934,
+          "max_raw_age_ms": 2120,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:33:43.248000+00:00",
+          "end_utc": "2026-12-04T12:33:44.046000+00:00",
+          "match_window_ms": [
+            1796387623248,
+            1796387624046
+          ],
+          "matched_updates_in_window": 954,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": -47,
+            "p95": -10,
+            "p99": 662,
+            "max": 662,
+            "min": -116,
+            "count": 954
+          },
+          "matched_aged_updates": 934,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": -48,
+            "p95": -10,
+            "p99": 662,
+            "max": 662,
+            "min": -116,
+            "count": 934
+          },
+          "counterpart_updates_received_during_gap": 477,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387623248,
+              "end_ms": 1796387624081,
+              "overlap_ms": 798
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 1,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 1,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387623341.345,
+              "messages": 1159754,
+              "book_updates": 1158301,
+              "stale_exchange_events": 21896,
+              "queue_overflows": 0
+            }
+          ],
+          "counterpart_runtime_metrics_during_gap": [
+            {
+              "wall_ms": 1796387623341.41,
+              "messages": 1159718,
+              "book_updates": 1158267,
+              "stale_exchange_events": 24972,
+              "queue_overflows": 0
+            }
+          ]
+        },
+        {
+          "generation": 1,
+          "start_ms": 1796387632155,
+          "end_ms": 1796387632246,
+          "updates": 361,
+          "max_raw_age_ms": 1363,
+          "gap_kind": "old_age_episodes",
+          "start_utc": "2026-12-04T12:33:52.155000+00:00",
+          "end_utc": "2026-12-04T12:33:52.246000+00:00",
+          "match_window_ms": [
+            1796387632155,
+            1796387632246
+          ],
+          "matched_updates_in_window": 439,
+          "source_minus_counterpart_receipt_ms": {
+            "p50": 22,
+            "p95": 23,
+            "p99": 24,
+            "max": 77,
+            "min": -2,
+            "count": 439
+          },
+          "matched_aged_updates": 361,
+          "aged_source_minus_counterpart_receipt_ms": {
+            "p50": 22,
+            "p95": 23,
+            "p99": 24,
+            "max": 77,
+            "min": -2,
+            "count": 361
+          },
+          "counterpart_updates_received_during_gap": 517,
+          "counterpart_overlapping_gaps": [
+            {
+              "generation": 1,
+              "start_ms": 1796387632155,
+              "end_ms": 1796387632222,
+              "overlap_ms": 67
+            }
+          ],
+          "source_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "counterpart_probes_during_gap": {
+            "sent": 0,
+            "matching_pongs_received": 0,
+            "timeouts_observed": 0,
+            "rtt_ns_received": null
+          },
+          "observation": "overlapping_old_age_episodes",
+          "source_runtime_metrics_during_gap": [],
+          "counterpart_runtime_metrics_during_gap": []
+        }
+      ],
+      "raw_update_age_at_receipt_counts": {
+        "past_over_1s": 23176,
+        "future_over_1s": 0,
+        "missing_timestamp": 0
+      },
+      "offline_replay": {
+        "returncode": 0,
+        "elapsed_seconds": 7.2440973749617115,
+        "events": 1382667,
+        "book_updates": 1382667,
+        "checksums_and_all_books_valid": true
+      }
+    }
+  ],
+  "limitations": [
+    "Only unique exact update payloads are matched; duplicates/unmatched frames contribute to reported coverage, not invented pairings.",
+    "Arrival comparisons use one host wall clock at millisecond resolution. Per-generation monotonic disagreement is retained; clock jumps weaken attribution.",
+    "Ping RTT measures WebSocket peer handling plus client write/read/scheduling, not matching-engine RTT or one-way transit.",
+    "A probe timeout is an unobserved matching reply within the probe interval, not proof of packet loss. Unmatched expired replies are not retained; RTT tails are censored.",
+    "Simultaneous stalls on one host do not separate common network, upstream/gateway and host causes.",
+    "No packet capture was performed. Pre-frame TLS/read scheduling is not separately timed.",
+    "Exchange timestamp age is clock-sensitive: a constant clock offset can create old-age episodes on both connections without a transport stall.",
+    "Book quiet periods alone are not transport failures; text gaps, counterpart matching and probes are reported separately.",
+    "Generation boundaries are listed separately, not treated as same-connection monotonic gaps.",
+    "Active ping probes perturb the connection; absence of a reproduced stall is not proof the original issue is fixed.",
+    "Capture/count integrity and successful checksum replay do not establish end-to-end live freshness acceptance.",
+    "This experiment does not measure internet one-way latency or demonstrate that using two connections would eliminate stale data."
+  ],
+  "next_steps": [
+    "Repeat the timestamped pair on a second host using a different network, overlapping a local pair. Compare exact-update receipts across sites; same-host pairs cannot separate common host/network delay from shared upstream delay.",
+    "Preserve late/unmatched pong observations in bounded diagnostic output before the next network-attribution experiment, so late replies can be distinguished from absent replies without the current one-second censoring.",
+    "If a local pair alone stalls, collect narrowly scoped socket/packet timing or add pre-frame I/O timing to separate TCP/TLS/read readiness from runtime scheduling. If both independent sites stall together, investigate gateway/upstream behavior; shared timing alone is not proof of a Kraken-wide outage.",
+    "Keep the 1000ms freshness guard and rejection counters. Do not mask the symptom by increasing the threshold or treating a reconnect/failover policy as a proven latency fix."
+  ],
+  "validation": {
+    "rust_tests_passed": 74,
+    "python_tests_passed": 34,
+    "clippy": "passed",
+    "format": "passed",
+    "pilot_seconds": 15,
+    "paired_native_seconds": 1800,
+    "offline_checksum_replay": "passed both full captures"
+  }
+}
