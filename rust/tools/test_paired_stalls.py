@@ -86,5 +86,16 @@ class PairedStallTests(unittest.TestCase):
             self.assertEqual(result['streams'][0]['maximum_probe_wall_monotonic_delta_disagreement_ms'],1000)
             self.assertEqual(result['streams'][0]['text_gaps'][0]['observation'],'local_clock_discontinuity_weakens_timing_attribution')
 
+    def test_runtime_timers_are_retained_as_liveness_evidence_during_gap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            write_stream(root,'a',[10000,10100,16000,16010,16020,16030])
+            write_stream(root,'b',[10000,10100,10200,10300,10400,10500])
+            rows=[{'timestamp':f'1970-01-01T00:00:{second:02d}Z','fields':{'message':'runtime metrics','messages':2}} for second in [12,14]]
+            (root/'a.log').write_text(''.join(json.dumps(row)+'\n' for row in rows))
+            result=analyze(root,root/'analysis')
+            self.assertEqual(len(result['streams'][0]['text_gaps'][0]['source_runtime_metrics_during_gap']),2)
+            self.assertNotIn('_metric_ticks',result['streams'][0])
+
 
 if __name__=='__main__':unittest.main()

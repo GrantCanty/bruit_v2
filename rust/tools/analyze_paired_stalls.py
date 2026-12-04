@@ -76,7 +76,15 @@ def index_stream(root,name,side,db,gap_ms):
     checks['probe_samples_present']=counts['ping_sent']>0
     checks['probe_timestamps_present']=all('wall_ms' in sample and 'offset_ns' in sample for sample in probes)
     compact={key:value for key,value in report.items() if key not in ['latency_trace','arrival_trace','stage_trace']}
-    summary={'name':name,'client':compact,'capture_counts':dict(counters),'update_counts':dict(updates),
+    ticks=[]
+    log_path=root/(name+'.log')
+    if log_path.exists():
+        with log_path.open() as log:
+            for line in log:
+                if not line.endswith('\n'):break
+                row=json.loads(line);fields=row.get('fields',{})
+                if fields.get('message')=='runtime metrics':ticks.append(dict(wall_ms=timestamp_ms(row['timestamp']),fields=fields))
+    summary={'name':name,'_metric_ticks':ticks,'client':compact,'capture_counts':dict(counters),'update_counts':dict(updates),
              'capture_sha256':digest.hexdigest(),'integrity_checks':checks,'text_gaps':gaps,'book_gaps':book_gaps,
              'generation_boundary_gaps':boundaries,'maximum_wall_monotonic_delta_disagreement_ms':clock_error,
              'maximum_probe_wall_monotonic_delta_disagreement_ms':probe_clock_error,
@@ -161,8 +169,12 @@ def analyze(root,output,gap_ms=2000):
         for side,stream in enumerate(streams):
             for kind in ['text_gaps','book_gaps','old_age_episodes']:
                 stream[kind]=[correlate_gap(db,gap,side,streams[1-side],probes[side],probes[1-side],kind) for gap in stream[kind]]
+                for episode in stream[kind]:
+                    episode['source_runtime_metrics_during_gap']=[tick for tick in stream['_metric_ticks'] if episode['start_ms']<=tick['wall_ms']<=episode['end_ms']]
+                    episode['counterpart_runtime_metrics_during_gap']=[tick for tick in streams[1-side]['_metric_ticks'] if episode['start_ms']<=tick['wall_ms']<=episode['end_ms']]
                 if max(max(s['maximum_wall_monotonic_delta_disagreement_ms'],s['maximum_probe_wall_monotonic_delta_disagreement_ms']) for s in streams)>50:
                     for gap in stream[kind]:gap['observation']='local_clock_discontinuity_weakens_timing_attribution'
+        for stream in streams:stream.pop('_metric_ticks')
         result={'integrity_accepted':all(all(stream['integrity_checks'].values()) for stream in streams),
                 'matching_coverage_at_least_90_percent':all(min(row['coverage'])>=.9 for row in matching.values()),
                 'gap_threshold_ms':gap_ms,'streams':streams,'matching':matching,
