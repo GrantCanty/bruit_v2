@@ -1,9 +1,12 @@
 import datetime
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from analyze_paired_stalls import analyze, probe_window
+from capture_paired_stalls import check_startup
 
 
 def write_stream(root,name,walls,heartbeats=False,duplicate=False,clock_step=False):
@@ -30,6 +33,31 @@ def write_stream(root,name,walls,heartbeats=False,duplicate=False,clock_step=Fal
 
 
 class PairedStallTests(unittest.TestCase):
+    def test_runner_stops_unready_children_and_retains_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);binary=root/'bin';binary.mkdir()
+            fake=binary/'bruit'
+            fake.write_text('#!/usr/bin/env python3\nimport time\ntime.sleep(30)\n')
+            fake.chmod(0o755)
+            output=root/'capture'
+            process=subprocess.run([sys.executable,str(Path(__file__).with_name('capture_paired_stalls.py')),
+                                    '--bin-dir',str(binary),'--output',str(output),'--seconds','30',
+                                    '--startup-timeout-secs','1'],capture_output=True,timeout=10)
+            self.assertNotEqual(process.returncode,0)
+            result=json.loads((output/'results.json').read_text())
+            self.assertEqual(result['status'],'failed')
+            self.assertIn('startup readiness timeout',result['error'])
+            self.assertLess(result['elapsed_seconds'],5)
+            self.assertFalse((output/'analysis').exists())
+
+    def test_startup_deadline_requires_both_clients_to_have_validated_books(self):
+        check_startup({},59,60)
+        with self.assertRaisesRegex(RuntimeError,'a, b never validated'):
+            check_startup({},60,60)
+        with self.assertRaisesRegex(RuntimeError,'b never validated'):
+            check_startup({'a':{'market_sessions_ready':1}},60,60)
+        check_startup({name:{'market_sessions_ready':1,'market_ready':False} for name in ['a','b']},120,60)
+
     def test_empty_or_missing_symbol_capture_reports_failure_without_crashing(self):
         for walls in [[],[10000]]:
             with self.subTest(walls=walls), tempfile.TemporaryDirectory() as directory:

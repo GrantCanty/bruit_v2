@@ -813,6 +813,10 @@ real orders are used. Memory traces contain startup/probes only:
 normal freshness guard and its counters. The default remains true for existing
 latency tools. Trace capacity, process memory, logs and capture-file sizes remain
 bounded. A failure is retained, never silently restarted as a successful trial.
+If either client has not validated all configured books within 60 seconds, the
+runner stops both clients and retains a failed result instead of spending the
+entire window on connection retries. Direct tool usage can set
+`--startup-timeout-secs` when a different startup deadline is needed.
 
 Analysis begins after both clients stop. A disk-backed SQLite index matches only
 unique exact update payloads, reports coverage, and compares receipt times across
