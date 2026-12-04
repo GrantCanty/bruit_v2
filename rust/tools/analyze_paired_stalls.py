@@ -165,6 +165,7 @@ def analyze(root,output,gap_ms=2000):
                                'A probe timeout is an unobserved matching reply within the probe interval, not proof of packet loss. Unmatched expired replies are not retained; RTT tails are censored.',
                                'Simultaneous stalls on one host do not separate common network, upstream/gateway and host causes.',
                                'No packet capture was performed. Pre-frame TLS/read scheduling is not separately timed.',
+                               'Exchange timestamp age is clock-sensitive: a constant clock offset can create old-age episodes on both connections without a transport stall.',
                                'Book quiet periods alone are not transport failures; text gaps, counterpart matching and probes are reported separately.',
                                'Generation boundaries are listed separately, not treated as same-connection monotonic gaps.',
                                'Active ping probes perturb the connection; absence of a reproduced stall is not proof the original issue is fixed.']}
