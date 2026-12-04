@@ -66,6 +66,12 @@ def index_stream(root,name,side,db,gap_ms):
             'no_consumer_overload':metrics['queue_overflows']==0,'both_symbols':all(updates[s]>0 for s in ['BTC/USD','ETH/USD']),
             'no_per_book_trace':not any(s['kind']=='freshness' for s in report.get('latency_trace',[]))}
     probes=[sample for sample in report.get('latency_trace',[]) if sample['kind'].startswith('ping_')]
+    probe_clock_error=0;last_probe={}
+    for sample in probes:
+        if 'wall_ms' not in sample or 'offset_ns' not in sample:continue
+        previous=last_probe.get(sample['generation'])
+        if previous:probe_clock_error=max(probe_clock_error,abs(sample['wall_ms']-previous['wall_ms']-(sample['offset_ns']-previous['offset_ns'])/1e6))
+        last_probe[sample['generation']]=sample
     counts=collections.Counter(sample['kind'] for sample in probes)
     checks['probe_samples_present']=counts['ping_sent']>0
     checks['probe_timestamps_present']=all('wall_ms' in sample and 'offset_ns' in sample for sample in probes)
@@ -73,6 +79,7 @@ def index_stream(root,name,side,db,gap_ms):
     summary={'name':name,'client':compact,'capture_counts':dict(counters),'update_counts':dict(updates),
              'capture_sha256':digest.hexdigest(),'integrity_checks':checks,'text_gaps':gaps,'book_gaps':book_gaps,
              'generation_boundary_gaps':boundaries,'maximum_wall_monotonic_delta_disagreement_ms':clock_error,
+             'maximum_probe_wall_monotonic_delta_disagreement_ms':probe_clock_error,
              'probe_counts':dict(counts),'unresolved_ping_sends':len({(p['generation'],p['sequence']) for p in probes if p['kind']=='ping_sent'}-{(p['generation'],p['sequence']) for p in probes if p['kind'] in ['ping_rtt','ping_timeout','ping_cancelled']}),'ping_rtt_ns':optional_distribution(s['elapsed_ns'] for s in probes if s['kind']=='ping_rtt')}
     return summary,probes
 
@@ -154,7 +161,7 @@ def analyze(root,output,gap_ms=2000):
         for side,stream in enumerate(streams):
             for kind in ['text_gaps','book_gaps','old_age_episodes']:
                 stream[kind]=[correlate_gap(db,gap,side,streams[1-side],probes[side],probes[1-side],kind) for gap in stream[kind]]
-                if max(s['maximum_wall_monotonic_delta_disagreement_ms'] for s in streams)>50:
+                if max(max(s['maximum_wall_monotonic_delta_disagreement_ms'],s['maximum_probe_wall_monotonic_delta_disagreement_ms']) for s in streams)>50:
                     for gap in stream[kind]:gap['observation']='local_clock_discontinuity_weakens_timing_attribution'
         result={'integrity_accepted':all(all(stream['integrity_checks'].values()) for stream in streams),
                 'matching_coverage_at_least_90_percent':all(min(row['coverage'])>=.9 for row in matching.values()),

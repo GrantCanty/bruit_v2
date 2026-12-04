@@ -74,5 +74,17 @@ class PairedStallTests(unittest.TestCase):
             self.assertGreater(report['streams'][0]['maximum_wall_monotonic_delta_disagreement_ms'],1000)
             self.assertEqual(report['streams'][0]['old_age_episodes'][0]['observation'],'local_clock_discontinuity_weakens_timing_attribution')
 
+    def test_clock_step_seen_by_probes_also_weakens_gap_attribution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            write_stream(root,'a',[10000,10100,16000,16010,16020,16030])
+            write_stream(root,'b',[10000,10100,10200,10300,10400,10500])
+            report=json.loads((root/'a.json').read_text())
+            report['latency_trace'][1]['wall_ms']+=1000
+            (root/'a.json').write_text(json.dumps(report))
+            result=analyze(root,root/'analysis')
+            self.assertEqual(result['streams'][0]['maximum_probe_wall_monotonic_delta_disagreement_ms'],1000)
+            self.assertEqual(result['streams'][0]['text_gaps'][0]['observation'],'local_clock_discontinuity_weakens_timing_attribution')
+
 
 if __name__=='__main__':unittest.main()
