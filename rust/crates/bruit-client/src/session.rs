@@ -190,16 +190,16 @@ impl Session {
                 };
             let frame = tokio::select! {
                 _ = self.stop.cancelled() => {
-                    if let Some((sequence, _, _, _)) = outstanding.take() { self.metrics.latency_trace.push(crate::latency::Sample::PingCancelled { generation, sequence })?; }
+                    if let Some((sequence, _, _, _)) = outstanding.take() { self.metrics.latency_trace.push(crate::latency::Sample::PingCancelled { generation, sequence, offset_ns: crate::latency::ns(generation_started.elapsed()), wall_ms: market::now_ms() })?; }
                     self.epoch.fetch_add(1, Ordering::SeqCst);
                     let _ = timeout(Duration::from_secs(1), socket.close(None)).await;
                     return Ok(());
                 }
                 _ = async { if self.config.latency_probe_interval_ms == 0 { std::future::pending::<()>().await; } else { tokio::time::sleep_until(next_probe).await; } } => {
-                    if let Some((sequence, _, _, _)) = outstanding.take() { self.metrics.latency_trace.push(crate::latency::Sample::PingTimeout { generation, sequence })?; }
+                    if let Some((sequence, _, _, _)) = outstanding.take() { self.metrics.latency_trace.push(crate::latency::Sample::PingTimeout { generation, sequence, offset_ns: crate::latency::ns(generation_started.elapsed()), wall_ms: market::now_ms() })?; }
                     probe_sequence += 1;
                     let payload = [generation.to_be_bytes(), probe_sequence.to_be_bytes()].concat();
-                    self.metrics.latency_trace.push(crate::latency::Sample::PingSent { generation, sequence: probe_sequence })?;
+                    self.metrics.latency_trace.push(crate::latency::Sample::PingSent { generation, sequence: probe_sequence, offset_ns: crate::latency::ns(generation_started.elapsed()), wall_ms: market::now_ms() })?;
                     let sent = Instant::now();
                     timeout(Duration::from_secs(2), socket.send(Message::Ping(payload.clone().into()))).await.map_err(|_| Error::from(MarketFailure::WriteTimeout))??;
                     outstanding = Some((probe_sequence, payload, sent, self.metrics.polling_active.load(Ordering::Relaxed)));
@@ -342,6 +342,8 @@ impl Session {
                         self.metrics
                             .latency_trace
                             .push(crate::latency::Sample::PingRtt {
+                                offset_ns: crate::latency::ns(generation_started.elapsed()),
+                                wall_ms: market::now_ms(),
                                 active_at_send,
                                 active_at_receive: self
                                     .metrics

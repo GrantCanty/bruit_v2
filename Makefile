@@ -94,3 +94,7 @@ SOAK_STATUS_FLAGS ?=
 .PHONY: soak-status
 soak-status:
 	python3 rust/tools/soak_status.py --input "$(OUTPUT)" $(SOAK_STATUS_FLAGS)
+
+.PHONY: paired-native-stalls
+paired-native-stalls: build
+	python3 rust/tools/capture_paired_stalls.py --bin-dir "$(FEED_BIN_DIR)" --output "$(OUTPUT)" --seconds $(FEED_SECONDS)

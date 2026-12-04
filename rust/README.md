@@ -795,3 +795,44 @@ showed no comparable jump. The guard stayed unchanged, all books replayed with
 valid checksums, and there was no overflow or reconnect. Delay before complete
 frame receipt is established; Kraken/gateway, network/TCP/TLS and client pre-frame
 I/O scheduling remain unseparated. The raw failure result is retained.
+
+## Paired native stall investigation
+
+Run two independent public connections to the same BTC/USD and ETH/USD depth-100
+feed for 30 minutes, preserving the original paper workload and 1,000-ms
+freshness guard:
+
+```sh
+make paired-native-stalls OUTPUT=/tmp/bruit-paired-new FEED_SECONDS=1800
+```
+
+The directory must be new. Each connection records raw frames, periodic metrics,
+and timestamped protocol ping events at one-second intervals. No credentials or
+real orders are used. Memory traces contain startup/probes only:
+`latency_trace_freshness = false` disables per-book samples while retaining the
+normal freshness guard and its counters. The default remains true for existing
+latency tools. Trace capacity, process memory, logs and capture-file sizes remain
+bounded. A failure is retained, never silently restarted as a successful trial.
+
+Analysis begins after both clients stop. A disk-backed SQLite index matches only
+unique exact update payloads, reports coverage, and compares receipt times across
+the two connections on their shared host clock. Text gaps, book gaps and clusters
+of updates older than one second are examined separately. Each episode includes
+counterpart arrival differences, overlapping gaps and probe events. Negative
+ages/differences are retained; detected large local clock steps weaken attribution.
+
+Protocol RTT includes peer and client scheduling, not matching-engine RTT or
+one-way transit. Probe replies exceeding the one-second interval are expired;
+unmatched late pongs are not retained, so RTT tails are censored. Timeouts alone
+do not prove packet loss. Pings also perturb the connection: a no-stall result
+would not establish that the original issue is fixed. A shared-host pair cannot
+separate a common local network/host issue from Kraken/gateway behavior without
+another network/host or packet-level evidence. No packet capture is performed.
+
+Raw client reports/captures are `a.*` and `b.*`; `results.json` records capture
+progress, and `analysis/results.json` contains the comparisons. `analysis/` also
+retains the derived disk index. To analyze an existing pair into a new directory:
+
+```sh
+python3 rust/tools/analyze_paired_stalls.py --input /path/to/pair --output /tmp/bruit-pair-analysis-new
+```

@@ -24,6 +24,8 @@ pub struct Config {
     /// Keep the collect executor active while idle; uses one CPU core.
     pub busy_poll: bool,
     pub latency_trace_capacity: usize,
+    /// Disable per-book samples for long probe-only captures; keep RTT/startup samples.
+    pub latency_trace_freshness: bool,
     pub tcp_nodelay: bool,
     /// Zero disables active WebSocket control-frame probes.
     pub latency_probe_interval_ms: u64,
@@ -89,6 +91,7 @@ impl Default for Config {
             stage_trace_capacity: 0,
             busy_poll: false,
             latency_trace_capacity: 0,
+            latency_trace_freshness: true,
             tcp_nodelay: false,
             latency_probe_interval_ms: 0,
             latency_polling_cycle_ms: 0,
