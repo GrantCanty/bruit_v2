@@ -785,3 +785,13 @@ The separately stated shorter functional assessment passes. The original
 monitor's 24-hour-duration and zero-stale criteria remain failed and unmodified.
 This was a saved older binary without continuous recording, so newer persistence
 and diagnostic features retain their separate regression/native validations.
+
+The [30-minute stale diagnostic](validation/2026-12-04-stale-diagnostic.json)
+identified all 4,369 rejections as exchange-age failures (zero local-delay or
+obsolete-generation failures). A 10.53-second gap in complete text-frame receipt
+was followed by a 1.433-second old-data catch-up window across both symbols.
+Runtime metrics kept ticking during the gap; the receipt wall/monotonic clocks
+showed no comparable jump. The guard stayed unchanged, all books replayed with
+valid checksums, and there was no overflow or reconnect. Delay before complete
+frame receipt is established; Kraken/gateway, network/TCP/TLS and client pre-frame
+I/O scheduling remain unseparated. The raw failure result is retained.
