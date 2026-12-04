@@ -106,7 +106,7 @@ def signed_phase_histogram(db,symbol):
 
 
 def probe_window(probes,start,end):
-    rows=[row for row in probes if start<=row['wall_ms']<=end]
+    rows=[row for row in probes if start<row['wall_ms']<end]
     return {'sent':sum(row['kind']=='ping_sent' for row in rows),
             'matching_pongs_received':sum(row['kind']=='ping_rtt' for row in rows),
             'timeouts_observed':sum(row['kind']=='ping_timeout' for row in rows),
@@ -120,8 +120,8 @@ def correlate_gap(db,gap,side,other,probes,other_probes,kind="text_gaps"):
     window_end=end if kind=='old_age_episodes' else end+2000
     rows=list(db.execute(f'SELECT {own}_ms-{control}_ms, {own}_age FROM matches WHERE {own}_gen=? AND {own}_ms>=? AND {own}_ms<=?',(gap['generation'],window_start,window_end)))
     delayed=[phase for phase,age in rows if age is not None and age>1000]
-    overlaps=[dict(generation=row['generation'],start_ms=row['start_ms'],end_ms=row['end_ms'],overlap_ms=max(0,min(end,row['end_ms'])-max(start,row['start_ms']))) for row in other[kind] if row['start_ms']<=end and row['end_ms']>=start]
-    counterpart_updates=db.execute('SELECT COUNT(*) FROM events WHERE side=? AND wall_ms>=? AND wall_ms<=?',(1-side,start,end)).fetchone()[0]
+    overlaps=[dict(generation=row['generation'],start_ms=row['start_ms'],end_ms=row['end_ms'],overlap_ms=max(0,min(end,row['end_ms'])-max(start,row['start_ms']))) for row in other[kind] if row['start_ms']<end and row['end_ms']>start]
+    counterpart_updates=db.execute('SELECT COUNT(*) FROM events WHERE side=? AND wall_ms>? AND wall_ms<?',(1-side,start,end)).fetchone()[0]
     evidence=dict(gap,gap_kind=kind,start_utc=utc(start),end_utc=utc(end),match_window_ms=[window_start,window_end],matched_updates_in_window=len(rows),
                   source_minus_counterpart_receipt_ms=optional_distribution(phase for phase,_ in rows),
                   matched_aged_updates=len(delayed),aged_source_minus_counterpart_receipt_ms=optional_distribution(delayed),
@@ -170,8 +170,8 @@ def analyze(root,output,gap_ms=2000):
             for kind in ['text_gaps','book_gaps','old_age_episodes']:
                 stream[kind]=[correlate_gap(db,gap,side,streams[1-side],probes[side],probes[1-side],kind) for gap in stream[kind]]
                 for episode in stream[kind]:
-                    episode['source_runtime_metrics_during_gap']=[tick for tick in stream['_metric_ticks'] if episode['start_ms']<=tick['wall_ms']<=episode['end_ms']]
-                    episode['counterpart_runtime_metrics_during_gap']=[tick for tick in streams[1-side]['_metric_ticks'] if episode['start_ms']<=tick['wall_ms']<=episode['end_ms']]
+                    episode['source_runtime_metrics_during_gap']=[tick for tick in stream['_metric_ticks'] if episode['start_ms']<tick['wall_ms']<episode['end_ms']]
+                    episode['counterpart_runtime_metrics_during_gap']=[tick for tick in streams[1-side]['_metric_ticks'] if episode['start_ms']<tick['wall_ms']<episode['end_ms']]
                 if max(max(s['maximum_wall_monotonic_delta_disagreement_ms'],s['maximum_probe_wall_monotonic_delta_disagreement_ms']) for s in streams)>50:
                     for gap in stream[kind]:gap['observation']='local_clock_discontinuity_weakens_timing_attribution'
         for stream in streams:stream.pop('_metric_ticks')

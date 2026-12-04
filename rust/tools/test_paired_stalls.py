@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from analyze_paired_stalls import analyze
+from analyze_paired_stalls import analyze, probe_window
 
 
 def write_stream(root,name,walls,heartbeats=False,duplicate=False,clock_step=False):
@@ -96,6 +96,12 @@ class PairedStallTests(unittest.TestCase):
             result=analyze(root,root/'analysis')
             self.assertEqual(len(result['streams'][0]['text_gaps'][0]['source_runtime_metrics_during_gap']),2)
             self.assertNotIn('_metric_ticks',result['streams'][0])
+
+    def test_pongs_at_gap_boundaries_do_not_prove_interior_responsiveness(self):
+        probes=[{'kind':'ping_rtt','wall_ms':wall,'elapsed_ns':100} for wall in [1000,2000,3000]]
+        result=probe_window(probes,1000,3000)
+        self.assertEqual(result['matching_pongs_received'],1)
+        self.assertEqual(result['events'][0]['wall_ms'],2000)
 
 
 if __name__=='__main__':unittest.main()
