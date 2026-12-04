@@ -30,6 +30,18 @@ def write_stream(root,name,walls,heartbeats=False,duplicate=False,clock_step=Fal
 
 
 class PairedStallTests(unittest.TestCase):
+    def test_empty_or_missing_symbol_capture_reports_failure_without_crashing(self):
+        for walls in [[],[10000]]:
+            with self.subTest(walls=walls), tempfile.TemporaryDirectory() as directory:
+                root=Path(directory)
+                for name in ['a','b']:write_stream(root,name,walls)
+                result=analyze(root,root/'analysis')
+                self.assertFalse(result['integrity_accepted'])
+                self.assertFalse(result['matching_coverage_at_least_90_percent'])
+                self.assertEqual(result['matching']['ETH/USD']['coverage'],[0,0])
+                self.assertIsNone(result['matching']['ETH/USD']['b_minus_a_receipt_ms'])
+                self.assertTrue((root/'analysis/results.json').exists())
+
     def run_case(self,root,**options):
         a=[10000,10100,16000,16010,16020,16030]
         b=a if options.pop('shared',False) else [10000,10100,10200,10300,10400,10500]

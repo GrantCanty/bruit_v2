@@ -155,7 +155,7 @@ def analyze(root,output,gap_ms=2000):
         matching={}
         for symbol in ['BTC/USD','ETH/USD']:
             count=db.execute('SELECT COUNT(*) FROM matches WHERE symbol=?',(symbol,)).fetchone()[0]
-            coverage=[count/stream['update_counts'][symbol] if stream['update_counts'][symbol] else 0 for stream in streams]
+            coverage=[count/stream['update_counts'].get(symbol,0) if stream['update_counts'].get(symbol,0) else 0 for stream in streams]
             matching[symbol]={'matched_unique_updates':count,'coverage':coverage,'b_minus_a_receipt_ms':signed_phase_histogram(db,symbol)}
         for side,stream in enumerate(streams):
             episodes=[]

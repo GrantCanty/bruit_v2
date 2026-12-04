@@ -1,0 +1,251 @@
+{
+  "status": "Failed connectivity run; no market data received, no latency inference possible",
+  "reviewed_utc": "2026-12-04T16:29:39.360386+00:00",
+  "capture_root": "rust/validation/captures/paired-native-20261204-165610",
+  "original_manifest": {
+    "status": "failed",
+    "seconds_requested": 1800,
+    "started_utc": "2026-12-04T15:56:10.728622+00:00",
+    "binary_sha256": "d1ec43857413ba000107e01ba3aaa335c82d180682c9c551a0931edbefa46aa3",
+    "clients": [
+      {
+        "name": "a",
+        "pid": 55619,
+        "command": [
+          "/Users/cheoso/bruit_v2/rust/target/release/bruit",
+          "--json-logs",
+          "--config",
+          "/Users/cheoso/bruit_v2/rust/validation/captures/paired-native-20261204-165610/a.toml",
+          "paper",
+          "--duration-secs",
+          "1800",
+          "--record",
+          "/Users/cheoso/bruit_v2/rust/validation/captures/paired-native-20261204-165610/a.jsonl"
+        ]
+      },
+      {
+        "name": "b",
+        "pid": 55620,
+        "command": [
+          "/Users/cheoso/bruit_v2/rust/target/release/bruit",
+          "--json-logs",
+          "--config",
+          "/Users/cheoso/bruit_v2/rust/validation/captures/paired-native-20261204-165610/b.toml",
+          "paper",
+          "--duration-secs",
+          "1800",
+          "--record",
+          "/Users/cheoso/bruit_v2/rust/validation/captures/paired-native-20261204-165610/b.jsonl"
+        ]
+      }
+    ],
+    "configuration": {
+      "symbols": [
+        "BTC/USD",
+        "ETH/USD"
+      ],
+      "depth": 100,
+      "mode": "paper",
+      "probe_interval_ms": 1000,
+      "latency_trace_freshness": false,
+      "max_event_age_ms": 1000,
+      "gap_ms": 2000
+    },
+    "limits": {
+      "capture_mib_per_client": 2048,
+      "rss_mib_per_client": 512,
+      "log_mib_per_client": 32
+    },
+    "latest_observations": {
+      "a": {
+        "peak_rss_kib": 8368.0,
+        "user_cpu_us": 101865,
+        "system_cpu_us": 130581,
+        "messages": 0,
+        "reconnects": 35,
+        "market_sessions_started": 35,
+        "market_sessions_ready": 0,
+        "market_ready": false,
+        "market_failures": {
+          "transport_error": 35
+        },
+        "stale_events": 0,
+        "stale_generation_events": 0,
+        "stale_local_events": 0,
+        "stale_exchange_events": 0,
+        "queue_overflows": 0,
+        "elapsed_seconds": 1795.379859541019,
+        "timestamp": "2026-12-04T16:26:06.051832Z"
+      },
+      "b": {
+        "peak_rss_kib": 8672.0,
+        "user_cpu_us": 105488,
+        "system_cpu_us": 137082,
+        "messages": 0,
+        "reconnects": 35,
+        "market_sessions_started": 35,
+        "market_sessions_ready": 0,
+        "market_ready": false,
+        "market_failures": {
+          "connect_timeout": 1,
+          "transport_error": 34
+        },
+        "stale_events": 0,
+        "stale_generation_events": 0,
+        "stale_local_events": 0,
+        "stale_exchange_events": 0,
+        "queue_overflows": 0,
+        "elapsed_seconds": 1795.379859541019,
+        "timestamp": "2026-12-04T16:26:06.052194Z"
+      }
+    },
+    "elapsed_seconds": 1800.3980032080435,
+    "error": "'BTC/USD'"
+  },
+  "original_manifest_preserved": true,
+  "clients": {
+    "a": {
+      "metrics": {
+        "messages": 0,
+        "trades": 0,
+        "candles": 0,
+        "book_updates": 0,
+        "reconnects": 35,
+        "market_sessions_started": 35,
+        "market_sessions_ready": 0,
+        "market_ready": false,
+        "market_failures": {
+          "transport_error": 35
+        },
+        "invalidations": 35,
+        "queue_overflows": 0,
+        "stale_events": 0,
+        "stale_generation_events": 0,
+        "stale_local_events": 0,
+        "stale_exchange_events": 0,
+        "shutdown_events": 0,
+        "rejected_orders": 0,
+        "fills": 0,
+        "recorded": 70,
+        "processing_p50_ns": 0,
+        "processing_p95_ns": 0,
+        "processing_p99_ns": 0,
+        "processing_max_ns": 0,
+        "delivery_p50_ns": 0,
+        "delivery_p99_ns": 0,
+        "delivery_max_ns": 0
+      },
+      "process_resources": {
+        "peak_rss_bytes": 8568832,
+        "user_cpu_us": 102126,
+        "system_cpu_us": 131349
+      },
+      "capture_bytes": 4645,
+      "capture_sha256": "3cce1df17366f3eb130cb9a38c0adacd12c61687caef5697afc1253a5d97960d"
+    },
+    "b": {
+      "metrics": {
+        "messages": 0,
+        "trades": 0,
+        "candles": 0,
+        "book_updates": 0,
+        "reconnects": 35,
+        "market_sessions_started": 35,
+        "market_sessions_ready": 0,
+        "market_ready": false,
+        "market_failures": {
+          "connect_timeout": 1,
+          "transport_error": 34
+        },
+        "invalidations": 35,
+        "queue_overflows": 0,
+        "stale_events": 0,
+        "stale_generation_events": 0,
+        "stale_local_events": 0,
+        "stale_exchange_events": 0,
+        "shutdown_events": 0,
+        "rejected_orders": 0,
+        "fills": 0,
+        "recorded": 70,
+        "processing_p50_ns": 0,
+        "processing_p95_ns": 0,
+        "processing_p99_ns": 0,
+        "processing_max_ns": 0,
+        "delivery_p50_ns": 0,
+        "delivery_p99_ns": 0,
+        "delivery_max_ns": 0
+      },
+      "process_resources": {
+        "peak_rss_bytes": 8880128,
+        "user_cpu_us": 105728,
+        "system_cpu_us": 137585
+      },
+      "capture_bytes": 4645,
+      "capture_sha256": "d81fff126cc517403edde81046035d86d71093147a042be39b763429e6017074"
+    }
+  },
+  "recovered_analysis": {
+    "path": "rust/validation/captures/paired-native-20261204-165610/analysis-recovered/results.json",
+    "integrity_accepted": false,
+    "matching_coverage_at_least_90_percent": false,
+    "matching": {
+      "BTC/USD": {
+        "matched_unique_updates": 0,
+        "coverage": [
+          0,
+          0
+        ],
+        "b_minus_a_receipt_ms": null
+      },
+      "ETH/USD": {
+        "matched_unique_updates": 0,
+        "coverage": [
+          0,
+          0
+        ],
+        "b_minus_a_receipt_ms": null
+      }
+    }
+  },
+  "current_connectivity_checks": {
+    "scope": "Current tool environment; not a historical packet trace of the user run",
+    "ws.kraken.com": {
+      "dns": [
+        "104.16.14.28",
+        "104.16.15.28"
+      ],
+      "tcp": "connected",
+      "tls": "ConnectionResetError: [Errno 54] Connection reset by peer",
+      "curl_https_exit": 35
+    },
+    "api.kraken.com": {
+      "dns": [
+        "104.16.14.28",
+        "104.16.15.28"
+      ],
+      "tcp": "connected",
+      "tls": "ConnectionResetError: [Errno 54] Connection reset by peer"
+    },
+    "example.com": {
+      "tcp": "connected",
+      "tls": "TLSv1.3"
+    }
+  },
+  "interpretation": [
+    "Both child clients completed their requested 1800-second runtime but never reached subscribed/validated-book readiness. Each made 35 session attempts. No frames, books, or probe replies were received.",
+    "The original analysis then failed with KeyError BTC/USD because update counts were empty. This is a separate reporting bug, fixed using zero coverage for absent symbols. Reanalysis correctly reports integrity and matching coverage failure.",
+    "Zero stale events and queue overflows provide no freshness/capacity evidence when no data arrived. This run cannot be compared to the earlier paired stalls.",
+    "Current independent TLS checks reproduce connection resets to Kraken while a control host completes TLS. They do not prove which endpoint, network device, policy, or path caused either the current reset or the historical failures.",
+    "No credentials or real orders were used. Original capture and failure manifest remain unchanged."
+  ],
+  "fixes": [
+    "Analyzer handles empty or missing-symbol captures without crashing and reports failed coverage.",
+    "soak-status recognizes terminal paired client reports and uses their final metrics and requested duration; it does not turn a finished client into accepted analysis."
+  ],
+  "validation": {
+    "python_tests": 36,
+    "result": "passed",
+    "git_diff_check": "passed"
+  },
+  "recommended_next_step": "Restore successful Kraken TLS/WebSocket connectivity and confirm both symbols become ready in a short pilot before spending another 30 minutes. Use a new output directory; keep this failed run."
+}
