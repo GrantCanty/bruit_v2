@@ -870,3 +870,96 @@ overlapping the local pair, plus retention of late/expired pong observations.
 The current evidence cannot separate a shared host/network issue from upstream
 gateway behavior, and reconnect/failover has not been validated as a remedy.
 Keep the 1,000-ms guard unchanged.
+
+## L3 visible-order book and trades collection
+
+`collect-l3` is a read-only collector. It maintains individual visible orders,
+queue priority and aggregated best bid/ask, checking Kraken's L3 CRC32 after
+every snapshot and update (the checksum covers the top 10 price levels even
+when subscribing to depth 100 or 1000). It uses the dedicated `l3_websocket_url` (default
+`wss://ws-l3.kraken.com/v2`) and a separate public `trade` connection at
+`websocket_url`. The existing L2 collector, replay server and trading runtime
+are unchanged. L3 collection does not submit or cancel exchange orders.
+
+L3 requires `KRAKEN_API_KEY` and `KRAKEN_API_SECRET` in the process environment.
+Use a dedicated key with **WebSocket interface enabled**, without trading or
+withdrawal permissions. The only authenticated REST operation performed by
+this collector is `GetWebSocketsToken`; each L3 reconnect obtains a fresh token.
+Do not paste credentials into configuration files, command arguments, captures,
+notebooks or logs. For an interactive notebook, enter them without displaying:
+
+```python
+import getpass, os
+os.environ["KRAKEN_API_KEY"] = getpass.getpass("Kraken WebSocket API key: ")
+os.environ["KRAKEN_API_SECRET"] = getpass.getpass("Kraken API secret: ")
+```
+
+Start with a short pilot, then use a **new output directory** for a longer run:
+
+```sh
+make l3-soak OUTPUT=rust/validation/captures/l3-pilot-new SOAK_SECONDS=60
+make l3-soak OUTPUT=rust/validation/captures/l3-half-hour-new SOAK_SECONDS=1800
+```
+
+Defaults are BTC/USD and ETH/USD at **100 price levels per side**, not 100
+orders. Set `L3_DEPTH=10` or `L3_DEPTH=1000` to change depth. `L3_FLAGS` forwards
+tool options, for example `L3_FLAGS="--max-capture-mib 8192"` adjusts the limit
+**per feed**, not total disk space. `SOAK_SECONDS=43200` requests 12 hours.
+The process RSS limit defaults to 512 MiB, each capture to 2 GiB and logs to
+64 MiB. Both feeds must become ready within 60 seconds. Probe samples are
+bounded; very long runs must be segmented when the requested trace would exceed
+the client's one-million-sample capacity. Failures are retained, never silently
+restarted. Captures grow with activity, so size storage from a short pilot.
+
+In Colab the equivalent cell, after entering the credentials, is:
+
+```python
+!PATH="$HOME/.cargo/bin:$PATH" make -C /content/bruit_v2 l3-soak \
+  OUTPUT="rust/validation/captures/l3-$(date +%Y%m%d-%H%M%S)" \
+  SOAK_SECONDS=1800
+```
+
+Outputs:
+
+* `client.json`: separate `level3` and `trades` counters, probe traces and
+  process resource summary. `events` counts payloads accepted as fresh; stale
+  events still update the book and remain in the capture.
+* `client.log`: periodic progress, readiness and classified session failures.
+* `raw/level3.jsonl`, `raw/trades.jsonl`: independent generation boundaries,
+  receipt wall/monotonic timestamps and data payloads. Numeric tokens retain
+  their wire precision; insignificant JSON whitespace is compacted. Authenticated
+  control replies are reduced to a minimal envelope to avoid recording tokens.
+* `level3-replay.json`, `trades-replay.json`: full offline integrity replays.
+* `results.json`: completed integrity/accounting and freshness assessment.
+  `status=completed` means analysis finished; inspect `accepted` and
+  `freshness_accepted`. Empty feeds, reconnects, session failures, missing records
+  or stale events cannot become a successful strict soak. Offline replay uses
+  historical receipt order and does not apply today's wall clock to old data.
+
+The cloud runner validates all books with CRC, all capture and payload counts,
+both feeds' readiness, absence of failures/overflow and the existing 1,000-ms
+freshness threshold. A zero-stale soak does **not** establish HFT suitability:
+that threshold is much looser than a colocated strategy's potential latency
+budget. `delivery_*` in the L3 report measures frame receipt through book apply
+and checksum, not the L2 runtime's separate consumer-queue delivery. This is a
+collection/replay implementation, not a benchmarked HFT order-entry system.
+Book application and freshness classification run inline; there is no separate
+strategy consumer queue in this collector. The bounded recording queue remains
+fatal on overflow, rather than silently dropping data.
+
+L3 `add` events can be old orders entering the subscribed depth; they preserve
+their original queue timestamp. Quantity modifications preserve queue position.
+An order leaving the subscribed depth is removed locally, not labeled cancelled.
+A `delete` can be a cancellation **or** full execution. The feeds do not establish
+an exact cross-stream causal match; trades are retained for subsequent research,
+not retrospectively joined into live features using information that arrived
+later. Hidden iceberg quantity, in-flight orders and untriggered stops are not
+visible. L3 plus trades improves visibility; it is not complete exchange state.
+
+Protocol references: [L3 channel](https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/level3),
+[L3 checksum](https://docs.kraken.com/exchange/guides/websockets/l3-checksum-v2),
+[WebSocket token](https://docs.kraken.com/api-reference/trading/get-websockets-token).
+The published checksum fixture `fixtures/l3_snapshot.json` preserves the order
+data and expected CRC 1063832831; a message timestamp was added because the
+guide's example omits it, while the channel schema requires it. This fixture
+is public protocol data, not a native live capture.

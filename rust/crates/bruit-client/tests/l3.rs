@@ -1,0 +1,254 @@
+use bruit_client::{
+    config::Config,
+    l3, market,
+    rest::{Credentials, RestClient},
+};
+use futures_util::{SinkExt, StreamExt};
+use std::{sync::Arc, time::Duration};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+};
+use tokio_tungstenite::{accept_async, tungstenite::Message};
+use tokio_util::sync::CancellationToken;
+
+const TOKEN: &str = "test-token-never-record-this";
+const GOLDEN: &str = include_str!("../../../fixtures/l3_snapshot.json");
+fn snapshot(old: bool) -> String {
+    let ms = market::now_ms().saturating_sub(if old { 10_000 } else { 0 });
+    let timestamp = chrono::DateTime::from_timestamp_millis(ms as i64)
+        .unwrap()
+        .to_rfc3339();
+    GOLDEN.replace("2024-01-08T12:26:45.066096694Z", &timestamp)
+}
+async fn mock_rest() -> (String, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = vec![0; 16384];
+            let n = stream.read(&mut request).await.unwrap();
+            let text = String::from_utf8_lossy(&request[..n]);
+            assert!(
+                text.starts_with("POST /0/private/GetWebSocketsToken "),
+                "collector called a non-token API"
+            );
+            let body = format!(r#"{{"error":[],"result":{{"token":"{TOKEN}"}}}}"#);
+            stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+        }
+    });
+    (url, task)
+}
+
+async fn case(old: bool, corrupt_first: bool) -> (l3::Report, std::path::PathBuf, Config) {
+    let root = std::env::temp_dir().join(format!("bruit-l3-{}", uuid::Uuid::new_v4()));
+    let books = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let trades = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (rest_url, rest_task) = mock_rest().await;
+    let config = Config {
+        symbols: vec!["BTC/USD".into()],
+        depth: 100,
+        l3_websocket_url: format!("ws://{}", books.local_addr().unwrap()),
+        websocket_url: format!("ws://{}", trades.local_addr().unwrap()),
+        rest_url,
+        record_path: Some(root.clone()),
+        reconnect_min_ms: 5,
+        reconnect_max_ms: 10,
+        idle_timeout_ms: 2000,
+        snapshot_timeout_ms: 2000,
+        latency_probe_interval_ms: 100,
+        latency_trace_capacity: 1000,
+        ..Config::default()
+    };
+    let book_task = tokio::spawn(async move {
+        for i in 0..if corrupt_first { 2 } else { 1 } {
+            let (stream, _) = books.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+            let subscription = socket.next().await.unwrap().unwrap();
+            let value: serde_json::Value =
+                serde_json::from_str(subscription.to_text().unwrap()).unwrap();
+            assert_eq!(value["params"]["channel"], "level3");
+            assert_eq!(value["params"]["token"], TOKEN);
+            assert_eq!(value["params"]["depth"], 100);
+            // Deliberately echo the token to verify authenticated control redaction.
+            socket.send(Message::Text(serde_json::json!({"method":"subscribe","success":true,"result":{"channel":"level3","symbol":"BTC/USD","token":TOKEN}}).to_string().into())).await.unwrap();
+            let raw = if corrupt_first && i == 0 {
+                snapshot(old).replace("1063832831", "1")
+            } else {
+                snapshot(old)
+            };
+            socket.send(Message::Text(raw.into())).await.unwrap();
+            if corrupt_first && i == 0 {
+                continue;
+            }
+            while let Some(Ok(frame)) = socket.next().await {
+                match frame {
+                    Message::Ping(p) => {
+                        if socket.send(Message::Pong(p)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Message::Close(_) => break,
+                    _ => {}
+                }
+            }
+        }
+    });
+    let trade_task = tokio::spawn(async move {
+        let (stream, _) = trades.accept().await.unwrap();
+        let mut socket = accept_async(stream).await.unwrap();
+        let subscription = socket.next().await.unwrap().unwrap();
+        let value: serde_json::Value =
+            serde_json::from_str(subscription.to_text().unwrap()).unwrap();
+        assert_eq!(value["params"]["channel"], "trade");
+        assert_eq!(value["params"]["snapshot"], false);
+        assert!(value["params"].get("token").is_none());
+        socket.send(Message::Text(r#"{"method":"subscribe","success":true,"result":{"channel":"trade","symbol":"BTC/USD"}}"#.into())).await.unwrap();
+        let timestamp =
+            chrono::DateTime::from_timestamp_millis(market::now_ms().saturating_sub(if old {
+                10000
+            } else {
+                0
+            }) as i64)
+            .unwrap()
+            .to_rfc3339();
+        socket.send(Message::Text(format!(r#"{{"channel":"trade","type":"update","data":[{{"symbol":"BTC/USD","price":44939.5,"qty":0.10000000,"side":"buy","trade_id":1,"timestamp":"{timestamp}"}}]}}"#).into())).await.unwrap();
+        while let Some(Ok(frame)) = socket.next().await {
+            match frame {
+                Message::Ping(p) => {
+                    if socket.send(Message::Pong(p)).await.is_err() {
+                        break;
+                    }
+                }
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+    });
+    let rest = Arc::new(
+        RestClient::new(
+            &config.rest_url,
+            Some(Credentials::new("test-key".into(), "c2VjcmV0").unwrap()),
+        )
+        .unwrap(),
+    );
+    let stop = CancellationToken::new();
+    let timer_stop = stop.clone();
+    let timer = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        timer_stop.cancel();
+    });
+    let report = tokio::time::timeout(
+        Duration::from_secs(5),
+        l3::run_with_rest(config.clone(), stop, rest),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    timer.await.unwrap();
+    book_task.await.unwrap();
+    trade_task.await.unwrap();
+    rest_task.abort();
+    for file in ["level3.jsonl", "trades.jsonl"] {
+        assert!(
+            !std::fs::read_to_string(root.join(file))
+                .unwrap()
+                .contains(TOKEN)
+        );
+    }
+    (report, root, config)
+}
+
+#[tokio::test]
+async fn authenticated_read_only_collection_records_trades_and_replays_checksums() {
+    let (report, root, config) = case(false, false).await;
+    assert_eq!(report.level3.events, 1);
+    assert_eq!(report.trades.events, 1);
+    assert_eq!(report.level3.metrics.stale_events, 0);
+    assert_eq!(report.trades.metrics.stale_events, 0);
+    assert_eq!(report.level3.metrics.market_sessions_ready, 1);
+    assert_eq!(report.trades.metrics.market_sessions_ready, 1);
+    assert_eq!(report.level3.peak_visible_orders, 35);
+    for (book, file, expected) in [
+        (true, "level3.jsonl", &report.level3),
+        (false, "trades.jsonl", &report.trades),
+    ] {
+        let replay = l3::replay(&config, &root.join(file), book).await.unwrap();
+        assert_eq!(replay.events, expected.events);
+        assert_eq!(replay.metrics.recorded, expected.metrics.recorded);
+        assert_eq!(replay.metrics.messages, expected.metrics.messages);
+    }
+    let captured = std::fs::read_to_string(root.join("level3.jsonl")).unwrap();
+    let truncated = captured
+        .lines()
+        .take(captured.lines().count() - 1)
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    std::fs::write(root.join("truncated.jsonl"), truncated).unwrap();
+    assert!(
+        l3::replay(&config, &root.join("truncated.jsonl"), true)
+            .await
+            .is_err()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn l3_configuration_rejects_l2_only_depth_and_insecure_remote_endpoint() {
+    let mut config = Config {
+        depth: 25,
+        ..Config::default()
+    };
+    assert!(l3::validate(&config).is_err());
+    config.depth = 100;
+    config.l3_websocket_url = "ws://example.com/v2".into();
+    assert!(l3::validate(&config).is_err());
+    config.l3_websocket_url = "wss://user:secret@example.com/v2".into();
+    assert!(l3::validate(&config).is_err());
+}
+#[tokio::test]
+async fn stale_book_and_trade_are_counted_but_preserved_for_integrity_replay() {
+    let (report, root, config) = case(true, false).await;
+    assert_eq!(report.level3.events, 0);
+    assert_eq!(report.trades.events, 0);
+    assert_eq!(report.level3.metrics.stale_exchange_events, 1);
+    assert_eq!(report.trades.metrics.stale_exchange_events, 1);
+    assert_eq!(
+        l3::replay(&config, &root.join("level3.jsonl"), true)
+            .await
+            .unwrap()
+            .events,
+        1
+    );
+    assert_eq!(
+        l3::replay(&config, &root.join("trades.jsonl"), false)
+            .await
+            .unwrap()
+            .events,
+        1
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[tokio::test]
+async fn checksum_failure_invalidates_and_obtains_new_token_before_resnapshot() {
+    let (report, root, config) = case(false, true).await;
+    assert_eq!(
+        report
+            .level3
+            .metrics
+            .market_failures
+            .get("checksum_failure"),
+        Some(&1)
+    );
+    assert_eq!(report.level3.metrics.reconnects, 1);
+    assert_eq!(report.level3.events, 1);
+    // Strict replay retains the bad checksum; recovery never rewrites failed data.
+    assert!(
+        l3::replay(&config, &root.join("level3.jsonl"), true)
+            .await
+            .is_err()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

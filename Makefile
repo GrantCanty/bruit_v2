@@ -98,3 +98,9 @@ soak-status:
 .PHONY: paired-native-stalls
 paired-native-stalls: build
 	python3 rust/tools/capture_paired_stalls.py --bin-dir "$(FEED_BIN_DIR)" --output "$(OUTPUT)" --seconds $(FEED_SECONDS)
+
+.PHONY: l3-soak
+L3_FLAGS ?=
+L3_DEPTH ?= 100
+l3-soak: build
+	python3 rust/tools/capture_l3.py --bin-dir "$(FEED_BIN_DIR)" --output "$(OUTPUT)" --seconds $(SOAK_SECONDS) --depth $(L3_DEPTH) $(L3_FLAGS)
