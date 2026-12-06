@@ -14,6 +14,12 @@ import subprocess
 import time
 
 
+def progress_counts(metrics):
+    # Missing counters from an older binary remain unknown, not invented zeros.
+    return {key:metrics.get(key) for key in ['messages','stale_events','reconnects','queue_overflows',
+            'stale_exchange_events','stale_local_events','stale_generation_events']}
+
+
 def assess(report, replays):
     checks={}
     for name,payload in [('level3','book_updates'),('trades','trades')]:
@@ -59,7 +65,7 @@ def main():
     manifest={'status':'running','seconds_requested':args.seconds,'depth':args.depth,'symbols':args.symbols,'credentials':'environment only; read-only token request','limits':{'capture_mib_per_feed':args.max_capture_mib,'rss_mib_process':args.max_rss_mib,'log_mib':args.max_log_mib,'startup_seconds':args.startup_timeout_secs}}
     destination=root/'results.json'
     def save():destination.write_text(json.dumps(manifest,indent=2)+'\n')
-    save();child=None;started=time.monotonic();ready=set();peak_rss=0
+    save();child=None;started=time.monotonic();ready=set();peak_rss=0;latest={}
     try:
         command=[str(binary),'--json-logs','--config',str(config),'--duration-secs',str(args.seconds),'--record',str(raw),'collect-l3']
         with (root/'client.json').open('w') as out,(root/'client.log').open('w') as err,(root/'client.log').open() as logs:
@@ -72,6 +78,9 @@ def main():
                     if not line.endswith('\n'):logs.seek(offset);break
                     row=json.loads(line);fields=row.get('fields',{})
                     if fields.get('message')=='L3 capture feed ready':ready.add(fields['feed'])
+                    if fields.get('message')=='L3 capture progress' and fields.get('feed') in ['level3','trade']:
+                        name='trades' if fields['feed']=='trade' else 'level3'
+                        latest[name]=progress_counts(fields)
                     peak_rss=max(peak_rss,fields.get('peak_rss_bytes',0))
                 if peak_rss>args.max_rss_mib*1024**2:raise RuntimeError('collector RSS limit exceeded')
                 for name in ['level3','trades']:
@@ -81,8 +90,8 @@ def main():
                 if elapsed>=args.startup_timeout_secs and ready!={'level3','trade'}:raise RuntimeError('startup readiness timeout; inspect client.log')
                 if elapsed>args.seconds+30:raise RuntimeError('collector shutdown timeout')
                 if elapsed>=next_progress:
-                    manifest.update(elapsed_seconds=elapsed,feeds_ready=sorted(ready),peak_rss_bytes=peak_rss);save()
-                    print('elapsed',round(elapsed),'seconds; feeds ready',','.join(sorted(ready)),flush=True);next_progress=elapsed+60
+                    manifest.update(elapsed_seconds=elapsed,feeds_ready=sorted(ready),peak_rss_bytes=peak_rss,latest_observations=latest);save()
+                    print('elapsed',round(elapsed),'seconds',json.dumps(latest),flush=True);next_progress=elapsed+60
                 time.sleep(1)
         if child.returncode:raise RuntimeError('collector failed; inspect client.log')
         capture_elapsed=time.monotonic()-started
@@ -90,6 +99,9 @@ def main():
             if (raw/(name+'.jsonl')).stat().st_size>args.max_capture_mib*1024**2:raise RuntimeError(name+' final capture exceeds limit')
         if (root/'client.log').stat().st_size>args.max_log_mib*1024**2:raise RuntimeError('final log exceeds limit')
         report=json.loads((root/'client.json').read_text())
+        latest={name:progress_counts(report[name]['metrics']) for name in ['level3','trades']}
+        manifest['latest_observations']=latest
+        print('elapsed',round(capture_elapsed),'seconds (final)',json.dumps(latest),flush=True)
         usage=report.get('process_resources')
         if usage and usage['peak_rss_bytes']>args.max_rss_mib*1024**2:raise RuntimeError('final collector RSS exceeds limit')
         manifest['status']='captured';save();replays={}
@@ -106,7 +118,7 @@ def main():
         manifest['status']='completed';manifest['elapsed_seconds']=time.monotonic()-started;save()
         print('completed',destination,'integrity accepted',manifest['integrity_accepted'],'freshness accepted',manifest['freshness_accepted'],flush=True)
     except BaseException as error:
-        manifest.update(status='interrupted' if isinstance(error,KeyboardInterrupt) else 'failed',error=str(error),elapsed_seconds=time.monotonic()-started);save();raise
+        manifest.update(status='interrupted' if isinstance(error,KeyboardInterrupt) else 'failed',error=str(error),elapsed_seconds=time.monotonic()-started,latest_observations=latest);save();raise
     finally:
         if child is not None and child.poll() is None:
             child.send_signal(signal.SIGINT)

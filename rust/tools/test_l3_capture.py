@@ -6,10 +6,17 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from capture_l3 import assess
+from capture_l3 import assess, progress_counts
 
 
 class L3CaptureTests(unittest.TestCase):
+    def test_progress_preserves_stale_reasons_and_unknown_counters(self):
+        counters=progress_counts({'messages':123,'stale_events':4,'stale_exchange_events':3,'stale_local_events':1,'stale_generation_events':0,'reconnects':2,'queue_overflows':5})
+        self.assertEqual(counters['stale_events'],4)
+        self.assertEqual(counters['stale_exchange_events']+counters['stale_local_events']+counters['stale_generation_events'],4)
+        self.assertEqual(counters['queue_overflows'],5)
+        self.assertIsNone(progress_counts({'messages':1})['queue_overflows'])
+
     def test_missing_credentials_fail_before_creating_output(self):
         with tempfile.TemporaryDirectory() as directory:
             output=Path(directory)/'capture';env=os.environ.copy()

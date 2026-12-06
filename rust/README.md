@@ -921,6 +921,14 @@ In Colab the equivalent cell, after entering the credentials, is:
 
 Outputs:
 
+During collection, the runner prints per-feed `messages`, `stale_events`,
+`reconnects`, `queue_overflows`, and the three stale-reason counters every
+60 seconds, using the latest five-second native samples. Feed labels are
+`level3` and `trades`, rather than the L2 pair's `a` and `b`. An additional
+`(final)` progress line uses exact shutdown counters before replay begins.
+These observations are also retained in `results.json` as `latest_observations`.
+Counters unavailable from older binaries are reported as `null`.
+
 * `client.json`: separate `level3` and `trades` counters, probe traces and
   process resource summary. `events` counts payloads accepted as fresh; stale
   events still update the book and remain in the capture.
