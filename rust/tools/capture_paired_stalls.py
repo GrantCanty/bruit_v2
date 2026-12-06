@@ -23,18 +23,23 @@ def check_startup(latest, elapsed, deadline):
         raise RuntimeError('startup readiness timeout: '+', '.join(missing)+' never validated all configured books; inspect connection failures before rerunning')
 
 
-def main():
+def parse_args(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,required=True)
-    parser.add_argument('--seconds',type=int,default=1800)
+    parser.add_argument('--seconds',type=int,default=1800,help='capture duration in seconds (minimum 10; no duration upper limit)')
     parser.add_argument('--bin-dir',type=Path,default=Path(__file__).resolve().parents[1]/'target/release')
     parser.add_argument('--max-capture-mib',type=int,default=2048)
     parser.add_argument('--max-rss-mib',type=int,default=512)
     parser.add_argument('--gap-ms',type=int,default=2000)
     parser.add_argument('--startup-timeout-secs',type=int,default=60)
-    args=parser.parse_args()
-    if not 10<=args.seconds<=3600 or min(args.max_capture_mib,args.max_rss_mib,args.gap_ms,args.startup_timeout_secs)<=0:
-        parser.error('seconds 10..3600 and positive limits required')
+    args=parser.parse_args(argv)
+    if args.seconds<10 or min(args.max_capture_mib,args.max_rss_mib,args.gap_ms,args.startup_timeout_secs)<=0:
+        parser.error('seconds >=10 and positive limits required')
+    return args
+
+
+def main():
+    args=parse_args()
     root=args.output.resolve();root.mkdir();binary=args.bin_dir.resolve()/'bruit'
     manifest={'status':'running','seconds_requested':args.seconds,'started_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
               'binary_sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'clients':[],

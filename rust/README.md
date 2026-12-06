@@ -806,6 +806,14 @@ freshness guard:
 make paired-native-stalls OUTPUT=/tmp/bruit-paired-new FEED_SECONDS=1800
 ```
 
+Durations of at least 10 seconds are accepted without a one-hour upper limit;
+for example, `FEED_SECONDS=43200` requests 12 hours. Resource limits still apply:
+the defaults are 2 GiB of raw capture and 512 MiB peak RSS per client, plus
+32 MiB of logs per client. For larger captures, invoke
+`rust/tools/capture_paired_stalls.py` directly with `--max-capture-mib` and
+`--max-rss-mib` as appropriate. Leave disk headroom for the post-capture SQLite
+analysis. Probe traces still use the client's bounded diagnostic storage.
+
 The directory must be new. Each connection records raw frames, periodic metrics,
 and timestamped protocol ping events at one-second intervals. No credentials or
 real orders are used. Memory traces contain startup/probes only:

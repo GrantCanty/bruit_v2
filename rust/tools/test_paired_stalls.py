@@ -6,7 +6,9 @@ import sys
 import tempfile
 import unittest
 from analyze_paired_stalls import analyze, probe_window
-from capture_paired_stalls import check_startup
+from capture_paired_stalls import check_startup, parse_args
+from contextlib import redirect_stderr
+import io
 
 
 def write_stream(root,name,walls,heartbeats=False,duplicate=False,clock_step=False):
@@ -33,6 +35,14 @@ def write_stream(root,name,walls,heartbeats=False,duplicate=False,clock_step=Fal
 
 
 class PairedStallTests(unittest.TestCase):
+    def test_long_durations_are_allowed_and_resource_validation_remains(self):
+        for seconds in [10,3601,43200,86400]:
+            self.assertEqual(parse_args(['--output','unused','--seconds',str(seconds)]).seconds,seconds)
+        for option,value in [('--seconds','9'),('--max-capture-mib','0'),('--max-rss-mib','-1'),('--gap-ms','0'),('--startup-timeout-secs','0')]:
+            with self.subTest(option=option), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                parse_args(['--output','unused',option,value])
+            self.assertEqual(error.exception.code,2)
+
     def test_runner_stops_unready_children_and_retains_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);binary=root/'bin';binary.mkdir()
