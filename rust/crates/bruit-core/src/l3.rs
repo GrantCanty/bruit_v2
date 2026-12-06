@@ -60,7 +60,8 @@ pub struct Order {
     pub id: String,
     pub price: Decimal,
     pub quantity: Decimal,
-    /// Queue priority, retained on quantity modifications. Ties retain wire order.
+    /// Queue priority, retained on quantity reductions, renewed on increases.
+    /// Ties retain wire order.
     pub priority_at: DateTime<Utc>,
 }
 type Levels = BTreeMap<Decimal, Vec<Order>>;
@@ -267,8 +268,19 @@ impl OrderBook {
                     if wire.order_qty.is_zero() {
                         return Err(Error::InvalidLevel);
                     }
-                    orders[i].price = wire.limit_price; // Preserve wire decimal scale.
-                    orders[i].quantity = wire.order_qty;
+                    // Atomic quantity increases lose priority even though the
+                    // order ID and price stay the same. Reductions/partial fills
+                    // retain priority. Never treat every modify as a fill.
+                    if wire.order_qty > orders[i].quantity {
+                        let mut order = orders.remove(i);
+                        order.price = wire.limit_price;
+                        order.quantity = wire.order_qty;
+                        order.priority_at = wire.timestamp;
+                        orders.push(order);
+                    } else {
+                        orders[i].price = wire.limit_price; // Preserve wire decimal scale.
+                        orders[i].quantity = wire.order_qty;
+                    }
                 }
                 let empty = orders.is_empty();
                 if empty {
@@ -342,6 +354,71 @@ mod tests {
             Some((1, decimal("0.88968699")))
         );
         assert_eq!(book.best_bid().unwrap().price, decimal("44939.4"));
+    }
+    #[test]
+    fn captured_quantity_increase_renews_priority_and_matches_exchange_crc() {
+        // Derived pre-update snapshot + unchanged failing update from the
+        // 2026-12-06 Kaggle capture. The old implementation computed 1195144162
+        // rather than the exchange's 47449654 on the second message.
+        let mut book = OrderBook::new("BTC/USD", 100).unwrap();
+        for line in include_str!("../../../fixtures/l3_quantity_increase.jsonl").lines() {
+            book.process(line.as_bytes()).unwrap();
+        }
+        assert_eq!(
+            book.queue_ahead("OH3MEH-EQETN-UZKYFB"),
+            Some((1, decimal("0.96372910")))
+        );
+        let orders = book.orders(Side::Bid, decimal("44355.9")).unwrap();
+        assert_eq!(orders[0].id, "OU3I26-AOPH2-FSRLV3");
+        assert_eq!(orders[1].quantity, decimal("0.00290555"));
+        assert_eq!(
+            orders[1]
+                .priority_at
+                .to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
+            "2026-12-06T03:37:33.332740262Z"
+        );
+    }
+    #[test]
+    fn quantity_increase_moves_back_but_subsequent_reduction_does_not_restore_priority() {
+        let mut book = seed();
+        book.process(
+            message(
+                "update",
+                &[order("\"event\":\"add\",", "other", "100.0", "1.00", 30)],
+                &[],
+                concat!("1010100", "1000100", "1000100"),
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        book.process(
+            message(
+                "update",
+                &[order("\"event\":\"modify\",", "b", "100.0", "2.00", 40)],
+                &[],
+                concat!("1010100", "1000100", "1000200"),
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(book.queue_ahead("b"), Some((1, decimal("1.00"))));
+        book.process(
+            message(
+                "update",
+                &[order("\"event\":\"modify\",", "b", "100.0", "0.50", 50)],
+                &[],
+                concat!("1010100", "1000100", "100050"),
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(book.queue_ahead("b"), Some((1, decimal("1.00"))));
+        assert_eq!(
+            book.orders(Side::Bid, decimal("100.0")).unwrap()[1]
+                .priority_at
+                .timestamp_subsec_nanos(),
+            40
+        );
     }
     #[test]
     fn additions_use_original_priority_modifications_keep_queue_and_delete_is_unclassified() {

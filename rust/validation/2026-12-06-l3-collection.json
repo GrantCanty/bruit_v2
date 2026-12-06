@@ -19,7 +19,7 @@
   "tested_cases": [
     "Published checksum and trailing decimal zeros",
     "Original timestamp insertion and queue-ahead quantity",
-    "Quantity modification preserves priority",
+    "Quantity reduction preserves priority (quantity increases were not covered at this validation stage)",
     "Price amend via delete/add across separate messages",
     "Boundary trimming and old orders re-entering depth",
     "Bad CRC/unknown ID invalidates until snapshot",
@@ -64,5 +64,6 @@
     "https://docs.kraken.com/api-reference/trading/get-websockets-token",
     "https://docs.kraken.com/exchange/guides/general/colocation"
   ],
-  "git_operations": "None; source changes remain for user review/synchronization"
+  "git_operations": "None; source changes remain for user review/synchronization",
+  "followup": "2026-12-06-l3-quantity-priority-fix.json: native capture exposed quantity-increase queue-priority bug; corrected with capture-derived regression."
 }

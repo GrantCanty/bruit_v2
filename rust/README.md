@@ -948,7 +948,9 @@ strategy consumer queue in this collector. The bounded recording queue remains
 fatal on overflow, rather than silently dropping data.
 
 L3 `add` events can be old orders entering the subscribed depth; they preserve
-their original queue timestamp. Quantity modifications preserve queue position.
+their original queue timestamp. Quantity reductions preserve queue position;
+quantity increases move the existing order to the back of its price queue and
+renew its priority timestamp (Kraken atomic amend rules).
 An order leaving the subscribed depth is removed locally, not labeled cancelled.
 A `delete` can be a cancellation **or** full execution. The feeds do not establish
 an exact cross-stream causal match; trades are retained for subsequent research,
