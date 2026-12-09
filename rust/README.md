@@ -959,6 +959,10 @@ L3 `add` events can be old orders entering the subscribed depth; they preserve
 their original queue timestamp. Quantity reductions preserve queue position;
 quantity increases move the existing order to the back of its price queue and
 renew its priority timestamp (Kraken atomic amend rules).
+A captured same-quantity `modify` with an advanced order timestamp also renews
+priority. The 2026-12-07 regression verifies this against the exchange checksum;
+the visible event does not establish whether the underlying order is an iceberg.
+Same-quantity/same-timestamp modifies retain their position.
 An order leaving the subscribed depth is removed locally, not labeled cancelled.
 A `delete` can be a cancellation **or** full execution. The feeds do not establish
 an exact cross-stream causal match; trades are retained for subsequent research,

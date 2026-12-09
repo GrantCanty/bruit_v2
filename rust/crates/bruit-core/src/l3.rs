@@ -60,7 +60,8 @@ pub struct Order {
     pub id: String,
     pub price: Decimal,
     pub quantity: Decimal,
-    /// Queue priority, retained on quantity reductions, renewed on increases.
+    /// Queue priority, retained on quantity reductions, renewed on increases
+    /// and same-quantity modifies carrying a later order timestamp.
     /// Ties retain wire order.
     pub priority_at: DateTime<Utc>,
 }
@@ -268,10 +269,16 @@ impl OrderBook {
                     if wire.order_qty.is_zero() {
                         return Err(Error::InvalidLevel);
                     }
-                    // Atomic quantity increases lose priority even though the
-                    // order ID and price stay the same. Reductions/partial fills
-                    // retain priority. Never treat every modify as a fill.
-                    if wire.order_qty > orders[i].quantity {
+                    // Quantity increases lose priority. A same-quantity modify
+                    // with a later order timestamp can also renew priority, as
+                    // demonstrated by the captured CRC regression (consistent
+                    // with an iceberg reload). Visible size alone cannot reveal
+                    // hidden order state. Reductions retain priority; a repeated
+                    // same-size/same-time modify must not move the order.
+                    let renew_priority = wire.order_qty > orders[i].quantity
+                        || (wire.order_qty == orders[i].quantity
+                            && wire.timestamp > orders[i].priority_at);
+                    if renew_priority {
                         let mut order = orders.remove(i);
                         order.price = wire.limit_price;
                         order.quantity = wire.order_qty;
@@ -377,6 +384,55 @@ mod tests {
                 .to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
             "2026-12-06T03:37:33.332740262Z"
         );
+    }
+    #[test]
+    fn captured_same_quantity_modify_renews_priority_and_matches_exchange_crc() {
+        // Derived top-10 pre-update snapshot + original message at record 7258
+        // of the 2026-12-07 generation-1 capture; see fixture provenance.
+        let mut book = OrderBook::new("BTC/USD", 100).unwrap();
+        for line in include_str!("../../../fixtures/l3_same_quantity_repriority.jsonl").lines() {
+            book.process(line.as_bytes()).unwrap();
+        }
+        let orders = book.orders(Side::Ask, decimal("46187.6")).unwrap();
+        assert_eq!(orders[0].id, "OXJVEE-PBIQS-NT5CPI");
+        assert_eq!(orders[1].id, "OXBBXD-ZSKPL-7A6YQM");
+        assert_eq!(orders[1].quantity, decimal("0.00075000"));
+        assert_eq!(
+            book.queue_ahead("OXBBXD-ZSKPL-7A6YQM"),
+            Some((1, decimal("0.10811047")))
+        );
+        assert_eq!(
+            orders[1]
+                .priority_at
+                .to_rfc3339_opts(chrono::SecondsFormat::Nanos, true),
+            "2026-12-07T01:20:45.640847224Z"
+        );
+    }
+    #[test]
+    fn same_quantity_same_timestamp_modify_keeps_queue_position() {
+        let mut book = seed();
+        book.process(
+            message(
+                "update",
+                &[order("\"event\":\"add\",", "other", "100.0", "2.00", 30)],
+                &[],
+                "101010010001001000200",
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        book.process(
+            message(
+                "update",
+                &[order("\"event\":\"modify\",", "b", "100.0", "1.00", 20)],
+                &[],
+                "101010010001001000200",
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(book.queue_ahead("b"), Some((0, Decimal::ZERO)));
+        assert_eq!(book.queue_ahead("other"), Some((1, decimal("1.00"))));
     }
     #[test]
     fn quantity_increase_moves_back_but_subsequent_reduction_does_not_restore_priority() {

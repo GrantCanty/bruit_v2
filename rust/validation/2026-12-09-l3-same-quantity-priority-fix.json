@@ -1,0 +1,78 @@
+{
+  "status": "First longer-run checksum failure reproduced and fixed; full supplied generation-1 extract passes offline replay; remaining generations and fresh native acceptance pending",
+  "date": "2026-12-09",
+  "input": {
+    "compressed_capture": "level3-generation1.jsonl.gz",
+    "compressed_sha256": "9968f30896870660bcb3a782e7a5c02ba83bac79b97f116f35599936a62ddba1",
+    "decompressed_sha256": "a0202c4d0dc6eb45bde098cb5ad8521a8fdf9611c94689d5d0f722f033416151",
+    "decompressed_bytes": 3320874,
+    "records": 7259,
+    "original_unchanged": true,
+    "configuration": "BTC/USD and ETH/USD; depth 100. Original config.toml was not supplied; replay configuration inferred from known run depth and observed symbols."
+  },
+  "first_failure": {
+    "record": 7258,
+    "generation": 1,
+    "symbol": "BTC/USD",
+    "message_timestamp": "2026-12-07T01:20:45.640847224Z",
+    "log_timestamp": "2026-12-07T01:20:45.693305Z",
+    "order_id": "OXBBXD-ZSKPL-7A6YQM",
+    "side": "ask",
+    "price": "46187.6",
+    "previous_quantity": "0.00075000",
+    "new_quantity": "0.00075000",
+    "previous_priority_timestamp": "2026-12-07T01:20:45.535226644Z",
+    "competing_order_id": "OXJVEE-PBIQS-NT5CPI",
+    "competing_order_quantity": "0.10811047",
+    "competing_order_timestamp": "2026-12-07T01:20:45.624309378Z",
+    "exchange_checksum": 3169324550,
+    "old_client_checksum": 355950136,
+    "previous_valid_checksum": 355950136
+  },
+  "established_cause": "The client renewed priority only when visible quantity increased. This same-quantity modify advances the order timestamp and renews queue position. Keeping its old position reproduces the exact live mismatch; placing it behind the competing ask matches the exchange CRC.",
+  "fix": "Preserve existing increase handling; additionally renew priority when quantity is unchanged and the order timestamp advances. Reductions retain priority, and same-quantity/same-timestamp modifies retain position. Checksums, freshness and fail-closed invalidation remain enabled and unchanged.",
+  "interpretation_limit": "Consistent with an iceberg reload, documented by Kraken to join the back of the price queue. Visible L3 data does not prove hidden-order identity or the exact exchange action; no execution/cancellation/iceberg label is inferred.",
+  "regression": {
+    "fixture": "rust/fixtures/l3_same_quantity_repriority.jsonl",
+    "provenance": "rust/fixtures/l3_same_quantity_repriority.md",
+    "bytes": 3323,
+    "sha256": "2054e80b91df5eccdf0495b4a3af178f52fdde22a2e3bdb650e45223b28777f7",
+    "old_implementation": "New capture-derived test fails with expected3169324550 / actual355950136 before the production-code change.",
+    "fixed_implementation": "Test passes and asserts queue order, quantity ahead, unchanged visible quantity and renewed nanosecond timestamp.",
+    "additional_coverage": "Same-quantity/same-timestamp no-op does not reorder; existing quantity-increase, reduction, price-amend, re-entry and invalidation cases still pass."
+  },
+  "verification": {
+    "focused_l3_tests_passed": 9,
+    "workspace_rust_tests_passed": 87,
+    "workspace_rust_tests_failed": 0,
+    "python_tests_passed": 45,
+    "make_check": "passed; formatting and workspace/all-target Clippy with warnings denied",
+    "release_build": "passed",
+    "release_binary_sha256": "f53d9e732127faa57140bfa113d464b591d10d6902c2e19bc1bf233aff2e7b29",
+    "fixed_release_replay_exit": 0,
+    "fixed_release_replay_events": 7246,
+    "fixed_release_replay_messages": 7257,
+    "fixed_release_replay_records": 7259,
+    "peak_visible_orders": 476,
+    "independent_check": "Temporary Decimal-only Python reconstruction reproduced the original CRC mismatch and matched all supplied messages when same-size timestamp renewal was applied. No wire decimals passed through binary floating point."
+  },
+  "remaining": [
+    "The error list contains 17 checksum failures and one transport error; only the first checksum failure's generation was supplied and verified.",
+    "Replay the full retained capture on Kaggle with the corrected rebuilt binary; do not download 11 GB to the hotspot or overwrite the original capture/reports.",
+    "No fresh live pilot, benchmark, cloud replay or full-duration acceptance was performed in this fix session. The original failed run remains failed.",
+    "Transport failure and stale exchange-age observations are separate issues and are not claimed fixed."
+  ],
+  "remote_reproduction": {
+    "working_directory": "/kaggle/working/bruit_v2 (must contain corrected source and existing Rust toolchain/dependencies)",
+    "credentials": "No Kraken credentials or network capture required for replay.",
+    "build": "cargo build --locked --release --manifest-path rust/Cargo.toml -p bruit-client --bin bruit",
+    "replay": "rust/target/release/bruit --config /kaggle/input/notebooks/grantcanty1/bruit-network-conn/bruit_v2/rust/validation/captures/l3/config.toml replay-l3 /kaggle/input/notebooks/grantcanty1/bruit-network-conn/bruit_v2/rust/validation/captures/l3/raw/level3.jsonl > /kaggle/working/l3-fixed-replay.json 2> /kaggle/working/l3-fixed-replay.log",
+    "resources": "Streaming read of existing capture; no copy of raw data or new market collection. Use unused output filenames and check free working-disk space for build artifacts. Replay stops at the next unresolved error."
+  },
+  "references": [
+    "https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/level3",
+    "https://docs.kraken.com/exchange/guides/websockets/l3-checksum-v2",
+    "https://docs.kraken.com/exchange/guides/general/amends#iceberg-order-types"
+  ],
+  "git_operations": "None"
+}
