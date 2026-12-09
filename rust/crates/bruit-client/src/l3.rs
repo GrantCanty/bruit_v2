@@ -2,7 +2,7 @@
 //! No order submission, no inferred cancellation/fill labels, no historical reordering.
 use crate::{
     config::Config,
-    error::{Error, MarketFailure, Result},
+    error::{Error, MarketFailure, Result, TransportDiagnostics},
     market::{self, MarketView},
     metrics::{Metrics, Snapshot},
     recording::{Record, Recorder},
@@ -49,6 +49,178 @@ pub struct FeedReport {
     pub latency_trace: Option<Vec<crate::latency::Sample>>,
     pub capture_path: Option<PathBuf>,
     pub peak_visible_orders: usize,
+    pub failure_details: Vec<SessionFailure>,
+    pub failure_details_omitted: u64,
+}
+
+const MAX_FAILURE_DETAILS: usize = 64;
+
+/// Failure-only context. All strings are local fixed categories; peer-provided
+/// text, close reasons, URLs, headers, payloads and authentication are excluded.
+#[derive(Debug, Serialize)]
+pub struct SessionFailure {
+    pub generation: u64,
+    pub failed_ms: u64,
+    pub failure_reason: String,
+    pub operation: &'static str,
+    pub websocket_established: bool,
+    pub session_became_ready: bool,
+    pub session_elapsed_ms: u64,
+    pub peer_addr: Option<std::net::SocketAddr>,
+    pub local_port: Option<u16>,
+    pub frames_received: u64,
+    pub text_frames_received: u64,
+    pub text_bytes_received: u64,
+    pub data_frames_received: u64,
+    pub last_frame_kind: Option<&'static str>,
+    pub last_frame_age_ms: Option<u64>,
+    pub last_text_age_ms: Option<u64>,
+    pub last_data_age_ms: Option<u64>,
+    pub last_pong_age_ms: Option<u64>,
+    pub last_matching_pong_age_ms: Option<u64>,
+    pub last_ping_age_ms: Option<u64>,
+    pub last_ping_rtt_ns: Option<u64>,
+    pub pending_ping_sequence: Option<u64>,
+    pub pending_ping_age_ms: Option<u64>,
+    pub ping_timeouts: u64,
+    pub close_code: Option<u16>,
+    pub close_reason_bytes: Option<usize>,
+    pub transport: TransportDiagnostics,
+    pub process_resources: Option<crate::resources::ProcessResources>,
+}
+
+struct SessionDiagnostics {
+    started: Instant,
+    operation: &'static str,
+    websocket_established: bool,
+    ready: bool,
+    peer_addr: Option<std::net::SocketAddr>,
+    local_port: Option<u16>,
+    frames: u64,
+    texts: u64,
+    text_bytes: u64,
+    data_frames: u64,
+    last_frame_kind: Option<&'static str>,
+    last_frame: Option<Instant>,
+    last_text: Option<Instant>,
+    last_data: Option<Instant>,
+    last_pong: Option<Instant>,
+    last_matching_pong: Option<Instant>,
+    last_ping: Option<Instant>,
+    last_ping_rtt_ns: Option<u64>,
+    pending_ping: Option<(u64, Instant)>,
+    ping_timeouts: u64,
+    close_code: Option<u16>,
+    close_reason_bytes: Option<usize>,
+}
+
+impl SessionDiagnostics {
+    fn new(started: Instant) -> Self {
+        Self {
+            started,
+            operation: "starting",
+            websocket_established: false,
+            ready: false,
+            peer_addr: None,
+            local_port: None,
+            frames: 0,
+            texts: 0,
+            text_bytes: 0,
+            data_frames: 0,
+            last_frame_kind: None,
+            last_frame: None,
+            last_text: None,
+            last_data: None,
+            last_pong: None,
+            last_matching_pong: None,
+            last_ping: None,
+            last_ping_rtt_ns: None,
+            pending_ping: None,
+            ping_timeouts: 0,
+            close_code: None,
+            close_reason_bytes: None,
+        }
+    }
+
+    fn observe_frame(&mut self, frame: &Message, now: Instant) {
+        self.frames += 1;
+        self.last_frame = Some(now);
+        self.last_frame_kind = Some(match frame {
+            Message::Text(text) => {
+                self.texts += 1;
+                self.text_bytes += text.len() as u64;
+                self.last_text = Some(now);
+                "text"
+            }
+            Message::Ping(_) => "ping",
+            Message::Pong(_) => {
+                self.last_pong = Some(now);
+                "pong"
+            }
+            Message::Close(close) => {
+                if let Some(close) = close {
+                    self.close_code = Some(close.code.into());
+                    self.close_reason_bytes = Some(close.reason.len());
+                }
+                "close"
+            }
+            _ => "unsupported",
+        });
+    }
+
+    fn failure(
+        &self,
+        generation: u64,
+        reason: MarketFailure,
+        error: &Error,
+        now: Instant,
+    ) -> SessionFailure {
+        let age = |then: Option<Instant>| {
+            then.map(|then| elapsed_ms(now.saturating_duration_since(then)))
+        };
+        SessionFailure {
+            generation,
+            failed_ms: market::now_ms(),
+            failure_reason: reason.to_string(),
+            operation: self.operation,
+            websocket_established: self.websocket_established,
+            session_became_ready: self.ready,
+            session_elapsed_ms: elapsed_ms(now.saturating_duration_since(self.started)),
+            peer_addr: self.peer_addr,
+            local_port: self.local_port,
+            frames_received: self.frames,
+            text_frames_received: self.texts,
+            text_bytes_received: self.text_bytes,
+            data_frames_received: self.data_frames,
+            last_frame_kind: self.last_frame_kind,
+            last_frame_age_ms: age(self.last_frame),
+            last_text_age_ms: age(self.last_text),
+            last_data_age_ms: age(self.last_data),
+            last_pong_age_ms: age(self.last_pong),
+            last_matching_pong_age_ms: age(self.last_matching_pong),
+            last_ping_age_ms: age(self.last_ping),
+            last_ping_rtt_ns: self.last_ping_rtt_ns,
+            pending_ping_sequence: self.pending_ping.map(|p| p.0),
+            pending_ping_age_ms: age(self.pending_ping.map(|p| p.1)),
+            ping_timeouts: self.ping_timeouts,
+            close_code: self.close_code,
+            close_reason_bytes: self.close_reason_bytes,
+            transport: error.transport_diagnostics(),
+            process_resources: crate::resources::snapshot(),
+        }
+    }
+}
+
+fn elapsed_ms(duration: Duration) -> u64 {
+    duration.as_millis().min(u64::MAX as u128) as u64
+}
+
+fn retain_failure(details: &mut Vec<SessionFailure>, omitted: &mut u64, failure: SessionFailure) {
+    if details.len() < MAX_FAILURE_DETAILS {
+        details.push(failure);
+    } else {
+        *omitted += 1;
+    }
 }
 #[derive(Serialize)]
 pub struct Report {
@@ -324,6 +496,8 @@ async fn feed(
     let mut generation = 0u64;
     let mut attempts = 0u32;
     let mut outcome = Ok(());
+    let mut failure_details = Vec::new();
+    let mut failure_details_omitted = 0;
     while !stop.is_cancelled() {
         generation += 1;
         processor.invalidate();
@@ -332,6 +506,7 @@ async fn feed(
             .fetch_add(1, Ordering::Relaxed);
         metrics.market_ready.store(false, Ordering::Relaxed);
         let started = Instant::now();
+        let mut diagnostics = SessionDiagnostics::new(started);
         if let Some(r) = &recorder
             && let Err(e) = r.push(Record::Connected {
                 generation,
@@ -350,6 +525,7 @@ async fn feed(
             &mut processor,
             recorder.as_ref(),
             generation,
+            &mut diagnostics,
         )
         .await;
         processor.invalidate();
@@ -371,13 +547,34 @@ async fn feed(
             Ok(()) => break,
             Err(error) => {
                 let reason = error.market_failure();
-                let transport = error.transport_diagnostics();
+                let failure = diagnostics.failure(generation, reason, &error, Instant::now());
+                let transport = &failure.transport;
+                let error_message = match &error {
+                    Error::Io(_) => "I/O failure".to_owned(),
+                    _ => error.to_string(),
+                };
                 metrics.market_failure(reason);
-                tracing::warn!(feed=kind.name(),failure_reason=%reason,error=%error,generation,
+                tracing::warn!(feed=kind.name(),failure_reason=%reason,error=%error_message,generation,
                     transport_kind=transport.kind,transport_detail=transport.detail,
                     io_kind=?transport.io_kind,os_error=transport.os_error,http_status=transport.http_status,
-                    session_elapsed_ms=started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                    message_size_bytes=transport.message_size_bytes,message_limit_bytes=transport.message_limit_bytes,
+                    source_chain_truncated=transport.source_chain_truncated,
+                    session_elapsed_ms=failure.session_elapsed_ms,operation=failure.operation,
+                    websocket_established=failure.websocket_established,session_became_ready=failure.session_became_ready,
+                    peer_addr=?failure.peer_addr,local_port=failure.local_port,
+                    frames_received=failure.frames_received,data_frames_received=failure.data_frames_received,
+                    text_frames_received=failure.text_frames_received,text_bytes_received=failure.text_bytes_received,
+                    last_frame_kind=failure.last_frame_kind,last_frame_age_ms=failure.last_frame_age_ms,
+                    last_text_age_ms=failure.last_text_age_ms,last_data_age_ms=failure.last_data_age_ms,
+                    last_pong_age_ms=failure.last_pong_age_ms,last_matching_pong_age_ms=failure.last_matching_pong_age_ms,
+                    last_ping_age_ms=failure.last_ping_age_ms,last_ping_rtt_ns=failure.last_ping_rtt_ns,pending_ping_sequence=failure.pending_ping_sequence,
+                    pending_ping_age_ms=failure.pending_ping_age_ms,ping_timeouts=failure.ping_timeouts,
+                    close_code=failure.close_code,close_reason_bytes=failure.close_reason_bytes,
+                    peak_rss_bytes=failure.process_resources.as_ref().map(|r|r.peak_rss_bytes),
+                    user_cpu_us=failure.process_resources.as_ref().map(|r|r.user_cpu_us),
+                    system_cpu_us=failure.process_resources.as_ref().map(|r|r.system_cpu_us),
                     "L3 collection session failed");
+                retain_failure(&mut failure_details, &mut failure_details_omitted, failure);
                 if matches!(
                     error,
                     Error::Exchange(_) | Error::Config(_) | Error::Task(_)
@@ -409,6 +606,8 @@ async fn feed(
         latency_trace: metrics.latency_trace.take(),
         capture_path: path,
         peak_visible_orders: processor.peak_orders,
+        failure_details,
+        failure_details_omitted,
     })
 }
 
@@ -422,9 +621,11 @@ async fn connected(
     processor: &mut Processor,
     recorder: Option<&Recorder>,
     generation: u64,
+    diagnostics: &mut SessionDiagnostics,
 ) -> Result<()> {
     let started = Instant::now();
     let token = if matches!(kind, Feed::Book) {
+        diagnostics.operation = "token_request";
         let value = tokio::select! {_=stop.cancelled()=>return Ok(()),r=rest.ok_or_else(||Error::Config("L3 credentials missing".into()))?.private("GetWebSocketsToken",vec![])=>r?};
         Some(
             value["token"]
@@ -440,18 +641,28 @@ async fn connected(
     } else {
         &config.websocket_url
     };
+    diagnostics.operation = "connect";
     let dial = tokio_tungstenite::connect_async_with_config(
         url,
         Some(WebSocketConfig::default().max_message_size(Some(64 * 1024 * 1024))),
         config.tcp_nodelay,
     );
     let (mut socket, _) = tokio::select! {_=stop.cancelled()=>return Ok(()),r=timeout(Duration::from_millis(config.idle_timeout_ms),dial)=>r.map_err(|_|Error::from(MarketFailure::ConnectTimeout))??};
+    diagnostics.websocket_established = true;
+    diagnostics.peer_addr = socket.get_ref().get_ref().peer_addr().ok();
+    diagnostics.local_port = socket
+        .get_ref()
+        .get_ref()
+        .local_addr()
+        .ok()
+        .map(|addr| addr.port());
     let mut params =
         json!({"channel":kind.name(),"symbol":config.symbols,"snapshot":matches!(kind,Feed::Book)});
     if let Some(token) = token {
         params["token"] = json!(token);
         params["depth"] = json!(config.depth);
     }
+    diagnostics.operation = "subscribe";
     timeout(
         Duration::from_millis(config.idle_timeout_ms),
         socket.send(Message::Text(
@@ -472,6 +683,7 @@ async fn connected(
     let mut sequence = 0u64;
     let mut outstanding: Option<(u64, Vec<u8>, Instant)> = None;
     loop {
+        diagnostics.operation = "read_frame";
         let idle = last_activity + Duration::from_millis(config.idle_timeout_ms);
         let deadline = if ready {
             idle
@@ -485,10 +697,13 @@ async fn connected(
             },
             _=log.tick()=>{tracing::info!(feed=kind.name(),messages=metrics.messages.load(Ordering::Relaxed),events=processor.events,stale_events=metrics.stale_events.load(Ordering::Relaxed),stale_exchange_events=metrics.stale_exchange_events.load(Ordering::Relaxed),stale_local_events=metrics.stale_local_events.load(Ordering::Relaxed),stale_generation_events=metrics.stale_generation_events.load(Ordering::Relaxed),reconnects=metrics.reconnects.load(Ordering::Relaxed),queue_overflows=metrics.queue_overflows.load(Ordering::Relaxed),peak_rss_bytes=crate::resources::snapshot().map_or(0,|r|r.peak_rss_bytes),"L3 capture progress");continue;},
             _=async {if config.latency_probe_interval_ms==0 {std::future::pending::<()>().await;}else{tokio::time::sleep_until(probe).await;}}=>{
-                if let Some((seq,_,_))=outstanding.take(){metrics.latency_trace.push(crate::latency::Sample::PingTimeout{generation,sequence:seq,offset_ns:crate::latency::ns(started.elapsed()),wall_ms:market::now_ms()})?;}
+                diagnostics.operation="ping_trace";
+                if let Some((seq,_,_))=outstanding.take(){diagnostics.ping_timeouts+=1;diagnostics.pending_ping=None;metrics.latency_trace.push(crate::latency::Sample::PingTimeout{generation,sequence:seq,offset_ns:crate::latency::ns(started.elapsed()),wall_ms:market::now_ms()})?;}
                 sequence+=1;let payload=[generation.to_be_bytes(),sequence.to_be_bytes()].concat();
                 metrics.latency_trace.push(crate::latency::Sample::PingSent{generation,sequence,offset_ns:crate::latency::ns(started.elapsed()),wall_ms:market::now_ms()})?;
+                diagnostics.operation="send_ping";
                 let sent=Instant::now();timeout(Duration::from_secs(2),socket.send(Message::Ping(payload.clone().into()))).await.map_err(|_|Error::from(MarketFailure::WriteTimeout))??;
+                diagnostics.last_ping=Some(sent);diagnostics.pending_ping=Some((sequence,sent));
                 outstanding=Some((sequence,payload,sent));probe=tokio::time::Instant::now()+period;continue;
             },
             frame=tokio::time::timeout_at(deadline,socket.next())=>match frame {
@@ -497,13 +712,19 @@ async fn connected(
                 Ok(Some(frame))=>frame?,
             }
         };
+        diagnostics.observe_frame(&frame, Instant::now());
         last_activity = tokio::time::Instant::now();
         match frame {
             Message::Text(text) => {
                 let received = Instant::now();
                 let received_ms = market::now_ms();
+                diagnostics.operation = "decode_header";
                 let header: Header = serde_json::from_str(&text)?;
                 let data = header.channel.as_deref() == Some(kind.name());
+                if data {
+                    diagnostics.last_data = Some(received);
+                    diagnostics.data_frames += 1;
+                }
                 // Authenticated control replies may echo subscription parameters.
                 // Record only a minimal control envelope; data number tokens stay exact.
                 let raw = if data {
@@ -512,6 +733,7 @@ async fn connected(
                     json!({"channel":header.channel,"method":header.method,"success":header.success}).to_string()
                 };
                 if let Some(r) = recorder {
+                    diagnostics.operation = "record_frame";
                     r.push(Record::Message {
                         generation,
                         received_ms,
@@ -520,10 +742,12 @@ async fn connected(
                     })?;
                 }
                 metrics.messages.fetch_add(1, Ordering::Relaxed);
+                diagnostics.operation = "validate_control";
                 if header.success == Some(false) {
                     return Err(Error::Exchange("market-data subscription rejected (server details omitted to protect authentication)".into()));
                 }
                 if data {
+                    diagnostics.operation = "apply_data";
                     processor.apply(
                         text.as_bytes(),
                         received_ms,
@@ -534,6 +758,7 @@ async fn connected(
                         false,
                     )?;
                 } else if header.method.as_deref() == Some("subscribe") {
+                    diagnostics.operation = "decode_control";
                     let value: serde_json::Value = serde_json::from_str(&text)?;
                     if header.success == Some(true)
                         && value["result"]["channel"] == kind.name()
@@ -545,6 +770,7 @@ async fn connected(
                     return Err(Error::Protocol("unexpected L3 collection channel".into()));
                 }
                 if header.channel.as_deref() == Some("status") {
+                    diagnostics.operation = "decode_control";
                     market::decode(text.as_bytes())?;
                 }
                 if !ready
@@ -554,6 +780,7 @@ async fn connected(
                     }
                 {
                     ready = true;
+                    diagnostics.ready = true;
                     metrics
                         .market_sessions_ready
                         .fetch_add(1, Ordering::Relaxed);
@@ -568,6 +795,11 @@ async fn connected(
                     .is_some_and(|(_, expected, _)| expected.as_slice() == payload.as_ref())
                 {
                     let (sequence, _, sent) = outstanding.take().unwrap();
+                    diagnostics.pending_ping = None;
+                    diagnostics.last_matching_pong = Some(Instant::now());
+                    let elapsed_ns = crate::latency::ns(sent.elapsed());
+                    diagnostics.last_ping_rtt_ns = Some(elapsed_ns);
+                    diagnostics.operation = "pong_trace";
                     metrics
                         .latency_trace
                         .push(crate::latency::Sample::PingRtt {
@@ -575,13 +807,14 @@ async fn connected(
                             sequence,
                             offset_ns: crate::latency::ns(started.elapsed()),
                             wall_ms: market::now_ms(),
-                            elapsed_ns: crate::latency::ns(sent.elapsed()),
+                            elapsed_ns,
                             active_at_send: false,
                             active_at_receive: false,
                         })?;
                 }
             }
             Message::Ping(payload) => {
+                diagnostics.operation = "send_pong";
                 timeout(Duration::from_secs(2), socket.send(Message::Pong(payload)))
                     .await
                     .map_err(|_| Error::from(MarketFailure::WriteTimeout))??;
@@ -678,5 +911,65 @@ pub async fn replay(config: &Config, path: &Path, book: bool) -> Result<FeedRepo
         latency_trace: None,
         capture_path: Some(path.into()),
         peak_visible_orders: processor.peak_orders,
+        failure_details: Vec::new(),
+        failure_details_omitted: 0,
     })
+}
+
+#[cfg(test)]
+mod diagnostic_tests {
+    use super::*;
+
+    #[test]
+    fn failure_context_distinguishes_received_pongs_from_a_still_pending_probe() {
+        let now = Instant::now();
+        let mut diagnostics = SessionDiagnostics::new(now - Duration::from_secs(5));
+        diagnostics.operation = "read_frame";
+        diagnostics.observe_frame(
+            &Message::Text("control".into()),
+            now - Duration::from_secs(2),
+        );
+        diagnostics.last_data = Some(now - Duration::from_secs(3));
+        diagnostics.last_ping = Some(now - Duration::from_millis(700));
+        diagnostics.pending_ping = Some((7, now - Duration::from_millis(700)));
+        diagnostics.observe_frame(
+            &Message::Pong(vec![1].into()),
+            now - Duration::from_millis(500),
+        );
+        let failure = diagnostics.failure(2, MarketFailure::EndOfStream, &Error::Disconnected, now);
+        assert_eq!(failure.session_elapsed_ms, 5000);
+        assert_eq!(failure.frames_received, 2);
+        assert_eq!(failure.text_frames_received, 1);
+        assert_eq!(failure.last_frame_kind, Some("pong"));
+        assert_eq!(failure.last_text_age_ms, Some(2000));
+        assert_eq!(failure.last_data_age_ms, Some(3000));
+        assert_eq!(failure.last_pong_age_ms, Some(500));
+        assert_eq!(failure.last_matching_pong_age_ms, None);
+        assert_eq!(failure.last_ping_rtt_ns, None);
+        assert_eq!(failure.pending_ping_sequence, Some(7));
+        assert_eq!(failure.pending_ping_age_ms, Some(700));
+    }
+
+    #[test]
+    fn retained_failure_history_is_bounded_and_reports_omitted_entries() {
+        let diagnostics = SessionDiagnostics::new(Instant::now());
+        let mut details = Vec::new();
+        let mut omitted = 0;
+        for generation in 1..=MAX_FAILURE_DETAILS as u64 + 3 {
+            let failure = diagnostics.failure(
+                generation,
+                MarketFailure::EndOfStream,
+                &Error::Disconnected,
+                Instant::now(),
+            );
+            retain_failure(&mut details, &mut omitted, failure);
+        }
+        assert_eq!(details.len(), MAX_FAILURE_DETAILS);
+        assert_eq!(details[0].generation, 1);
+        assert_eq!(
+            details.last().unwrap().generation,
+            MAX_FAILURE_DETAILS as u64
+        );
+        assert_eq!(omitted, 3);
+    }
 }

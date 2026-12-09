@@ -954,10 +954,36 @@ Counters unavailable from older binaries are reported as `null`.
 
 L3 session-failure warnings now include bounded transport diagnostics: the
 WebSocket category, selected protocol subtype, I/O kind and numeric OS/HTTP codes
-when available, plus elapsed session time. They never format transport URLs,
-headers, bodies or payloads. These distinguish future failures without changing
-reconnect or freshness behavior. Older `WebSocket transport failure` warnings
+when available, plus failed operation, elapsed session time, peer IP/port and local
+port after WebSocket establishment. Operations distinguish the REST token request,
+connection establishment, subscription, read, ping/pong write, frame recording,
+control decoding and data application. `connect` includes DNS/TCP/TLS/HTTP upgrade;
+it is not a measurement of those stages separately.
+
+Each failure also records per-session activity counters, ages of the last complete
+frame/text/data/pong, latest matched-probe RTT, pending probe sequence/age, probe
+timeouts, any numeric peer close code, and process high-water RSS/cumulative CPU.
+Frame ages describe complete messages/control frames returned by the WebSocket
+library, not raw TCP packets or partial frame bytes. Any received pong is distinct
+from a pong matching our outstanding probe. Ages and RTT use monotonic clocks;
+`failed_ms` is the handler's wall timestamp. `session_became_ready` records whether
+that attempt ever became ready, not whether its failed book remains usable.
+
+`client.json` retains the first 64 `failure_details` per feed, with an explicit
+`failure_details_omitted` count thereafter. All failure warnings and aggregate
+counters still occur; this cap does not drop market data or hide failures. A
+normal offline replay has empty failure details because it is not reproducing
+socket activity. Fatal shutdowns may lack a final client report, so retain logs.
+
+New diagnostic fields never format transport URLs, headers, bodies, payloads,
+close reason text or arbitrary nested error strings. Message-size errors retain
+numeric actual/limit sizes. Typed nested I/O inspection is capped at 16 causes;
+an explicit flag records truncation. These fields help distinguish future failures
+without changing reconnect, recording or freshness policy. They do not prove which
+remote server/intermediary caused a reset. Older `WebSocket transport failure` warnings
 cannot supply the missing subtype retroactively. See the
+[failure-context validation](validation/2026-12-09-l3-failure-context.json) for
+local fault coverage and deployment prerequisites, and the
 [seven-hour Kaggle investigation](validation/2026-12-09-kaggle-transport-investigation.md):
 the recorded books replayed, but the original run still failed its strict
 continuity/freshness assessment after two separate recovered transport failures.

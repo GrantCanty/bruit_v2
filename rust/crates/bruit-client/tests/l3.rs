@@ -14,6 +14,12 @@ use tokio_util::sync::CancellationToken;
 
 const TOKEN: &str = "test-token-never-record-this";
 const GOLDEN: &str = include_str!("../../../fixtures/l3_snapshot.json");
+#[derive(Clone, Copy)]
+enum SocketFault {
+    AbruptEof,
+    PeerClose,
+    HandshakeRejected,
+}
 fn snapshot(old: bool) -> String {
     let ms = market::now_ms().saturating_sub(if old { 10_000 } else { 0 });
     let timestamp = chrono::DateTime::from_timestamp_millis(ms as i64)
@@ -42,6 +48,14 @@ async fn mock_rest() -> (String, tokio::task::JoinHandle<()>) {
 }
 
 async fn case(old: bool, corrupt_first: bool) -> (l3::Report, std::path::PathBuf, Config) {
+    case_with_fault(old, corrupt_first, None).await
+}
+
+async fn case_with_fault(
+    old: bool,
+    corrupt_first: bool,
+    fault: Option<SocketFault>,
+) -> (l3::Report, std::path::PathBuf, Config) {
     let root = std::env::temp_dir().join(format!("bruit-l3-{}", uuid::Uuid::new_v4()));
     let books = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let trades = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -62,8 +76,19 @@ async fn case(old: bool, corrupt_first: bool) -> (l3::Report, std::path::PathBuf
         ..Config::default()
     };
     let book_task = tokio::spawn(async move {
-        for i in 0..if corrupt_first { 2 } else { 1 } {
-            let (stream, _) = books.accept().await.unwrap();
+        for i in 0..if corrupt_first || fault.is_some() {
+            2
+        } else {
+            1
+        } {
+            let (mut stream, _) = books.accept().await.unwrap();
+            if i == 0 && matches!(fault, Some(SocketFault::HandshakeRejected)) {
+                // Server-controlled body and headers must not enter diagnostics.
+                let mut request = vec![0; 16384];
+                let _ = stream.read(&mut request).await.unwrap();
+                stream.write_all(format!("HTTP/1.1 403 Forbidden\r\nX-Private: {TOKEN}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{TOKEN}", TOKEN.len()).as_bytes()).await.unwrap();
+                continue;
+            }
             let mut socket = accept_async(stream).await.unwrap();
             let subscription = socket.next().await.unwrap().unwrap();
             let value: serde_json::Value =
@@ -81,6 +106,19 @@ async fn case(old: bool, corrupt_first: bool) -> (l3::Report, std::path::PathBuf
             socket.send(Message::Text(raw.into())).await.unwrap();
             if corrupt_first && i == 0 {
                 continue;
+            }
+            if i == 0 {
+                match fault {
+                    Some(SocketFault::AbruptEof) => continue,
+                    Some(SocketFault::PeerClose) => {
+                        socket.send(Message::Close(Some(tokio_tungstenite::tungstenite::protocol::CloseFrame {
+                            code: tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Away,
+                            reason: TOKEN.into(),
+                        }))).await.unwrap();
+                        continue;
+                    }
+                    _ => {}
+                }
             }
             while let Some(Ok(frame)) = socket.next().await {
                 match frame {
@@ -244,11 +282,78 @@ async fn checksum_failure_invalidates_and_obtains_new_token_before_resnapshot() 
     );
     assert_eq!(report.level3.metrics.reconnects, 1);
     assert_eq!(report.level3.events, 1);
+    assert_eq!(report.level3.failure_details[0].operation, "apply_data");
     // Strict replay retains the bad checksum; recovery never rewrites failed data.
     assert!(
         l3::replay(&config, &root.join("level3.jsonl"), true)
             .await
             .is_err()
     );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn abrupt_disconnect_diagnostics_preserve_phase_activity_and_recovery() {
+    let (report, root, config) = case_with_fault(false, false, Some(SocketFault::AbruptEof)).await;
+    assert_eq!(report.level3.metrics.reconnects, 1);
+    assert_eq!(report.level3.failure_details.len(), 1);
+    assert_eq!(report.level3.failure_details_omitted, 0);
+    let failure = &report.level3.failure_details[0];
+    assert_eq!(failure.generation, 1);
+    assert_eq!(failure.failure_reason, "transport_error");
+    assert_eq!(failure.operation, "read_frame");
+    assert_eq!(failure.transport.kind, Some("protocol"));
+    assert_eq!(
+        failure.transport.detail,
+        Some("reset_without_closing_handshake")
+    );
+    assert!(failure.websocket_established && failure.session_became_ready);
+    assert!(failure.frames_received >= 2);
+    assert_eq!(failure.data_frames_received, 1);
+    assert!(failure.text_bytes_received > 0);
+    assert!(failure.last_frame_age_ms.is_some() && failure.last_data_age_ms.is_some());
+    assert!(failure.peer_addr.unwrap().ip().is_loopback());
+    assert!(failure.local_port.is_some());
+    assert_eq!(failure.close_code, None);
+    assert!(!serde_json::to_string(&report).unwrap().contains(TOKEN));
+    let replay = l3::replay(&config, &root.join("level3.jsonl"), true)
+        .await
+        .unwrap();
+    assert_eq!(replay.events, 2);
+    assert_eq!(replay.metrics.recorded, report.level3.metrics.recorded);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn peer_close_retains_numeric_code_without_reason_text() {
+    let (report, root, _) = case_with_fault(false, false, Some(SocketFault::PeerClose)).await;
+    let failure = &report.level3.failure_details[0];
+    assert_eq!(failure.failure_reason, "peer_close");
+    assert_eq!(failure.operation, "read_frame");
+    assert_eq!(failure.last_frame_kind, Some("close"));
+    assert_eq!(failure.close_code, Some(1001));
+    assert_eq!(failure.close_reason_bytes, Some(TOKEN.len()));
+    assert_eq!(failure.transport.kind, None);
+    assert!(!serde_json::to_string(&report).unwrap().contains(TOKEN));
+    assert_eq!(report.level3.metrics.market_sessions_ready, 2);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn failed_handshake_reports_setup_phase_and_http_status_without_private_data() {
+    let (report, root, _) =
+        case_with_fault(false, false, Some(SocketFault::HandshakeRejected)).await;
+    let failure = &report.level3.failure_details[0];
+    assert_eq!(failure.operation, "connect");
+    assert_eq!(failure.transport.kind, Some("http"));
+    assert_eq!(failure.transport.http_status, Some(403));
+    assert!(!failure.websocket_established);
+    assert!(!failure.session_became_ready);
+    assert_eq!(failure.frames_received, 0);
+    assert_eq!(failure.last_frame_age_ms, None);
+    assert_eq!(failure.peer_addr, None);
+    assert!(!serde_json::to_string(&report).unwrap().contains(TOKEN));
+    assert_eq!(report.level3.metrics.reconnects, 1);
+    assert_eq!(report.level3.metrics.market_sessions_ready, 1);
     std::fs::remove_dir_all(root).unwrap();
 }

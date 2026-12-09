@@ -35,18 +35,35 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// Only fixed categories and numeric codes: never format the underlying error,
 /// URL, HTTP body/headers, WebSocket payload or TLS peer details in a log.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct TransportDiagnostics {
     pub kind: Option<&'static str>,
     pub detail: Option<&'static str>,
+    #[serde(serialize_with = "serialize_io_kind")]
     pub io_kind: Option<std::io::ErrorKind>,
     pub os_error: Option<i32>,
     pub http_status: Option<u16>,
+    pub message_size_bytes: Option<usize>,
+    pub message_limit_bytes: Option<usize>,
+    pub source_chain_truncated: bool,
+}
+
+fn serialize_io_kind<S: serde::Serializer>(
+    kind: &Option<std::io::ErrorKind>,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    match kind {
+        Some(kind) => serializer.serialize_some(&format!("{kind:?}")),
+        None => serializer.serialize_none(),
+    }
 }
 
 impl Error {
     pub fn transport_diagnostics(&self) -> TransportDiagnostics {
-        use tokio_tungstenite::tungstenite::{Error as Ws, error::ProtocolError};
+        use tokio_tungstenite::tungstenite::{
+            Error as Ws,
+            error::{CapacityError, ProtocolError, TlsError},
+        };
         let mut diagnostics = TransportDiagnostics::default();
         let io = match self {
             Self::Io(error) => {
@@ -82,17 +99,76 @@ impl Error {
                 if let Ws::Http(response) = error {
                     diagnostics.http_status = Some(response.status().as_u16());
                 }
+                if let Ws::Tls(tls) = error {
+                    diagnostics.detail = Some(match tls {
+                        TlsError::Rustls(_) => "rustls",
+                        TlsError::InvalidDnsName => "invalid_dns_name",
+                        _ => "other_tls_error",
+                    });
+                }
+                if let Ws::Capacity(capacity) = error {
+                    diagnostics.detail = Some(match capacity {
+                        CapacityError::TooManyHeaders => "too_many_headers",
+                        CapacityError::MessageTooLong { size, max_size } => {
+                            diagnostics.message_size_bytes = Some(*size);
+                            diagnostics.message_limit_bytes = Some(*max_size);
+                            "message_too_long"
+                        }
+                    });
+                }
                 if let Ws::Io(error) = error {
                     Some(error)
                 } else {
                     None
                 }
             }
+            Self::Http(error) => {
+                diagnostics.kind = Some("http_transport");
+                diagnostics.detail = Some(if error.is_timeout() {
+                    "timeout"
+                } else if error.is_connect() {
+                    "connect"
+                } else if error.is_body() {
+                    "body"
+                } else if error.is_decode() {
+                    "decode"
+                } else {
+                    "other_request_error"
+                });
+                diagnostics.http_status = error.status().map(|status| status.as_u16());
+                None
+            }
+            Self::HttpStatus(status) => {
+                diagnostics.kind = Some("http_status");
+                diagnostics.http_status = Some(*status);
+                None
+            }
             _ => None,
         };
         if let Some(io) = io {
             diagnostics.io_kind = Some(io.kind());
             diagnostics.os_error = io.raw_os_error();
+        }
+        // Inspect typed causes only. In particular, reqwest errors may carry a
+        // credential-bearing URL and custom I/O error text may contain secrets.
+        // Never render source messages. Bound traversal even for a cyclic source.
+        if matches!(self, Self::Io(_) | Self::WebSocket(_) | Self::Http(_)) {
+            let mut source = std::error::Error::source(self);
+            for _ in 0..16 {
+                let Some(error) = source else { break };
+                if let Some(io) = error.downcast_ref::<std::io::Error>() {
+                    diagnostics.io_kind = Some(io.kind());
+                    if io.raw_os_error().is_some() {
+                        diagnostics.os_error = io.raw_os_error();
+                    }
+                    if let Some(inner) = io.get_ref() {
+                        source = Some(inner);
+                        continue;
+                    }
+                }
+                source = error.source();
+            }
+            diagnostics.source_chain_truncated = source.is_some();
         }
         diagnostics
     }
@@ -218,5 +294,56 @@ mod tests {
             Error::Protocol(SECRET.into()).transport_diagnostics(),
             TransportDiagnostics::default()
         );
+    }
+
+    #[test]
+    fn diagnostics_retain_capacity_and_nested_io_codes_without_rendering_sources() {
+        let error = Error::WebSocket(Ws::Capacity(
+            tokio_tungstenite::tungstenite::error::CapacityError::MessageTooLong {
+                size: 67_108_865,
+                max_size: 67_108_864,
+            },
+        ));
+        let detail = error.transport_diagnostics();
+        assert_eq!(detail.detail, Some("message_too_long"));
+        assert_eq!(detail.message_size_bytes, Some(67_108_865));
+        assert_eq!(detail.message_limit_bytes, Some(67_108_864));
+        let error = Error::WebSocket(Ws::Io(std::io::Error::other(
+            std::io::Error::from_raw_os_error(13),
+        )));
+        let detail = error.transport_diagnostics();
+        assert_eq!(detail.io_kind, Some(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(detail.os_error, Some(13));
+        assert!(!detail.source_chain_truncated);
+        let json = serde_json::to_value(detail).unwrap();
+        assert_eq!(json["io_kind"], "PermissionDenied");
+    }
+
+    #[test]
+    fn diagnostics_bound_cyclic_causes_and_omit_http_request_details() {
+        #[derive(Debug)]
+        struct Cyclic;
+        impl std::fmt::Display for Cyclic {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(SECRET)
+            }
+        }
+        impl std::error::Error for Cyclic {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(self)
+            }
+        }
+        let error = Error::Io(std::io::Error::other(Cyclic));
+        let detail = error.transport_diagnostics();
+        assert!(detail.source_chain_truncated);
+        assert!(!serde_json::to_string(&detail).unwrap().contains(SECRET));
+        let error = reqwest::Client::new()
+            .get(format!("http://user:{SECRET}@localhost/"))
+            .header("x-private", format!("\n{SECRET}"))
+            .build()
+            .unwrap_err();
+        let detail = Error::Http(error).transport_diagnostics();
+        assert_eq!(detail.kind, Some("http_transport"));
+        assert!(!serde_json::to_string(&detail).unwrap().contains(SECRET));
     }
 }

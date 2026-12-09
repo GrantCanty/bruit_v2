@@ -1,0 +1,237 @@
+{
+  "status": "completed",
+  "scope": "Independent full-file strict reconstruction replay across reconnects; no freshness analysis or live collection.",
+  "repo": "cheoso/kraken_trading",
+  "revision": "a3c6e45d8d9444d89b3c44e4d86afec0bb790c09",
+  "run": "runs/20261209T064110Z-c9abe6ad",
+  "source_bundle_sha256": "d43b3341fb82ecd502c2311a84d75807eac2d81ff1bf4d5bad4c427d11485bf5",
+  "binary_sha256": "64c30f63ecba98018d77c4fa0a2f8bb1737e4454c0e87d72a3cf8456817b4d8a",
+  "toolchain": {
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)"
+  },
+  "downloads": {
+    "level3": {
+      "bytes": 6513099569,
+      "sha256": "ce73e6d33125d2d53a73af02b478c50e795c38b013ee9f34bba297aacdc50ced",
+      "elapsed_seconds": 202.333733338
+    },
+    "trades": {
+      "bytes": 18382400,
+      "sha256": "e84c9bd465e5a26fc3dc15f8cb52205cb1818f29fac92ce2ca8535f37d21f718",
+      "elapsed_seconds": 3.144940690999988
+    }
+  },
+  "config_sha256": "0aed98927164a7988b0114beec49583e42b83de1afee4facbe9cf757a5166596",
+  "storage_before_replay": {
+    "working_file_bytes": 7770632474,
+    "filesystem_free_bytes": 13141450752
+  },
+  "feeds": {
+    "level3": {
+      "returncode": 0,
+      "elapsed_seconds": 179.46281547600006,
+      "command": [
+        "/kaggle/working/bruit-full-replay/target/release/bruit",
+        "--config",
+        "/kaggle/working/bruit-full-replay/config.toml",
+        "replay-l3",
+        "/kaggle/working/bruit-full-replay/raw/level3.jsonl"
+      ],
+      "index": {
+        "records": 14407714,
+        "bytes": 6513099569,
+        "generations": [
+          {
+            "generation": 1,
+            "first_record": 1,
+            "first_byte": 0,
+            "connected_ms": 1796798604982,
+            "snapshots": [
+              {
+                "record": 5,
+                "received_ms": 1796798605575,
+                "symbols": [
+                  "BTC/USD"
+                ]
+              },
+              {
+                "record": 6,
+                "received_ms": 1796798605577,
+                "symbols": [
+                  "ETH/USD"
+                ]
+              }
+            ],
+            "last_record": 14101725,
+            "last_byte_exclusive": 6374493121,
+            "disconnected_ms": 1796823301444,
+            "records": 14101725
+          },
+          {
+            "generation": 2,
+            "first_record": 14101726,
+            "first_byte": 6374493121,
+            "connected_ms": 1796823302568,
+            "snapshots": [
+              {
+                "record": 14101730,
+                "received_ms": 1796823303035,
+                "symbols": [
+                  "ETH/USD"
+                ]
+              },
+              {
+                "record": 14101734,
+                "received_ms": 1796823303038,
+                "symbols": [
+                  "BTC/USD"
+                ]
+              }
+            ],
+            "last_record": 14407714,
+            "last_byte_exclusive": 6513099569,
+            "disconnected_ms": 1796823804984,
+            "records": 305989
+          }
+        ]
+      },
+      "stderr_tail": "",
+      "report": {
+        "feed": "level3",
+        "events": 14382616,
+        "metrics": {
+          "messages": 14407710,
+          "trades": 0,
+          "candles": 0,
+          "book_updates": 14382616,
+          "reconnects": 0,
+          "market_sessions_started": 0,
+          "market_sessions_ready": 0,
+          "market_ready": false,
+          "market_failures": {},
+          "invalidations": 0,
+          "queue_overflows": 0,
+          "stale_events": 0,
+          "stale_generation_events": 0,
+          "stale_local_events": 0,
+          "stale_exchange_events": 0,
+          "shutdown_events": 0,
+          "rejected_orders": 0,
+          "fills": 0,
+          "recorded": 14407714,
+          "processing_p50_ns": 0,
+          "processing_p95_ns": 0,
+          "processing_p99_ns": 0,
+          "processing_max_ns": 0,
+          "delivery_p50_ns": 7067,
+          "delivery_p99_ns": 17599,
+          "delivery_max_ns": 6311935
+        },
+        "latency_trace": null,
+        "capture_path": "/kaggle/working/bruit-full-replay/raw/level3.jsonl",
+        "peak_visible_orders": 536
+      },
+      "checks": {
+        "records_match_full_index": true,
+        "bytes_match_manifest": true,
+        "two_closed_generations": true,
+        "original_records_match": true,
+        "original_messages_match": true,
+        "original_payloads_match": true,
+        "all_symbols_snapshotted_in_each_generation": true
+      },
+      "accepted": true
+    },
+    "trades": {
+      "returncode": 0,
+      "elapsed_seconds": 1.0023327799999606,
+      "command": [
+        "/kaggle/working/bruit-full-replay/target/release/bruit",
+        "--config",
+        "/kaggle/working/bruit-full-replay/config.toml",
+        "replay-l3",
+        "/kaggle/working/bruit-full-replay/raw/trades.jsonl",
+        "--trades"
+      ],
+      "index": {
+        "records": 58448,
+        "bytes": 18382400,
+        "generations": [
+          {
+            "generation": 1,
+            "first_record": 1,
+            "first_byte": 0,
+            "connected_ms": 1796798604982,
+            "snapshots": [],
+            "last_record": 44787,
+            "last_byte_exclusive": 13672235,
+            "disconnected_ms": 1796819300625,
+            "records": 44787
+          },
+          {
+            "generation": 2,
+            "first_record": 44788,
+            "first_byte": 13672235,
+            "connected_ms": 1796819301870,
+            "snapshots": [],
+            "last_record": 58448,
+            "last_byte_exclusive": 18382400,
+            "disconnected_ms": 1796823804983,
+            "records": 13661
+          }
+        ]
+      },
+      "stderr_tail": "",
+      "report": {
+        "feed": "trade",
+        "events": 62142,
+        "metrics": {
+          "messages": 58444,
+          "trades": 62142,
+          "candles": 0,
+          "book_updates": 0,
+          "reconnects": 0,
+          "market_sessions_started": 0,
+          "market_sessions_ready": 0,
+          "market_ready": false,
+          "market_failures": {},
+          "invalidations": 0,
+          "queue_overflows": 0,
+          "stale_events": 0,
+          "stale_generation_events": 0,
+          "stale_local_events": 0,
+          "stale_exchange_events": 0,
+          "shutdown_events": 0,
+          "rejected_orders": 0,
+          "fills": 0,
+          "recorded": 58448,
+          "processing_p50_ns": 0,
+          "processing_p95_ns": 0,
+          "processing_p99_ns": 0,
+          "processing_max_ns": 0,
+          "delivery_p50_ns": 0,
+          "delivery_p99_ns": 0,
+          "delivery_max_ns": 0
+        },
+        "latency_trace": null,
+        "capture_path": "/kaggle/working/bruit-full-replay/raw/trades.jsonl",
+        "peak_visible_orders": 0
+      },
+      "checks": {
+        "records_match_full_index": true,
+        "bytes_match_manifest": true,
+        "two_closed_generations": true,
+        "original_records_match": true,
+        "original_messages_match": true,
+        "original_payloads_match": true
+      },
+      "accepted": true
+    }
+  },
+  "accepted": true,
+  "storage_after_replay": {
+    "working_file_bytes": 7770641396,
+    "filesystem_free_bytes": 13141434368
+  }
+}
