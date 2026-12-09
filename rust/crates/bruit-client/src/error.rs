@@ -33,7 +33,70 @@ pub enum Error {
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Only fixed categories and numeric codes: never format the underlying error,
+/// URL, HTTP body/headers, WebSocket payload or TLS peer details in a log.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct TransportDiagnostics {
+    pub kind: Option<&'static str>,
+    pub detail: Option<&'static str>,
+    pub io_kind: Option<std::io::ErrorKind>,
+    pub os_error: Option<i32>,
+    pub http_status: Option<u16>,
+}
+
 impl Error {
+    pub fn transport_diagnostics(&self) -> TransportDiagnostics {
+        use tokio_tungstenite::tungstenite::{Error as Ws, error::ProtocolError};
+        let mut diagnostics = TransportDiagnostics::default();
+        let io = match self {
+            Self::Io(error) => {
+                diagnostics.kind = Some("io");
+                Some(error)
+            }
+            Self::WebSocket(error) => {
+                diagnostics.kind = Some(match error {
+                    Ws::ConnectionClosed => "connection_closed",
+                    Ws::AlreadyClosed => "already_closed",
+                    Ws::Io(_) => "io",
+                    Ws::Tls(_) => "tls",
+                    Ws::Capacity(_) => "capacity",
+                    Ws::Protocol(_) => "protocol",
+                    Ws::WriteBufferFull(_) => "write_buffer_full",
+                    Ws::Utf8(_) => "utf8",
+                    Ws::AttackAttempt => "attack_attempt",
+                    Ws::Url(_) => "url",
+                    Ws::Http(_) => "http",
+                    Ws::HttpFormat(_) => "http_format",
+                });
+                if let Ws::Protocol(protocol) = error {
+                    diagnostics.detail = Some(match protocol {
+                        ProtocolError::ResetWithoutClosingHandshake => {
+                            "reset_without_closing_handshake"
+                        }
+                        ProtocolError::HandshakeIncomplete => "handshake_incomplete",
+                        ProtocolError::SendAfterClosing => "send_after_closing",
+                        ProtocolError::ReceivedAfterClosing => "received_after_closing",
+                        _ => "other_protocol_error",
+                    });
+                }
+                if let Ws::Http(response) = error {
+                    diagnostics.http_status = Some(response.status().as_u16());
+                }
+                if let Ws::Io(error) = error {
+                    Some(error)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        if let Some(io) = io {
+            diagnostics.io_kind = Some(io.kind());
+            diagnostics.os_error = io.raw_os_error();
+        }
+        diagnostics
+    }
+
     pub fn market_failure(&self) -> MarketFailure {
         match self {
             Self::MarketDisconnected(reason) => *reason,
@@ -98,4 +161,62 @@ pub enum MarketFailure {
     Task,
     #[error("other_disconnect")]
     Other,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio_tungstenite::tungstenite::{Error as Ws, error::ProtocolError};
+
+    const SECRET: &str = "secret-token-must-not-be-logged";
+
+    #[test]
+    fn websocket_diagnostics_distinguish_abrupt_eof_from_io_reset() {
+        let eof = Error::WebSocket(Ws::Protocol(ProtocolError::ResetWithoutClosingHandshake));
+        let detail = eof.transport_diagnostics();
+        assert_eq!(detail.kind, Some("protocol"));
+        assert_eq!(detail.detail, Some("reset_without_closing_handshake"));
+        assert_eq!(detail.io_kind, None);
+        let reset = Error::WebSocket(Ws::Io(std::io::Error::new(
+            std::io::ErrorKind::ConnectionReset,
+            SECRET,
+        )));
+        let detail = reset.transport_diagnostics();
+        assert_eq!(detail.kind, Some("io"));
+        assert_eq!(detail.io_kind, Some(std::io::ErrorKind::ConnectionReset));
+        assert!(!format!("{detail:?}").contains(SECRET));
+        assert!(matches!(reset.market_failure(), MarketFailure::Transport));
+    }
+
+    #[test]
+    fn diagnostics_keep_os_codes_and_http_status_without_untrusted_details() {
+        let error = Error::Io(std::io::Error::from_raw_os_error(13));
+        assert_eq!(error.transport_diagnostics().os_error, Some(13));
+        let response = tokio_tungstenite::tungstenite::http::Response::builder()
+            .status(403)
+            .header("x-private", SECRET)
+            .body(Some(SECRET.as_bytes().to_vec()))
+            .unwrap();
+        let http = Error::WebSocket(Ws::Http(Box::new(response)));
+        let detail = http.transport_diagnostics();
+        assert_eq!(detail.http_status, Some(403));
+        assert!(!format!("{detail:?}").contains(SECRET));
+        for error in [
+            Ws::Utf8(SECRET.into()),
+            Ws::Url(
+                tokio_tungstenite::tungstenite::error::UrlError::UnableToConnect(SECRET.into()),
+            ),
+            Ws::WriteBufferFull(Box::new(tokio_tungstenite::tungstenite::Message::Text(
+                SECRET.into(),
+            ))),
+        ] {
+            let detail = Error::WebSocket(error).transport_diagnostics();
+            assert!(detail.kind.is_some());
+            assert!(!format!("{detail:?}").contains(SECRET));
+        }
+        assert_eq!(
+            Error::Protocol(SECRET.into()).transport_diagnostics(),
+            TransportDiagnostics::default()
+        );
+    }
 }

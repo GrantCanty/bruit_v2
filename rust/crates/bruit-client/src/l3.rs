@@ -371,8 +371,13 @@ async fn feed(
             Ok(()) => break,
             Err(error) => {
                 let reason = error.market_failure();
+                let transport = error.transport_diagnostics();
                 metrics.market_failure(reason);
-                tracing::warn!(feed=kind.name(),failure_reason=%reason,error=%error,generation,"L3 collection session failed");
+                tracing::warn!(feed=kind.name(),failure_reason=%reason,error=%error,generation,
+                    transport_kind=transport.kind,transport_detail=transport.detail,
+                    io_kind=?transport.io_kind,os_error=transport.os_error,http_status=transport.http_status,
+                    session_elapsed_ms=started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                    "L3 collection session failed");
                 if matches!(
                     error,
                     Error::Exchange(_) | Error::Config(_) | Error::Task(_)

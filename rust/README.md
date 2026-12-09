@@ -952,6 +952,16 @@ During collection, the runner prints per-feed `messages`, `stale_events`,
 These observations are also retained in `results.json` as `latest_observations`.
 Counters unavailable from older binaries are reported as `null`.
 
+L3 session-failure warnings now include bounded transport diagnostics: the
+WebSocket category, selected protocol subtype, I/O kind and numeric OS/HTTP codes
+when available, plus elapsed session time. They never format transport URLs,
+headers, bodies or payloads. These distinguish future failures without changing
+reconnect or freshness behavior. Older `WebSocket transport failure` warnings
+cannot supply the missing subtype retroactively. See the
+[seven-hour Kaggle investigation](validation/2026-12-09-kaggle-transport-investigation.md):
+the recorded books replayed, but the original run still failed its strict
+continuity/freshness assessment after two separate recovered transport failures.
+
 * `client.json`: separate `level3` and `trades` counters, probe traces and
   process resource summary. `events` counts payloads accepted as fresh; stale
   events still update the book and remain in the capture.
