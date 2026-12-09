@@ -905,6 +905,29 @@ Defaults are BTC/USD and ETH/USD at **100 price levels per side**, not 100
 orders. Set `L3_DEPTH=10` or `L3_DEPTH=1000` to change depth. `L3_FLAGS` forwards
 tool options, for example `L3_FLAGS="--max-capture-mib 8192"` adjusts the limit
 **per feed**, not total disk space. `SOAK_SECONDS=43200` requests 12 hours.
+To replace the per-feed capture caps with one shared budget, use:
+
+```sh
+make l3-soak OUTPUT=/kaggle/working/market-data/unique-run SOAK_SECONDS=25200 \
+  L3_FLAGS="--max-capture-mib 0 --max-total-disk-mib 20480 --storage-root /kaggle/working --disk-headroom-mib 512"
+```
+
+This example budgets 20 GiB across **all files under `/kaggle/working`**, including
+both raw feeds, other runs, source/build artifacts, logs and temporary copies.
+The storage root must contain the output directory. With 512 MiB of headroom,
+collection stops at an observed 19.5 GiB, or sooner if the filesystem has at most
+512 MiB free. The runner checks before collection, every five seconds during
+collection and replay, and after each stage. It stops children and retains a
+failed partial run; it never deletes data to stay within budget. This is a polling
+guard, not an OS quota: bursts and shutdown writes can overshoot the observed
+threshold. Files outside the chosen root are reflected in actual filesystem free
+space but are not charged to the directory budget. A 20 GiB budget is not the
+same as a provider's 20 GB saved-output allowance; check the active environment.
+The `make` build finishes before this runner starts, so build disk use is checked
+at collector startup, not limited during compilation. No rotation or upload is
+performed by the runner. Existing per-feed defaults apply when these flags are
+omitted. `results.json` retains the limits and latest storage observation.
+
 The process RSS limit defaults to 512 MiB, each capture to 2 GiB and logs to
 64 MiB. Both feeds must become ready within 60 seconds. Probe samples are
 bounded; very long runs must be segmented when the requested trace would exceed
@@ -973,6 +996,27 @@ visible. L3 plus trades improves visibility; it is not complete exchange state.
 Protocol references: [L3 channel](https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/level3),
 [L3 checksum](https://docs.kraken.com/exchange/guides/websockets/l3-checksum-v2),
 [WebSocket token](https://docs.kraken.com/api-reference/trading/get-websockets-token).
+
+For offline diagnosis of a capture with multiple reconnects, run from the
+repository root after rebuilding the corrected binary:
+
+```sh
+cargo build --locked --release --manifest-path rust/Cargo.toml -p bruit-client --bin bruit
+python3 rust/tools/replay_l3_generations.py \
+  --binary rust/target/release/bruit --config /path/to/capture/config.toml \
+  --capture /path/to/capture/raw/level3.jsonl --output /tmp/l3-generation-replay-new
+```
+
+The output directory must be new. No exchange credentials are required. On a
+Unix host, the runner streams each connection generation through a named pipe
+to the existing strict replay command. It does not duplicate the raw capture or
+relax checksums. A failed generation stops at its first error, while later
+generations are still tested. `results.json` contains original record ranges,
+per-generation hashes, replay reports and bounded error excerpts. An unclosed
+last generation remains a failure. This tests offline integrity, not original
+live continuity, freshness or the cause of transport errors. Reserve build disk
+space separately; the runner uses bounded pipe buffers and small output reports.
+
 The published checksum fixture `fixtures/l3_snapshot.json` preserves the order
 data and expected CRC 1063832831; a message timestamp was added because the
 guide's example omits it, while the channel schema requires it. This fixture
