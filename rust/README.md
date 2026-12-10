@@ -934,6 +934,101 @@ bounded; very long runs must be segmented when the requested trace would exceed
 the client's one-million-sample capacity. Failures are retained, never silently
 restarted. Captures grow with activity, so size storage from a short pilot.
 
+### Stitch saved L3 and trade runs without overlapping receipt windows
+
+`tools/stitch_l3.py` creates **derived**, strictly replayed captures from saved
+run folders. Run from the repository root with Python 3.11+ and a built `bruit`
+binary; no Kraken credentials or network connection are needed:
+
+```sh
+cargo build --locked --manifest-path rust/Cargo.toml -p bruit-client --bin bruit
+python3 rust/tools/stitch_l3.py \
+  --run /path/to/earlier-run --run /path/to/later-run \
+  --binary rust/target/debug/bruit \
+  --output /path/to/new-stitched-output \
+  --max-output-gib 8 --headroom-gib 1
+```
+
+By default both feeds are required: each input needs `config.toml`,
+`raw/level3.jsonl` and `raw/trades.jsonl`. Use `--feeds level3` or `--feeds trades`
+for one feed only. Input argument order does not matter. Symbols, depth and the
+configured endpoints must match. The script hashes inputs, checks lifecycle and
+receipt clocks, and requires complete generations. L3 needs snapshots for every
+configured symbol. Trade readiness uses per-symbol acknowledgments when present.
+The collector deliberately redacts `result`/symbol from saved control replies:
+for these archives, the first observed trade per symbol is only a conservative
+readiness bound, not the original subscription time. A quiet symbol may have no
+trade; its readiness remains unknown (`null` end time on the unavailable interval)
+and must not be interpreted as certified coverage. Counting redacted replies
+cannot prove unique per-symbol subscriptions. Rejection checks and native replay
+remain mandatory. Incomplete originals remain untouched for separate recovery.
+
+This first version deliberately uses conservative **connection-boundary** cuts:
+at the earliest first connection of either feed in a newer session, discard the
+older session's subsequent records in **both feeds** and retain the new session's
+original connection records. The same receipt-time handoff applies to both feeds,
+even when their sockets connect at different times. Reconnects
+within the selected session remain separate generations. An older session never
+takes back precedence, even if it reconnects later or outlives the newer session.
+All messages at or after a cut millisecond belong to the newer session. Cuts use
+receipt wall time, assuming comparable host clocks; exchange timestamps can still
+overlap. Snapshots represent book state, not executions or duplicated delta events.
+
+Only outer generation IDs are remapped for L3; message JSON, decimal tokens, queue
+timestamps and receipt offsets remain unchanged. Derived disconnect envelopes
+close retained prefixes. `manifest.json` identifies sources/hashes, selected
+half-open receipt windows, readiness times, synthetic boundaries and unavailable
+intervals. Each handoff resets the book and requires snapshot warm-up; crossing
+labels must be excluded and rolling features reset/warmed up. This can discard
+a short usable tail while the replacement initializes. It does **not** implement
+seamless checkpoint handoffs, overlap-based gap repair, feature/label generation
+or an execution simulator. Trades keep their own lifecycle and subscription-startup
+gaps; neither feed implies atomic ordering with the other.
+
+Trades are deduplicated **after** receipt-window selection by Kraken spot,
+symbol and trade ID. Kraken documents IDs as
+[unique per book](https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/trade).
+A SQLite index bounds memory use and retains the first selected generation and
+receipt time for each ID. Identical repeated trades are removed; differing
+payloads for the same key fail closed (price/quantity comparisons use exact
+decimals, accepting equivalent trailing-zero representations). For partially
+duplicated batches, only the `data` array is rebuilt from the retained raw event
+substrings; surviving numeric tokens and timestamps are preserved. Fully duplicate
+trade messages are omitted and removal counts are recorded. Excluded source
+windows are not backfilled. A trade snapshot is historical data with its original
+receipt time, not evidence that the earlier period was observed live.
+
+Each feed is written as `*.partial.jsonl` until native `replay-l3` passes; trades
+use its `--trades` flag, and L3 retains unchanged CRC checks on every retained
+snapshot/update. Combined success exposes `raw/level3.jsonl`, `raw/trades.jsonl`,
+`config.toml` and a top-level `manifest.json`. The raw paths are hard links, without
+duplicate storage. `level3/` and `trades/` hold independent captures, manifests,
+`replay.json` and `replay.log`; `trades/trade-ids.sqlite` retains dedup provenance.
+Single-feed mode keeps these files directly in the output directory, as before.
+The pair is accepted only when both feeds pass. Failure may leave an individually
+accepted feed, but the top-level manifest remains failed; partial evidence is
+retained. Acceptance certifies selected replay integrity, not excluded source
+records, continuous exchange-event coverage, original freshness or performance.
+
+Memory use scales with generation metadata and the largest record, not capture
+size, with a bounded SQLite page cache. **Disk use includes all inputs, new output,
+and the trade-ID index**. `--max-output-gib` is shared across both outputs, reports
+and index, rather than applied equally per feed. Combined preflight uses whole
+selected generations plus an input-sized trade-index allowance (actual index size
+is also checked). Copying checks budgets and periodically checks free space.
+These checks are not a filesystem quota. Do not copy several
+multi-GiB archives and their merged result onto a 20 GiB Kaggle disk without sizing
+them first. This tool accesses local files on the analysis machine and does not
+download or delete archives. A storage-light virtual stream/checkpoint builder is
+still future work.
+
+The [10 December real-data Kaggle validation](validation/2026-12-10-kaggle-stitch.md)
+passed both native replays and byte comparisons over about six hours of captured
+data through a two-minute handoff sample. It exposed and fixed the redacted trade
+acknowledgment assumption. The full seven-hour pair was not materialized within
+the available disk budget. A separate actual-overlap trade test removed 223
+duplicate executions with exact payload preservation.
+
 In Colab the equivalent cell, after entering the credentials, is:
 
 ```python
