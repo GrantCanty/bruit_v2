@@ -1,0 +1,85 @@
+{
+  "scope": "Additional client-side evidence for L3/trade connection endings; no attribution of historical failures",
+  "status": "implemented_and_verified_locally_and_on_kaggle_linux_loopback",
+  "runtime_files": [
+    "rust/crates/bruit-client/src/tcp_diagnostics.rs",
+    "rust/crates/bruit-client/src/lib.rs",
+    "rust/crates/bruit-client/src/l3.rs"
+  ],
+  "tests_file": "rust/crates/bruit-client/tests/l3.rs",
+  "features": {
+    "linux_tcp_info": [
+      "Connection state code and fixed readable state name",
+      "Kernel smoothed RTT and variance, in microseconds",
+      "Retransmission timeout in microseconds",
+      "Local outgoing total retransmitted segments, current retransmission timeout count and unacknowledged segments",
+      "Kernel data/ACK receipt ages in milliseconds"
+    ],
+    "retention": "One connection baseline, one rolling sample at least five seconds apart on existing progress ticks, and one post-error sample before dropping the socket. Existing first-64-failure-details retention remains.",
+    "correlation": "Validated CF-Ray value and successful WebSocket-upgrade receipt UTC timestamp, in failure logs and client.json",
+    "cf_ray_allow_list": "Exactly 16 hexadecimal characters, a hyphen and three uppercase ASCII letters; unknown formats are omitted",
+    "unavailable_measurements": "Non-Linux platforms, syscall errors and short kernel ABI prefixes are explicitly marked; they do not cause reconnects or a failed book",
+    "old_errors_preserved": true,
+    "network_subscription_and_recovery_behavior_changed": false,
+    "book_checksum_freshness_or_recorder_policy_changed": false,
+    "dependencies_or_lockfile_changed": false
+  },
+  "safety": {
+    "production_socket_reads_added": false,
+    "so_error_reads_or_clears_added": false,
+    "production_socket_options_changed": false,
+    "additional_network_probes_or_http_requests_added": false,
+    "packet_capture_added": false,
+    "arbitrary_headers_bodies_credentials_or_payloads_logged": false,
+    "getsockopt_buffer_initialized": true,
+    "minimum_returned_tcp_info_prefix_checked": true
+  },
+  "verification": {
+    "local_workspace_rust_tests": {"passed": true, "tests": 100},
+    "local_make_check": {"passed": true, "checks": ["workspace formatting", "all-target Clippy with warnings denied"]},
+    "kaggle_linux": {
+      "test_source_bundle_sha256": "69f25b45990441a5a3223f82e265f9eeb9cb69a4718757667fd15bd7da775f11",
+      "test_source_files": 53,
+      "bundle_bytes": 111478,
+      "toolchain": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+      "unit_tests": {"passed": true, "tests": 12},
+      "l3_fault_integration_tests": {"passed": true, "tests": 8},
+      "snapshot": "4593688f11fb",
+      "scope": "Isolated CPU session; only localhost REST/WebSocket servers. Exchange/HF credentials removed from child-process environment. No archive or market-data requests.",
+      "test_disk_budget_gib": 8,
+      "free_space_headroom_gib": 1,
+      "session_cleanup": "Cancellation accepted; tracked endpoint retired with HTTP 404. Scheduled collectors untouched.",
+      "local_downloads": "No capture data or remote report/log files downloaded. Execution transcripts disabled; source-only snapshot retained."
+    },
+    "cases": [
+      "TCP_INFO observation leaves bytes unread; all original bytes remain available to the application",
+      "Ordinary remote TCP FIN is observed as close_wait on Linux",
+      "Forced loopback TCP reset is retained as ConnectionReset/OS error 104 with kernel state closed before socket disposal",
+      "Valid CF-Ray is retained from a mock successful handshake while unrelated token-bearing response headers are absent from serialized reports",
+      "Malformed/unknown correlation IDs are rejected by a narrow allow-list",
+      "Periodic TCP sampling is throttled and replaces a single fixed slot",
+      "Reconnect recovery and strict replay across the forced reset still succeed"
+    ],
+    "native_kraken_run_performed": false,
+    "historical_failure_cause_reproduced": false,
+    "latency_benchmark_performed": false,
+    "deployed_collector_updated": false
+  },
+  "interpretation_limits": [
+    "A received reset does not include an explanation from the sender. Kernel state/counters do not identify the responsible organization or backend process.",
+    "Kernel TCP RTT differs from application WebSocket ping RTT and is not an exchange matching-engine measurement.",
+    "Local outgoing retransmission counters do not count every lost incoming market-data packet; zero does not prove a loss-free path.",
+    "Counters must be compared within the same connection generation; a new generation starts a new TCP connection.",
+    "A normal TCP half-close can be unclean at WebSocket level if no WebSocket close frame was received.",
+    "CF-Ray IDs are not guaranteed unique and may be missing; provider-side investigation should include UTC timestamps and endpoint/port context.",
+    "Cloudflare documents that infrastructure restarts can terminate WebSockets. This is a possible mechanism, not evidence that it caused the recorded Kraken failures.",
+    "The exact remote decision may require Kraken or its gateway's server-side logs; more client logging cannot manufacture that reason.",
+    "These diagnostics do not add redundant feeds, restore missing events or prevent connection gaps."
+  ],
+  "deployment": "Copy all three runtime files into the source used by Kaggle before rebuilding. The current notebook's make l3-soak step rebuilds the binary; notebook credentials, duration, shared disk budget and six-hour trigger need no changes.",
+  "references": [
+    "https://man7.org/linux/man-pages/man7/tcp.7.html",
+    "https://developers.cloudflare.com/fundamentals/reference/cloudflare-ray-id/",
+    "https://developers.cloudflare.com/network/websockets/"
+  ]
+}

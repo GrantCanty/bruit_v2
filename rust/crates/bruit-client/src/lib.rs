@@ -14,4 +14,5 @@ pub mod rest;
 pub mod runtime;
 pub mod session;
 pub mod strategy;
+mod tcp_diagnostics;
 pub mod validation;

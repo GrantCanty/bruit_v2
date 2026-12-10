@@ -1,5 +1,6 @@
 //! Read-only L3 + public trades collection, separate connection lifecycles and captures.
 //! No order submission, no inferred cancellation/fill labels, no historical reordering.
+pub use crate::tcp_diagnostics::TcpSample;
 use crate::{
     config::Config,
     error::{Error, MarketFailure, Result, TransportDiagnostics},
@@ -56,7 +57,8 @@ pub struct FeedReport {
 const MAX_FAILURE_DETAILS: usize = 64;
 
 /// Failure-only context. All strings are local fixed categories; peer-provided
-/// text, close reasons, URLs, headers, payloads and authentication are excluded.
+/// text, close reasons, URLs, arbitrary headers, payloads and authentication are
+/// excluded. The only retained header value is a strictly validated CF-Ray ID.
 #[derive(Debug, Serialize)]
 pub struct SessionFailure {
     pub generation: u64,
@@ -68,6 +70,11 @@ pub struct SessionFailure {
     pub session_elapsed_ms: u64,
     pub peer_addr: Option<std::net::SocketAddr>,
     pub local_port: Option<u16>,
+    pub upgrade_received_ms: Option<u64>,
+    pub cf_ray: Option<String>,
+    pub tcp_at_connect: Option<TcpSample>,
+    pub tcp_latest_sample: Option<TcpSample>,
+    pub tcp_at_failure: Option<TcpSample>,
     pub frames_received: u64,
     pub text_frames_received: u64,
     pub text_bytes_received: u64,
@@ -96,6 +103,11 @@ struct SessionDiagnostics {
     ready: bool,
     peer_addr: Option<std::net::SocketAddr>,
     local_port: Option<u16>,
+    upgrade_received_ms: Option<u64>,
+    cf_ray: Option<String>,
+    tcp_at_connect: Option<TcpSample>,
+    tcp_latest_sample: Option<TcpSample>,
+    tcp_at_failure: Option<TcpSample>,
     frames: u64,
     texts: u64,
     text_bytes: u64,
@@ -123,6 +135,11 @@ impl SessionDiagnostics {
             ready: false,
             peer_addr: None,
             local_port: None,
+            upgrade_received_ms: None,
+            cf_ray: None,
+            tcp_at_connect: None,
+            tcp_latest_sample: None,
+            tcp_at_failure: None,
             frames: 0,
             texts: 0,
             text_bytes: 0,
@@ -168,6 +185,20 @@ impl SessionDiagnostics {
         });
     }
 
+    fn sample_tcp_if_due(&mut self, stream: &tokio::net::TcpStream) -> bool {
+        let elapsed = elapsed_ms(self.started.elapsed());
+        let previous = self
+            .tcp_latest_sample
+            .as_ref()
+            .or(self.tcp_at_connect.as_ref())
+            .map_or(0, |sample| sample.session_elapsed_ms);
+        if elapsed.saturating_sub(previous) < 5000 {
+            return false;
+        }
+        self.tcp_latest_sample = Some(crate::tcp_diagnostics::sample(stream, elapsed));
+        true
+    }
+
     fn failure(
         &self,
         generation: u64,
@@ -188,6 +219,11 @@ impl SessionDiagnostics {
             session_elapsed_ms: elapsed_ms(now.saturating_duration_since(self.started)),
             peer_addr: self.peer_addr,
             local_port: self.local_port,
+            upgrade_received_ms: self.upgrade_received_ms,
+            cf_ray: self.cf_ray.clone(),
+            tcp_at_connect: self.tcp_at_connect.clone(),
+            tcp_latest_sample: self.tcp_latest_sample.clone(),
+            tcp_at_failure: self.tcp_at_failure.clone(),
             frames_received: self.frames,
             text_frames_received: self.texts,
             text_bytes_received: self.text_bytes,
@@ -213,6 +249,20 @@ impl SessionDiagnostics {
 
 fn elapsed_ms(duration: Duration) -> u64 {
     duration.as_millis().min(u64::MAX as u128) as u64
+}
+
+fn validated_cf_ray(value: &str) -> Option<String> {
+    // Deliberately narrow allow-list: 16 hexadecimal characters, '-', and a
+    // three-letter uppercase edge code. Unknown forms are omitted, not logged.
+    if value.len() != 20 {
+        return None;
+    }
+    let (id, edge) = value.split_once('-')?;
+    (id.len() == 16
+        && id.bytes().all(|b| b.is_ascii_hexdigit())
+        && edge.len() == 3
+        && edge.bytes().all(|b| b.is_ascii_uppercase()))
+    .then(|| value.to_owned())
 }
 
 fn retain_failure(details: &mut Vec<SessionFailure>, omitted: &mut u64, failure: SessionFailure) {
@@ -562,6 +612,8 @@ async fn feed(
                     session_elapsed_ms=failure.session_elapsed_ms,operation=failure.operation,
                     websocket_established=failure.websocket_established,session_became_ready=failure.session_became_ready,
                     peer_addr=?failure.peer_addr,local_port=failure.local_port,
+                    upgrade_received_ms=failure.upgrade_received_ms,cf_ray=failure.cf_ray.as_deref(),
+                    tcp_at_connect=?failure.tcp_at_connect,tcp_latest_sample=?failure.tcp_latest_sample,tcp_at_failure=?failure.tcp_at_failure,
                     frames_received=failure.frames_received,data_frames_received=failure.data_frames_received,
                     text_frames_received=failure.text_frames_received,text_bytes_received=failure.text_bytes_received,
                     last_frame_kind=failure.last_frame_kind,last_frame_age_ms=failure.last_frame_age_ms,
@@ -647,7 +699,7 @@ async fn connected(
         Some(WebSocketConfig::default().max_message_size(Some(64 * 1024 * 1024))),
         config.tcp_nodelay,
     );
-    let (mut socket, _) = tokio::select! {_=stop.cancelled()=>return Ok(()),r=timeout(Duration::from_millis(config.idle_timeout_ms),dial)=>r.map_err(|_|Error::from(MarketFailure::ConnectTimeout))??};
+    let (mut socket, response) = tokio::select! {_=stop.cancelled()=>return Ok(()),r=timeout(Duration::from_millis(config.idle_timeout_ms),dial)=>r.map_err(|_|Error::from(MarketFailure::ConnectTimeout))??};
     diagnostics.websocket_established = true;
     diagnostics.peer_addr = socket.get_ref().get_ref().peer_addr().ok();
     diagnostics.local_port = socket
@@ -656,6 +708,19 @@ async fn connected(
         .local_addr()
         .ok()
         .map(|addr| addr.port());
+    diagnostics.upgrade_received_ms = Some(market::now_ms());
+    diagnostics.cf_ray = response
+        .headers()
+        .get("cf-ray")
+        .and_then(|value| value.to_str().ok())
+        .and_then(validated_cf_ray);
+    diagnostics.tcp_at_connect = Some(crate::tcp_diagnostics::sample(
+        socket.get_ref().get_ref(),
+        elapsed_ms(diagnostics.started.elapsed()),
+    ));
+    // Keep the socket alive until after the error snapshot. Instrumentation must
+    // not change the returned error, recovery decision, reads or subscriptions.
+    let result: Result<()> = async {
     let mut params =
         json!({"channel":kind.name(),"symbol":config.symbols,"snapshot":matches!(kind,Feed::Book)});
     if let Some(token) = token {
@@ -695,7 +760,7 @@ async fn connected(
                 if let Some((sequence,_,_))=outstanding.take(){metrics.latency_trace.push(crate::latency::Sample::PingCancelled{generation,sequence,offset_ns:crate::latency::ns(started.elapsed()),wall_ms:market::now_ms()})?;}
                 let _=timeout(Duration::from_secs(1),socket.close(None)).await;return Ok(())
             },
-            _=log.tick()=>{tracing::info!(feed=kind.name(),messages=metrics.messages.load(Ordering::Relaxed),events=processor.events,stale_events=metrics.stale_events.load(Ordering::Relaxed),stale_exchange_events=metrics.stale_exchange_events.load(Ordering::Relaxed),stale_local_events=metrics.stale_local_events.load(Ordering::Relaxed),stale_generation_events=metrics.stale_generation_events.load(Ordering::Relaxed),reconnects=metrics.reconnects.load(Ordering::Relaxed),queue_overflows=metrics.queue_overflows.load(Ordering::Relaxed),peak_rss_bytes=crate::resources::snapshot().map_or(0,|r|r.peak_rss_bytes),"L3 capture progress");continue;},
+            _=log.tick()=>{diagnostics.sample_tcp_if_due(socket.get_ref().get_ref());tracing::info!(feed=kind.name(),messages=metrics.messages.load(Ordering::Relaxed),events=processor.events,stale_events=metrics.stale_events.load(Ordering::Relaxed),stale_exchange_events=metrics.stale_exchange_events.load(Ordering::Relaxed),stale_local_events=metrics.stale_local_events.load(Ordering::Relaxed),stale_generation_events=metrics.stale_generation_events.load(Ordering::Relaxed),reconnects=metrics.reconnects.load(Ordering::Relaxed),queue_overflows=metrics.queue_overflows.load(Ordering::Relaxed),peak_rss_bytes=crate::resources::snapshot().map_or(0,|r|r.peak_rss_bytes),"L3 capture progress");continue;},
             _=async {if config.latency_probe_interval_ms==0 {std::future::pending::<()>().await;}else{tokio::time::sleep_until(probe).await;}}=>{
                 diagnostics.operation="ping_trace";
                 if let Some((seq,_,_))=outstanding.take(){diagnostics.ping_timeouts+=1;diagnostics.pending_ping=None;metrics.latency_trace.push(crate::latency::Sample::PingTimeout{generation,sequence:seq,offset_ns:crate::latency::ns(started.elapsed()),wall_ms:market::now_ms()})?;}
@@ -823,6 +888,14 @@ async fn connected(
             _ => return Err(Error::Protocol("unsupported market-data frame".into())),
         }
     }
+    }.await;
+    if result.is_err() {
+        diagnostics.tcp_at_failure = Some(crate::tcp_diagnostics::sample(
+            socket.get_ref().get_ref(),
+            elapsed_ms(diagnostics.started.elapsed()),
+        ));
+    }
+    result
 }
 
 /// Event-time integrity replay: preserve each stream's receipt order, don't
@@ -919,6 +992,48 @@ pub async fn replay(config: &Config, path: &Path, book: bool) -> Result<FeedRepo
 #[cfg(test)]
 mod diagnostic_tests {
     use super::*;
+
+    #[test]
+    fn correlation_header_is_a_narrow_allow_list() {
+        assert_eq!(
+            validated_cf_ray("0123456789abcdef-SJC").as_deref(),
+            Some("0123456789abcdef-SJC")
+        );
+        for rejected in [
+            "secret-token-never-log",
+            "0123456789abcdef-SJC extra",
+            "0123456789abcdef-sjc",
+            "0123456789abcdeg-SJC",
+            "0123456789abcdef-\nXX",
+        ] {
+            assert_eq!(validated_cf_ray(rejected), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn periodic_tcp_observation_is_throttled_and_bounded() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (_server, _) = listener.accept().await.unwrap();
+        let mut diagnostics = SessionDiagnostics::new(Instant::now() - Duration::from_secs(6));
+        assert!(diagnostics.sample_tcp_if_due(&client));
+        let first = diagnostics
+            .tcp_latest_sample
+            .as_ref()
+            .unwrap()
+            .session_elapsed_ms;
+        assert!(!diagnostics.sample_tcp_if_due(&client));
+        assert_eq!(
+            diagnostics
+                .tcp_latest_sample
+                .as_ref()
+                .unwrap()
+                .session_elapsed_ms,
+            first
+        );
+    }
 
     #[test]
     fn failure_context_distinguishes_received_pongs_from_a_still_pending_probe() {

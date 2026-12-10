@@ -9,16 +9,18 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
 };
-use tokio_tungstenite::{accept_async, tungstenite::Message};
+use tokio_tungstenite::{accept_async, accept_hdr_async, tungstenite::Message};
 use tokio_util::sync::CancellationToken;
 
 const TOKEN: &str = "test-token-never-record-this";
+const CF_RAY: &str = "0123456789abcdef-SJC";
 const GOLDEN: &str = include_str!("../../../fixtures/l3_snapshot.json");
 #[derive(Clone, Copy)]
 enum SocketFault {
     AbruptEof,
     PeerClose,
     HandshakeRejected,
+    TcpReset,
 }
 fn snapshot(old: bool) -> String {
     let ms = market::now_ms().saturating_sub(if old { 10_000 } else { 0 });
@@ -89,7 +91,11 @@ async fn case_with_fault(
                 stream.write_all(format!("HTTP/1.1 403 Forbidden\r\nX-Private: {TOKEN}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{TOKEN}", TOKEN.len()).as_bytes()).await.unwrap();
                 continue;
             }
-            let mut socket = accept_async(stream).await.unwrap();
+            let mut socket = accept_hdr_async(stream, |_: &tokio_tungstenite::tungstenite::handshake::server::Request, mut response: tokio_tungstenite::tungstenite::handshake::server::Response| {
+                response.headers_mut().insert("cf-ray", CF_RAY.parse().unwrap());
+                response.headers_mut().insert("x-private", TOKEN.parse().unwrap());
+                Ok(response)
+            }).await.unwrap();
             let subscription = socket.next().await.unwrap().unwrap();
             let value: serde_json::Value =
                 serde_json::from_str(subscription.to_text().unwrap()).unwrap();
@@ -110,6 +116,11 @@ async fn case_with_fault(
             if i == 0 {
                 match fault {
                     Some(SocketFault::AbruptEof) => continue,
+                    Some(SocketFault::TcpReset) => {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        socket.get_ref().set_zero_linger().unwrap();
+                        continue;
+                    }
                     Some(SocketFault::PeerClose) => {
                         socket.send(Message::Close(Some(tokio_tungstenite::tungstenite::protocol::CloseFrame {
                             code: tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Away,
@@ -315,6 +326,34 @@ async fn abrupt_disconnect_diagnostics_preserve_phase_activity_and_recovery() {
     assert!(failure.peer_addr.unwrap().ip().is_loopback());
     assert!(failure.local_port.is_some());
     assert_eq!(failure.close_code, None);
+    assert_eq!(failure.cf_ray.as_deref(), Some(CF_RAY));
+    assert!(failure.upgrade_received_ms.is_some());
+    assert!(failure.tcp_at_connect.is_some() && failure.tcp_at_failure.is_some());
+    #[cfg(target_os = "linux")]
+    {
+        assert_eq!(
+            failure
+                .tcp_at_connect
+                .as_ref()
+                .unwrap()
+                .info
+                .as_ref()
+                .unwrap()
+                .state,
+            "established"
+        );
+        assert_eq!(
+            failure
+                .tcp_at_failure
+                .as_ref()
+                .unwrap()
+                .info
+                .as_ref()
+                .unwrap()
+                .state,
+            "close_wait"
+        );
+    }
     assert!(!serde_json::to_string(&report).unwrap().contains(TOKEN));
     let replay = l3::replay(&config, &root.join("level3.jsonl"), true)
         .await
@@ -352,8 +391,45 @@ async fn failed_handshake_reports_setup_phase_and_http_status_without_private_da
     assert_eq!(failure.frames_received, 0);
     assert_eq!(failure.last_frame_age_ms, None);
     assert_eq!(failure.peer_addr, None);
+    assert_eq!(failure.cf_ray, None);
+    assert!(failure.tcp_at_connect.is_none() && failure.tcp_at_failure.is_none());
     assert!(!serde_json::to_string(&report).unwrap().contains(TOKEN));
     assert_eq!(report.level3.metrics.reconnects, 1);
     assert_eq!(report.level3.metrics.market_sessions_ready, 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn tcp_reset_retains_kernel_evidence_before_socket_is_dropped() {
+    let (report, root, config) = case_with_fault(false, false, Some(SocketFault::TcpReset)).await;
+    let failure = &report.level3.failure_details[0];
+    assert_eq!(failure.operation, "read_frame");
+    assert_eq!(failure.transport.kind, Some("io"));
+    assert_eq!(
+        failure.transport.io_kind,
+        Some(std::io::ErrorKind::ConnectionReset)
+    );
+    assert_eq!(failure.cf_ray.as_deref(), Some(CF_RAY));
+    #[cfg(target_os = "linux")]
+    {
+        assert_eq!(failure.transport.os_error, Some(104));
+        assert_eq!(
+            failure
+                .tcp_at_failure
+                .as_ref()
+                .unwrap()
+                .info
+                .as_ref()
+                .unwrap()
+                .state,
+            "closed"
+        );
+    }
+    assert!(!serde_json::to_string(&report).unwrap().contains(TOKEN));
+    let replay = l3::replay(&config, &root.join("level3.jsonl"), true)
+        .await
+        .unwrap();
+    assert_eq!(replay.metrics.recorded, report.level3.metrics.recorded);
+    assert_eq!(report.level3.metrics.reconnects, 1);
     std::fs::remove_dir_all(root).unwrap();
 }

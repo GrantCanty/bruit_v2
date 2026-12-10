@@ -975,8 +975,15 @@ counters still occur; this cap does not drop market data or hide failures. A
 normal offline replay has empty failure details because it is not reproducing
 socket activity. Fatal shutdowns may lack a final client report, so retain logs.
 
-New diagnostic fields never format transport URLs, headers, bodies, payloads,
-close reason text or arbitrary nested error strings. Message-size errors retain
+New diagnostic fields never format transport URLs, arbitrary headers, bodies,
+payloads, close reason text or arbitrary nested error strings. The sole retained
+HTTP header value is a validated `CF-Ray` correlation ID from a successful
+WebSocket upgrade, together with its receipt wall timestamp. Only the 16-hex-digit
+ID plus three-letter uppercase edge-code form is accepted; missing or unknown
+forms are omitted. Cookies, authorization and other headers are not recorded.
+Ray IDs are not guaranteed unique; give the ID, upgrade/failure UTC timestamps,
+peer and port context together when asking the provider to investigate.
+Message-size errors retain
 numeric actual/limit sizes. Typed nested I/O inspection is capped at 16 causes;
 an explicit flag records truncation. These fields help distinguish future failures
 without changing reconnect, recording or freshness policy. They do not prove which
@@ -987,6 +994,27 @@ local fault coverage and deployment prerequisites, and the
 [seven-hour Kaggle investigation](validation/2026-12-09-kaggle-transport-investigation.md):
 the recorded books replayed, but the original run still failed its strict
 continuity/freshness assessment after two separate recovered transport failures.
+
+On Linux, each failure also retains `tcp_at_connect`, `tcp_latest_sample` and
+`tcp_at_failure`. These read-only `TCP_INFO` observations contain kernel state,
+smoothed RTT/variance, retransmission timeout, local outgoing retransmission and
+unacknowledged-segment counts, and ages of kernel data/ACK receipt. Only one
+periodic sample is retained, sampled on existing progress ticks at least five
+seconds apart. The final sample is taken after the error and before dropping the
+socket. Other operating systems, syscall failures and short kernel ABI prefixes
+are explicitly marked unavailable; they do not alter recovery policy.
+
+These queries do not read socket bytes, clear `SO_ERROR`, change socket options,
+send probes or capture packets. Kernel RTT is distinct from WebSocket ping RTT.
+Zero local retransmissions do not exclude incoming loss or remote-side trouble.
+TCP `close_wait` is evidence of a received TCP half-close, not its business reason;
+`closed` alone does not identify a reset's origin. Compare counters only within
+the same generation. See [TCP evidence validation](validation/2026-12-10-tcp-evidence.json).
+The [Cloudflare Ray ID reference](https://developers.cloudflare.com/fundamentals/reference/cloudflare-ray-id/)
+describes provider-side correlation. Its
+[WebSocket documentation](https://developers.cloudflare.com/network/websockets/)
+also notes that infrastructure updates can terminate WebSockets; this is a
+possible mechanism, not attribution of a specific recorded failure.
 
 * `client.json`: separate `level3` and `trades` counters, probe traces and
   process resource summary. `events` counts payloads accepted as fresh; stale
