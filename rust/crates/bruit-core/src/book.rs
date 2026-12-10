@@ -211,7 +211,7 @@ fn update_side(side: &mut BTreeMap<Decimal, Quote>, levels: Vec<Level>) -> Resul
     }
     Ok(())
 }
-fn checksum_decimal(hash: &mut crc32fast::Hasher, value: Decimal) {
+pub(crate) fn checksum_decimal(hash: &mut crc32fast::Hasher, value: Decimal) {
     // The mantissa is the decimal with its point and leading zeros removed.
     // Keep scale (including trailing zeros) and feed CRC once per field.
     let mut value = value.mantissa().unsigned_abs();

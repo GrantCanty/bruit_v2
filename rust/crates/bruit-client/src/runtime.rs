@@ -401,7 +401,7 @@ pub async fn run(config: Config, mode: Mode, stop: CancellationToken) -> Result<
                     let Some(view)=view else{return Ok(());};
                     let dequeued = std::time::Instant::now();
                     metrics.trace_dequeue(&view, dequeued)?;
-                    if config.latency_trace_capacity > 0 {
+                    if config.latency_trace_capacity > 0 && config.latency_trace_freshness {
                         let delivery = crate::latency::ns(dequeued.duration_since(view.received_at));
                         let age = view.exchange_ms.map(|t| view.received_ms as i128 - t as i128);
                         metrics.latency_trace.push(crate::latency::Sample::Freshness { active_at_consumer: metrics.polling_active.load(Ordering::Relaxed), generation: view.generation, sequence: view.sequence, symbol: view.symbol.clone(), exchange_ms: view.exchange_ms, received_ms: view.received_ms, local_delivery_ns: delivery, exchange_to_frame_ms: age, exchange_to_consumer_ms: age.map(|v| v + delivery as i128 / 1_000_000) })?;

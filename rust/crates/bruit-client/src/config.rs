@@ -14,6 +14,8 @@ pub struct Config {
     pub trades: bool,
     pub candle_interval: Option<u32>,
     pub websocket_url: String,
+    /// Dedicated authenticated market-data endpoint; not the order-entry socket.
+    pub l3_websocket_url: String,
     pub private_websocket_url: String,
     pub rest_url: String,
     pub queue_capacity: usize,
@@ -24,6 +26,8 @@ pub struct Config {
     /// Keep the collect executor active while idle; uses one CPU core.
     pub busy_poll: bool,
     pub latency_trace_capacity: usize,
+    /// Disable per-book samples for long probe-only captures; keep RTT/startup samples.
+    pub latency_trace_freshness: bool,
     pub tcp_nodelay: bool,
     /// Zero disables active WebSocket control-frame probes.
     pub latency_probe_interval_ms: u64,
@@ -82,6 +86,7 @@ impl Default for Config {
             trades: false,
             candle_interval: None,
             websocket_url: "wss://ws.kraken.com/v2".into(),
+            l3_websocket_url: "wss://ws-l3.kraken.com/v2".into(),
             private_websocket_url: "wss://ws-auth.kraken.com/v2".into(),
             rest_url: "https://api.kraken.com".into(),
             queue_capacity: 1024,
@@ -89,6 +94,7 @@ impl Default for Config {
             stage_trace_capacity: 0,
             busy_poll: false,
             latency_trace_capacity: 0,
+            latency_trace_freshness: true,
             tcp_nodelay: false,
             latency_probe_interval_ms: 0,
             latency_polling_cycle_ms: 0,

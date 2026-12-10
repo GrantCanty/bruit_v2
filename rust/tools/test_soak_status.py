@@ -6,6 +6,21 @@ from soak_status import summarize, recovery_events
 
 
 class SoakStatusTests(unittest.TestCase):
+    def test_paired_analysis_failure_retains_completed_client_report_without_acceptance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);now=self.fixture(root,'failed')
+            root.joinpath('paper-100-process.json').unlink()
+            root.joinpath('results.json').write_text(json.dumps({'status':'failed','error':"'BTC/USD'",'clients':[{'name':'paper-100','command':['bruit','--duration-secs','1800']}]}))
+            root.joinpath('paper-100.json').write_text(json.dumps({'metrics':{'messages':0,'reconnects':35}}))
+            result=summarize(root,now=now)
+            row=result['cases'][0]
+            self.assertEqual(row['status'],'completed_client_report')
+            self.assertEqual(row['original_requested_seconds'],1800)
+            self.assertEqual(row['latest_counters']['messages'],0)
+            self.assertEqual(row['latest_counters']['reconnects'],35)
+            self.assertIsNone(row['completed_acceptance'])
+            self.assertEqual(result['monitor_status_record'],'failed')
+
     def fixture(self, root, status='running', completed=None):
         root.joinpath('results.json').write_text(json.dumps({'status':status,'cases':[] if completed is None else [completed]}))
         rows=[{'elapsed_seconds':30,'peak_rss_kib':8000,'user_cpu_us':10,'system_cpu_us':20,'messages':10,'reconnects':0,'stale_events':0,'queue_overflows':0,'timestamp':'2026-01-01T00:00:30Z'},

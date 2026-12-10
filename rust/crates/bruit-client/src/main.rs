@@ -33,6 +33,15 @@ enum Command {
     Check,
     /// Collect validated books; optionally record the raw stream.
     Collect,
+    /// Collect authenticated L3 and public trades without submitting orders.
+    /// --record names a new directory containing separate per-feed captures.
+    CollectL3,
+    /// Validate an L3 or trade capture offline, including lifecycle and checksums.
+    ReplayL3 {
+        input: PathBuf,
+        #[arg(long)]
+        trades: bool,
+    },
     /// Trade a simulated account against live market data.
     Paper,
     /// Trade the configured strategy with actual credentials and durable recovery.
@@ -80,7 +89,7 @@ fn main() -> std::process::ExitCode {
             .with_writer(std::io::stderr)
             .init();
     }
-    let collecting = matches!(&cli.command, Command::Collect);
+    let collecting = matches!(&cli.command, Command::Collect | Command::CollectL3);
     let mut builder = if collecting {
         tokio::runtime::Builder::new_current_thread()
     } else {
@@ -119,6 +128,39 @@ async fn execute(cli: Cli) -> Result<()> {
     match cli.command {
         Command::Check => {
             println!("configuration valid");
+        }
+        Command::ReplayL3 { input, trades } => {
+            let report = bruit_client::l3::replay(&config, &input, !trades).await?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        Command::CollectL3 => {
+            let stop = CancellationToken::new();
+            let signal_stop = stop.clone();
+            let signal = tokio::spawn(async move {
+                #[cfg(unix)]
+                if let Ok(mut term) =
+                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                {
+                    tokio::select! { _=tokio::signal::ctrl_c()=>{}, _=term.recv()=>{} }
+                    signal_stop.cancel();
+                    return;
+                }
+                let _ = tokio::signal::ctrl_c().await;
+                signal_stop.cancel();
+            });
+            let timer_stop = stop.clone();
+            let timer = cli.duration_secs.map(|seconds| {
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
+                    timer_stop.cancel();
+                })
+            });
+            let report = bruit_client::l3::run(config, stop).await;
+            signal.abort();
+            if let Some(timer) = timer {
+                timer.abort();
+            }
+            println!("{}", serde_json::to_string_pretty(&report?)?);
         }
         Command::Replay { input, report } => {
             let result = runtime::replay(&config, &input).await?;

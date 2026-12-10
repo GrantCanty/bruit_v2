@@ -74,6 +74,14 @@ def summarize(root, now=None, minimum_seconds=None, recent_seconds=120):
         samples = complete_rows(path)
         logs = complete_rows(root / (name + '.log'))
         completed = next((case for case in state.get('cases', []) if case['name'] == name), None)
+        paired_client = next((client for client in state.get('clients', []) if client['name'] == name), None)
+        paired_report = None
+        report_path = root / (name + '.json')
+        if paired_client and state.get('status') in ['captured', 'completed', 'failed', 'interrupted'] and report_path.exists():
+            try:
+                paired_report = json.loads(report_path.read_text())
+            except json.JSONDecodeError:
+                pass  # A failed/interrupted child may leave incomplete output.
         latest = samples[-1] if samples else None
         timestamp = latest.get('timestamp') if latest else None
         if not timestamp:
@@ -87,17 +95,17 @@ def summarize(root, now=None, minimum_seconds=None, recent_seconds=120):
         growth = warm[-1]['peak_rss_kib'] - warm[0]['peak_rss_kib'] if warm else None
         peak = max((sample['peak_rss_kib'] for sample in samples), default=None)
         process_path = root / (name + '-process.json')
-        process = json.loads(process_path.read_text()) if process_path.exists() else None
+        process = json.loads(process_path.read_text()) if process_path.exists() else paired_client
         requested = None
         if process and '--duration-secs' in process['command']:
             requested = int(process['command'][process['command'].index('--duration-secs') + 1])
         snapshot = None
-        if latest:
-            counters = completed.get('report', {}).get('metrics', latest) if completed else latest
+        if latest or paired_report:
+            counters = completed.get('report', {}).get('metrics', latest) if completed else paired_report.get('metrics', latest) if paired_report else latest
             snapshot = {key: counters.get(key) for key in ['messages', 'reconnects', 'stale_events', 'queue_overflows',
                         'stale_generation_events', 'stale_local_events', 'stale_exchange_events',
                         'market_sessions_started', 'market_sessions_ready', 'market_ready', 'market_failures']}
-        status = ('completed_result' if completed else 'active_observation' if state.get('status') == 'running' and recent
+        status = ('completed_result' if completed else 'completed_client_report' if paired_report else 'active_observation' if state.get('status') == 'running' and recent
                   else 'stale_running_record' if state.get('status') == 'running' else 'unfinished_case')
         cases.append({'name': name, 'status': status, 'monitored_elapsed_seconds': observed,
                       'original_requested_seconds': requested, 'latest_metrics_timestamp': timestamp,
@@ -108,6 +116,7 @@ def summarize(root, now=None, minimum_seconds=None, recent_seconds=120):
                       'peak_rss_growth_after_30s_kib': growth, 'sample_counters_monotonic': counters_monotonic,
                       'latest_counters': snapshot, 'recoveries': recovery_events(logs),
                       'completed_acceptance': {key: completed.get(key) for key in ['accepted', 'functional_accepted', 'freshness_accepted', 'failure_reasons']} if completed else None,
+                      'client_report_path': str(report_path) if paired_report else None,
                       'result_path': str(root / 'results.json')})
     return {'observed_utc': datetime.datetime.fromtimestamp(now, datetime.timezone.utc).isoformat(),
             'monitor_status_record': state.get('status'), 'monitor_error': state.get('error'), 'cases': cases,

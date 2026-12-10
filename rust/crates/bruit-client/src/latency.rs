@@ -26,9 +26,13 @@ pub enum Sample {
     PingSent {
         generation: u64,
         sequence: u64,
+        offset_ns: u64,
+        wall_ms: u64,
     },
     PingRtt {
         generation: u64,
+        offset_ns: u64,
+        wall_ms: u64,
         active_at_send: bool,
         active_at_receive: bool,
         sequence: u64,
@@ -37,10 +41,14 @@ pub enum Sample {
     PingTimeout {
         generation: u64,
         sequence: u64,
+        offset_ns: u64,
+        wall_ms: u64,
     },
     PingCancelled {
         generation: u64,
         sequence: u64,
+        offset_ns: u64,
+        wall_ms: u64,
     },
     Freshness {
         generation: u64,

@@ -795,3 +795,388 @@ showed no comparable jump. The guard stayed unchanged, all books replayed with
 valid checksums, and there was no overflow or reconnect. Delay before complete
 frame receipt is established; Kraken/gateway, network/TCP/TLS and client pre-frame
 I/O scheduling remain unseparated. The raw failure result is retained.
+
+## Paired native stall investigation
+
+Run two independent public connections to the same BTC/USD and ETH/USD depth-100
+feed for 30 minutes, preserving the original paper workload and 1,000-ms
+freshness guard:
+
+```sh
+make paired-native-stalls OUTPUT=/tmp/bruit-paired-new FEED_SECONDS=1800
+```
+
+Durations of at least 10 seconds are accepted without a one-hour upper limit;
+for example, `FEED_SECONDS=43200` requests 12 hours. Resource limits still apply:
+the defaults are 2 GiB of raw capture and 512 MiB peak RSS per client, plus
+32 MiB of logs per client. For larger captures, invoke
+`rust/tools/capture_paired_stalls.py` directly with `--max-capture-mib` and
+`--max-rss-mib` as appropriate. Leave disk headroom for the post-capture SQLite
+analysis. Probe traces still use the client's bounded diagnostic storage.
+
+The directory must be new. Each connection records raw frames, periodic metrics,
+and timestamped protocol ping events at one-second intervals. No credentials or
+real orders are used. Memory traces contain startup/probes only:
+`latency_trace_freshness = false` disables per-book samples while retaining the
+normal freshness guard and its counters. The default remains true for existing
+latency tools. Trace capacity, process memory, logs and capture-file sizes remain
+bounded. A failure is retained, never silently restarted as a successful trial.
+If either client has not validated all configured books within 60 seconds, the
+runner stops both clients and retains a failed result instead of spending the
+entire window on connection retries. Direct tool usage can set
+`--startup-timeout-secs` when a different startup deadline is needed.
+
+Analysis begins after both clients stop. A disk-backed SQLite index matches only
+unique exact update payloads, reports coverage, and compares receipt times across
+the two connections on their shared host clock. Text gaps, book gaps and clusters
+of updates older than one second are examined separately. Each episode includes
+counterpart arrival differences, overlapping gaps and probe events. Negative
+ages/differences are retained; detected large local clock steps weaken attribution.
+
+Protocol RTT includes peer and client scheduling, not matching-engine RTT or
+one-way transit. Probe replies exceeding the one-second interval are expired;
+unmatched late pongs are not retained, so RTT tails are censored. Timeouts alone
+do not prove packet loss. Pings also perturb the connection: a no-stall result
+would not establish that the original issue is fixed. A shared-host pair cannot
+separate a common local network/host issue from Kraken/gateway behavior without
+another network/host or packet-level evidence. No packet capture is performed.
+
+Raw client reports/captures are `a.*` and `b.*`; `results.json` records capture
+progress, and `analysis/results.json` contains the comparisons. `analysis/` also
+retains the derived disk index. To analyze an existing pair into a new directory:
+
+```sh
+python3 rust/tools/analyze_paired_stalls.py --input /path/to/pair --output /tmp/bruit-pair-analysis-new
+```
+
+The completed 2026-12-04 pair is recorded in
+`validation/2026-12-04-paired-native-stalls.json`. Each connection captured about
+1.38 million messages in 30 minutes. Unique exact-update match coverage exceeded
+99.98% for both symbols; both full captures replayed with valid checksums and all
+books accounted for. There were no queue overflows, reconnects, local-delay
+rejections or obsolete-generation rejections. Freshness acceptance still failed:
+A rejected 26,201 events for exchange age and B rejected 23,189.
+
+Two patterns were reproduced. Both connections had an overlapping 6.55-second
+text-frame receipt gap while runtime metric timers continued with flat message
+counts. Neither observed a matching pong inside that gap. Separately, 7,158
+matched stale A updates arrived more than one second after B, with a median
+receipt difference of 5.06 seconds and maximum of 7.91 seconds. This establishes
+a connection-specific component alongside the shared stall. Local delivery p99
+remained below 1 ms; detected local clock discontinuities were below 8 ms.
+
+The next attribution experiment needs a second host on a different network,
+overlapping the local pair, plus retention of late/expired pong observations.
+The current evidence cannot separate a shared host/network issue from upstream
+gateway behavior, and reconnect/failover has not been validated as a remedy.
+Keep the 1,000-ms guard unchanged.
+
+## L3 visible-order book and trades collection
+
+`collect-l3` is a read-only collector. It maintains individual visible orders,
+queue priority and aggregated best bid/ask, checking Kraken's L3 CRC32 after
+every snapshot and update (the checksum covers the top 10 price levels even
+when subscribing to depth 100 or 1000). It uses the dedicated `l3_websocket_url` (default
+`wss://ws-l3.kraken.com/v2`) and a separate public `trade` connection at
+`websocket_url`. The existing L2 collector, replay server and trading runtime
+are unchanged. L3 collection does not submit or cancel exchange orders.
+
+L3 requires `KRAKEN_API_KEY` and `KRAKEN_API_SECRET` in the process environment.
+Use a dedicated key with **WebSocket interface enabled**, without trading or
+withdrawal permissions. The only authenticated REST operation performed by
+this collector is `GetWebSocketsToken`; each L3 reconnect obtains a fresh token.
+Do not paste credentials into configuration files, command arguments, captures,
+notebooks or logs. For an interactive notebook, enter them without displaying:
+
+```python
+import getpass, os
+os.environ["KRAKEN_API_KEY"] = getpass.getpass("Kraken WebSocket API key: ")
+os.environ["KRAKEN_API_SECRET"] = getpass.getpass("Kraken API secret: ")
+```
+
+Start with a short pilot, then use a **new output directory** for a longer run:
+
+```sh
+make l3-soak OUTPUT=rust/validation/captures/l3-pilot-new SOAK_SECONDS=60
+make l3-soak OUTPUT=rust/validation/captures/l3-half-hour-new SOAK_SECONDS=1800
+```
+
+Defaults are BTC/USD and ETH/USD at **100 price levels per side**, not 100
+orders. Set `L3_DEPTH=10` or `L3_DEPTH=1000` to change depth. `L3_FLAGS` forwards
+tool options, for example `L3_FLAGS="--max-capture-mib 8192"` adjusts the limit
+**per feed**, not total disk space. `SOAK_SECONDS=43200` requests 12 hours.
+To replace the per-feed capture caps with one shared budget, use:
+
+```sh
+make l3-soak OUTPUT=/kaggle/working/market-data/unique-run SOAK_SECONDS=25200 \
+  L3_FLAGS="--max-capture-mib 0 --max-total-disk-mib 20480 --storage-root /kaggle/working --disk-headroom-mib 512"
+```
+
+This example budgets 20 GiB across **all files under `/kaggle/working`**, including
+both raw feeds, other runs, source/build artifacts, logs and temporary copies.
+The storage root must contain the output directory. With 512 MiB of headroom,
+collection stops at an observed 19.5 GiB, or sooner if the filesystem has at most
+512 MiB free. The runner checks before collection, every five seconds during
+collection and replay, and after each stage. It stops children and retains a
+failed partial run; it never deletes data to stay within budget. This is a polling
+guard, not an OS quota: bursts and shutdown writes can overshoot the observed
+threshold. Files outside the chosen root are reflected in actual filesystem free
+space but are not charged to the directory budget. A 20 GiB budget is not the
+same as a provider's 20 GB saved-output allowance; check the active environment.
+The `make` build finishes before this runner starts, so build disk use is checked
+at collector startup, not limited during compilation. No rotation or upload is
+performed by the runner. Existing per-feed defaults apply when these flags are
+omitted. `results.json` retains the limits and latest storage observation.
+
+The process RSS limit defaults to 512 MiB, each capture to 2 GiB and logs to
+64 MiB. Both feeds must become ready within 60 seconds. Probe samples are
+bounded; very long runs must be segmented when the requested trace would exceed
+the client's one-million-sample capacity. Failures are retained, never silently
+restarted. Captures grow with activity, so size storage from a short pilot.
+
+### Stitch saved L3 and trade runs without overlapping receipt windows
+
+`tools/stitch_l3.py` creates **derived**, strictly replayed captures from saved
+run folders. Run from the repository root with Python 3.11+ and a built `bruit`
+binary; no Kraken credentials or network connection are needed:
+
+```sh
+cargo build --locked --manifest-path rust/Cargo.toml -p bruit-client --bin bruit
+python3 rust/tools/stitch_l3.py \
+  --run /path/to/earlier-run --run /path/to/later-run \
+  --binary rust/target/debug/bruit \
+  --output /path/to/new-stitched-output \
+  --max-output-gib 8 --headroom-gib 1
+```
+
+By default both feeds are required: each input needs `config.toml`,
+`raw/level3.jsonl` and `raw/trades.jsonl`. Use `--feeds level3` or `--feeds trades`
+for one feed only. Input argument order does not matter. Symbols, depth and the
+configured endpoints must match. The script hashes inputs, checks lifecycle and
+receipt clocks, and requires complete generations. L3 needs snapshots for every
+configured symbol. Trade readiness uses per-symbol acknowledgments when present.
+The collector deliberately redacts `result`/symbol from saved control replies:
+for these archives, the first observed trade per symbol is only a conservative
+readiness bound, not the original subscription time. A quiet symbol may have no
+trade; its readiness remains unknown (`null` end time on the unavailable interval)
+and must not be interpreted as certified coverage. Counting redacted replies
+cannot prove unique per-symbol subscriptions. Rejection checks and native replay
+remain mandatory. Incomplete originals remain untouched for separate recovery.
+
+This first version deliberately uses conservative **connection-boundary** cuts:
+at the earliest first connection of either feed in a newer session, discard the
+older session's subsequent records in **both feeds** and retain the new session's
+original connection records. The same receipt-time handoff applies to both feeds,
+even when their sockets connect at different times. Reconnects
+within the selected session remain separate generations. An older session never
+takes back precedence, even if it reconnects later or outlives the newer session.
+All messages at or after a cut millisecond belong to the newer session. Cuts use
+receipt wall time, assuming comparable host clocks; exchange timestamps can still
+overlap. Snapshots represent book state, not executions or duplicated delta events.
+
+Only outer generation IDs are remapped for L3; message JSON, decimal tokens, queue
+timestamps and receipt offsets remain unchanged. Derived disconnect envelopes
+close retained prefixes. `manifest.json` identifies sources/hashes, selected
+half-open receipt windows, readiness times, synthetic boundaries and unavailable
+intervals. Each handoff resets the book and requires snapshot warm-up; crossing
+labels must be excluded and rolling features reset/warmed up. This can discard
+a short usable tail while the replacement initializes. It does **not** implement
+seamless checkpoint handoffs, overlap-based gap repair, feature/label generation
+or an execution simulator. Trades keep their own lifecycle and subscription-startup
+gaps; neither feed implies atomic ordering with the other.
+
+Trades are deduplicated **after** receipt-window selection by Kraken spot,
+symbol and trade ID. Kraken documents IDs as
+[unique per book](https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/trade).
+A SQLite index bounds memory use and retains the first selected generation and
+receipt time for each ID. Identical repeated trades are removed; differing
+payloads for the same key fail closed (price/quantity comparisons use exact
+decimals, accepting equivalent trailing-zero representations). For partially
+duplicated batches, only the `data` array is rebuilt from the retained raw event
+substrings; surviving numeric tokens and timestamps are preserved. Fully duplicate
+trade messages are omitted and removal counts are recorded. Excluded source
+windows are not backfilled. A trade snapshot is historical data with its original
+receipt time, not evidence that the earlier period was observed live.
+
+Each feed is written as `*.partial.jsonl` until native `replay-l3` passes; trades
+use its `--trades` flag, and L3 retains unchanged CRC checks on every retained
+snapshot/update. Combined success exposes `raw/level3.jsonl`, `raw/trades.jsonl`,
+`config.toml` and a top-level `manifest.json`. The raw paths are hard links, without
+duplicate storage. `level3/` and `trades/` hold independent captures, manifests,
+`replay.json` and `replay.log`; `trades/trade-ids.sqlite` retains dedup provenance.
+Single-feed mode keeps these files directly in the output directory, as before.
+The pair is accepted only when both feeds pass. Failure may leave an individually
+accepted feed, but the top-level manifest remains failed; partial evidence is
+retained. Acceptance certifies selected replay integrity, not excluded source
+records, continuous exchange-event coverage, original freshness or performance.
+
+Memory use scales with generation metadata and the largest record, not capture
+size, with a bounded SQLite page cache. **Disk use includes all inputs, new output,
+and the trade-ID index**. `--max-output-gib` is shared across both outputs, reports
+and index, rather than applied equally per feed. Combined preflight uses whole
+selected generations plus an input-sized trade-index allowance (actual index size
+is also checked). Copying checks budgets and periodically checks free space.
+These checks are not a filesystem quota. Do not copy several
+multi-GiB archives and their merged result onto a 20 GiB Kaggle disk without sizing
+them first. This tool accesses local files on the analysis machine and does not
+download or delete archives. A storage-light virtual stream/checkpoint builder is
+still future work.
+
+The [10 December real-data Kaggle validation](validation/2026-12-10-kaggle-stitch.md)
+passed both native replays and byte comparisons over about six hours of captured
+data through a two-minute handoff sample. It exposed and fixed the redacted trade
+acknowledgment assumption. The full seven-hour pair was not materialized within
+the available disk budget. A separate actual-overlap trade test removed 223
+duplicate executions with exact payload preservation.
+
+In Colab the equivalent cell, after entering the credentials, is:
+
+```python
+!PATH="$HOME/.cargo/bin:$PATH" make -C /content/bruit_v2 l3-soak \
+  OUTPUT="rust/validation/captures/l3-$(date +%Y%m%d-%H%M%S)" \
+  SOAK_SECONDS=1800
+```
+
+Outputs:
+
+During collection, the runner prints per-feed `messages`, `stale_events`,
+`reconnects`, `queue_overflows`, and the three stale-reason counters every
+60 seconds, using the latest five-second native samples. Feed labels are
+`level3` and `trades`, rather than the L2 pair's `a` and `b`. An additional
+`(final)` progress line uses exact shutdown counters before replay begins.
+These observations are also retained in `results.json` as `latest_observations`.
+Counters unavailable from older binaries are reported as `null`.
+
+L3 session-failure warnings now include bounded transport diagnostics: the
+WebSocket category, selected protocol subtype, I/O kind and numeric OS/HTTP codes
+when available, plus failed operation, elapsed session time, peer IP/port and local
+port after WebSocket establishment. Operations distinguish the REST token request,
+connection establishment, subscription, read, ping/pong write, frame recording,
+control decoding and data application. `connect` includes DNS/TCP/TLS/HTTP upgrade;
+it is not a measurement of those stages separately.
+
+Each failure also records per-session activity counters, ages of the last complete
+frame/text/data/pong, latest matched-probe RTT, pending probe sequence/age, probe
+timeouts, any numeric peer close code, and process high-water RSS/cumulative CPU.
+Frame ages describe complete messages/control frames returned by the WebSocket
+library, not raw TCP packets or partial frame bytes. Any received pong is distinct
+from a pong matching our outstanding probe. Ages and RTT use monotonic clocks;
+`failed_ms` is the handler's wall timestamp. `session_became_ready` records whether
+that attempt ever became ready, not whether its failed book remains usable.
+
+`client.json` retains the first 64 `failure_details` per feed, with an explicit
+`failure_details_omitted` count thereafter. All failure warnings and aggregate
+counters still occur; this cap does not drop market data or hide failures. A
+normal offline replay has empty failure details because it is not reproducing
+socket activity. Fatal shutdowns may lack a final client report, so retain logs.
+
+New diagnostic fields never format transport URLs, arbitrary headers, bodies,
+payloads, close reason text or arbitrary nested error strings. The sole retained
+HTTP header value is a validated `CF-Ray` correlation ID from a successful
+WebSocket upgrade, together with its receipt wall timestamp. Only the 16-hex-digit
+ID plus three-letter uppercase edge-code form is accepted; missing or unknown
+forms are omitted. Cookies, authorization and other headers are not recorded.
+Ray IDs are not guaranteed unique; give the ID, upgrade/failure UTC timestamps,
+peer and port context together when asking the provider to investigate.
+Message-size errors retain
+numeric actual/limit sizes. Typed nested I/O inspection is capped at 16 causes;
+an explicit flag records truncation. These fields help distinguish future failures
+without changing reconnect, recording or freshness policy. They do not prove which
+remote server/intermediary caused a reset. Older `WebSocket transport failure` warnings
+cannot supply the missing subtype retroactively. See the
+[failure-context validation](validation/2026-12-09-l3-failure-context.json) for
+local fault coverage and deployment prerequisites, and the
+[seven-hour Kaggle investigation](validation/2026-12-09-kaggle-transport-investigation.md):
+the recorded books replayed, but the original run still failed its strict
+continuity/freshness assessment after two separate recovered transport failures.
+
+On Linux, each failure also retains `tcp_at_connect`, `tcp_latest_sample` and
+`tcp_at_failure`. These read-only `TCP_INFO` observations contain kernel state,
+smoothed RTT/variance, retransmission timeout, local outgoing retransmission and
+unacknowledged-segment counts, and ages of kernel data/ACK receipt. Only one
+periodic sample is retained, sampled on existing progress ticks at least five
+seconds apart. The final sample is taken after the error and before dropping the
+socket. Other operating systems, syscall failures and short kernel ABI prefixes
+are explicitly marked unavailable; they do not alter recovery policy.
+
+These queries do not read socket bytes, clear `SO_ERROR`, change socket options,
+send probes or capture packets. Kernel RTT is distinct from WebSocket ping RTT.
+Zero local retransmissions do not exclude incoming loss or remote-side trouble.
+TCP `close_wait` is evidence of a received TCP half-close, not its business reason;
+`closed` alone does not identify a reset's origin. Compare counters only within
+the same generation. See [TCP evidence validation](validation/2026-12-10-tcp-evidence.json).
+The [Cloudflare Ray ID reference](https://developers.cloudflare.com/fundamentals/reference/cloudflare-ray-id/)
+describes provider-side correlation. Its
+[WebSocket documentation](https://developers.cloudflare.com/network/websockets/)
+also notes that infrastructure updates can terminate WebSockets; this is a
+possible mechanism, not attribution of a specific recorded failure.
+
+* `client.json`: separate `level3` and `trades` counters, probe traces and
+  process resource summary. `events` counts payloads accepted as fresh; stale
+  events still update the book and remain in the capture.
+* `client.log`: periodic progress, readiness and classified session failures.
+* `raw/level3.jsonl`, `raw/trades.jsonl`: independent generation boundaries,
+  receipt wall/monotonic timestamps and data payloads. Numeric tokens retain
+  their wire precision; insignificant JSON whitespace is compacted. Authenticated
+  control replies are reduced to a minimal envelope to avoid recording tokens.
+* `level3-replay.json`, `trades-replay.json`: full offline integrity replays.
+* `results.json`: completed integrity/accounting and freshness assessment.
+  `status=completed` means analysis finished; inspect `accepted` and
+  `freshness_accepted`. Empty feeds, reconnects, session failures, missing records
+  or stale events cannot become a successful strict soak. Offline replay uses
+  historical receipt order and does not apply today's wall clock to old data.
+
+The cloud runner validates all books with CRC, all capture and payload counts,
+both feeds' readiness, absence of failures/overflow and the existing 1,000-ms
+freshness threshold. A zero-stale soak does **not** establish HFT suitability:
+that threshold is much looser than a colocated strategy's potential latency
+budget. `delivery_*` in the L3 report measures frame receipt through book apply
+and checksum, not the L2 runtime's separate consumer-queue delivery. This is a
+collection/replay implementation, not a benchmarked HFT order-entry system.
+Book application and freshness classification run inline; there is no separate
+strategy consumer queue in this collector. The bounded recording queue remains
+fatal on overflow, rather than silently dropping data.
+
+L3 `add` events can be old orders entering the subscribed depth; they preserve
+their original queue timestamp. Quantity reductions preserve queue position;
+quantity increases move the existing order to the back of its price queue and
+renew its priority timestamp (Kraken atomic amend rules).
+A captured same-quantity `modify` with an advanced order timestamp also renews
+priority. The 2026-12-07 regression verifies this against the exchange checksum;
+the visible event does not establish whether the underlying order is an iceberg.
+Same-quantity/same-timestamp modifies retain their position.
+An order leaving the subscribed depth is removed locally, not labeled cancelled.
+A `delete` can be a cancellation **or** full execution. The feeds do not establish
+an exact cross-stream causal match; trades are retained for subsequent research,
+not retrospectively joined into live features using information that arrived
+later. Hidden iceberg quantity, in-flight orders and untriggered stops are not
+visible. L3 plus trades improves visibility; it is not complete exchange state.
+
+Protocol references: [L3 channel](https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/level3),
+[L3 checksum](https://docs.kraken.com/exchange/guides/websockets/l3-checksum-v2),
+[WebSocket token](https://docs.kraken.com/api-reference/trading/get-websockets-token).
+
+For offline diagnosis of a capture with multiple reconnects, run from the
+repository root after rebuilding the corrected binary:
+
+```sh
+cargo build --locked --release --manifest-path rust/Cargo.toml -p bruit-client --bin bruit
+python3 rust/tools/replay_l3_generations.py \
+  --binary rust/target/release/bruit --config /path/to/capture/config.toml \
+  --capture /path/to/capture/raw/level3.jsonl --output /tmp/l3-generation-replay-new
+```
+
+The output directory must be new. No exchange credentials are required. On a
+Unix host, the runner streams each connection generation through a named pipe
+to the existing strict replay command. It does not duplicate the raw capture or
+relax checksums. A failed generation stops at its first error, while later
+generations are still tested. `results.json` contains original record ranges,
+per-generation hashes, replay reports and bounded error excerpts. An unclosed
+last generation remains a failure. This tests offline integrity, not original
+live continuity, freshness or the cause of transport errors. Reserve build disk
+space separately; the runner uses bounded pipe buffers and small output reports.
+
+The published checksum fixture `fixtures/l3_snapshot.json` preserves the order
+data and expected CRC 1063832831; a message timestamp was added because the
+guide's example omits it, while the channel schema requires it. This fixture
+is public protocol data, not a native live capture.
