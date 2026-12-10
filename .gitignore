@@ -1,0 +1,10 @@
+archived/feudal/
+level3-generation1.jsonl.gz
+level3-generation2-20261209T003005216275Z.jsonl.gz
+net_data.ipynb
+reconnect-errors.json
+results.json
+
+kaggle_agent
+kaggle_agent/*
+/rust/validation/
