@@ -1071,11 +1071,12 @@ normal offline replay has empty failure details because it is not reproducing
 socket activity. Fatal shutdowns may lack a final client report, so retain logs.
 
 New diagnostic fields never format transport URLs, arbitrary headers, bodies,
-payloads, close reason text or arbitrary nested error strings. The sole retained
-HTTP header value is a validated `CF-Ray` correlation ID from a successful
-WebSocket upgrade, together with its receipt wall timestamp. Only the 16-hex-digit
+payloads, close reason text or arbitrary nested error strings. The retained text
+HTTP header value is a validated `CF-Ray` from a successful or rejected handshake,
+with a response receipt timestamp. Rejected handshakes may also retain a numeric
+`Retry-After` of at most 86,400 seconds. Only the 16-hex-digit
 ID plus three-letter uppercase edge-code form is accepted; missing or unknown
-forms are omitted. Cookies, authorization and other headers are not recorded.
+forms are omitted. Cookies, authorization and arbitrary headers are not recorded.
 Ray IDs are not guaranteed unique; give the ID, upgrade/failure UTC timestamps,
 peer and port context together when asking the provider to investigate.
 Message-size errors retain
@@ -1093,9 +1094,10 @@ continuity/freshness assessment after two separate recovered transport failures.
 On Linux, each failure also retains `tcp_at_connect`, `tcp_latest_sample` and
 `tcp_at_failure`. These read-only `TCP_INFO` observations contain kernel state,
 smoothed RTT/variance, retransmission timeout, local outgoing retransmission and
-unacknowledged-segment counts, and ages of kernel data/ACK receipt. Only one
-periodic sample is retained, sampled on existing progress ticks at least five
-seconds apart. The final sample is taken after the error and before dropping the
+unacknowledged-segment counts, and ages of kernel data/ACK receipt. A separate
+one-second timer retains a rolling 60-second `recent_context`, capped at 64
+observations with an eviction count, plus the latest-sample compatibility field.
+The final sample is taken after the error and before dropping the
 socket. Other operating systems, syscall failures and short kernel ABI prefixes
 are explicitly marked unavailable; they do not alter recovery policy.
 
@@ -1111,6 +1113,11 @@ describes provider-side correlation. Its
 also notes that infrastructure updates can terminate WebSockets; this is a
 possible mechanism, not attribution of a specific recorded failure.
 
+See [connection diagnostics](#extended-connection-diagnostics) for the new allow-listed
+Kraken connection/status IDs, TLS and recorder context, host-pressure history,
+binary/source fingerprints, optional application JSON pings/egress observation,
+and bounded TCP control-packet tracing. Extra network diagnostics remain opt-in.
+
 * `client.json`: separate `level3` and `trades` counters, probe traces and
   process resource summary. `events` counts payloads accepted as fresh; stale
   events still update the book and remain in the capture.
@@ -1118,7 +1125,8 @@ possible mechanism, not attribution of a specific recorded failure.
 * `raw/level3.jsonl`, `raw/trades.jsonl`: independent generation boundaries,
   receipt wall/monotonic timestamps and data payloads. Numeric tokens retain
   their wire precision; insignificant JSON whitespace is compacted. Authenticated
-  control replies are reduced to a minimal envelope to avoid recording tokens.
+  control replies retain only allow-listed status/subscription/Pong metadata;
+  tokens and arbitrary echoed fields are removed.
 * `level3-replay.json`, `trades-replay.json`: full offline integrity replays.
 * `results.json`: completed integrity/accounting and freshness assessment.
   `status=completed` means analysis finished; inspect `accepted` and
@@ -1180,3 +1188,136 @@ The published checksum fixture `fixtures/l3_snapshot.json` preserves the order
 data and expected CRC 1063832831; a message timestamp was added because the
 guide's example omits it, while the channel schema requires it. This fixture
 is public protocol data, not a native live capture.
+
+## Extended connection diagnostics
+
+Use the collector's diagnostics to correlate failures with the provider and
+distinguish local delays, recording pressure and socket symptoms. They do not
+identify a remote business reason by themselves or guarantee continuous feeds.
+
+Connection resets and EOFs are expected production failure modes. **Abnormal
+closure** means absence of the WebSocket closing handshake, not proof that the
+failure is unusual in frequency or caused by a venue bug. A production consumer
+must invalidate uncertain state, recover from a valid snapshot and use validated
+redundancy if gaps are unacceptable. These diagnostic changes are not a fix for
+the previously observed network/provider closures or production acceptance.
+
+### Default observations
+
+`client.json` identifies diagnostic schema 2, client package version and process
+ID. Each feed retains its first 64 failure contexts, with omission counts; logs
+retain failure warnings even if a fatal shutdown prevents the final report.
+
+- Safe server status: Kraken's numeric `connection_id`, known system/API status,
+  numeric-dot service version up to 32 characters, and at most 16 numeric IDs from
+  each maintenance/emergency list. The most recent 16 statuses per connection are
+  retained with an omission count. Initial/successful statuses are also logged.
+  Free-form titles, URLs, unexpected version strings and arbitrary peer metadata
+  stay excluded. See the [Kraken status specification](https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/status).
+- Sanitized subscription acknowledgments: known channel, configured symbol,
+  supported depth and matching subscription request ID. Tokens and arbitrary
+  echoed fields are removed. Market-data JSON number tokens remain unchanged.
+- Successful/rejected HTTP handshake Ray IDs with validated syntax. Response time
+  is separate from successful upgrade time; a failed upgrade never claims to be
+  established. Numeric HTTP status and bounded integer Retry-After aid rejection
+  investigations. No cookies, bodies, authorization or arbitrary headers.
+- Local and peer socket addresses and Rustls-negotiated protocol/cipher, with
+  ALPN restricted to known HTTP values. No certificates, keys or key logging.
+- Existing phase/activity/probe/error/close-code diagnostics, plus a rolling
+  60-second context sampled approximately every second, capped at 64 observations.
+  Missed timer ticks are skipped, old **diagnostic** observations have an eviction
+  count, and raw market updates are never dropped or coalesced by this mechanism.
+- Recent context includes UTC and monotonic elapsed time, TCP state/RTT/retransmit
+  counters, kernel receive-queue bytes (`FIONREAD`), frame/recording counters,
+  recent control/application Pong observations, and process CPU/page-fault/context
+  switch counters. TCP observations are read-only: no data consumption, SO_ERROR
+  clearing, socket-option changes or packet sends. Non-Linux/unavailable fields
+  are explicit. Kernel receive bytes exclude TLS/WebSocket user-space buffers.
+- Timer wake lateness and maximum text-frame handling time since the preceding
+  observation. Lateness includes inline work, executor/OS scheduling and diagnostic
+  overhead; it does not isolate a cause. The final failure sample has null timer
+  lateness. Text handling starts after a complete text frame is returned, and
+  includes decode, enqueue and apply/CRC; it excludes receipt/decrypt/frame assembly.
+  A failing unfinished text handler's age is retained separately.
+- Recorder queue occupancy/capacity, writer closed/in-flight state, and latest/
+  lifetime-maximum buffered write durations and accepted bytes. These are
+  `BufWriter` observations, **not** fsync/durability or physical disk throughput.
+  Telemetry fields are best-effort concurrent observations. Writer/queue failure
+  remains fatal; no raw records are silently discarded to preserve throughput.
+
+Histories and failure retention are bounded, but diagnostics still cost CPU,
+syscalls and log space. No end-to-end performance claim follows from unit tests.
+Kernel RTT and WebSocket Ping RTT measure different paths. Zero local outgoing
+retransmissions do not exclude inbound loss. Neither FIN direction nor an RST's
+apparent source IP proves which origin, proxy or middlebox caused the failure.
+
+### Separate runner observations
+
+`capture_l3.py` always writes binary/source SHA-256 fingerprints, available
+Rust/Cargo versions and OS/kernel/Python identity into `results.json`. A hash of
+the local source does not prove which source built the binary. No Git command,
+environment dump or credential value is used to generate identity.
+
+The separate Python runner observes the collector PID approximately every five
+seconds: current RSS/thread/context-switch/I/O counters and available cgroup-v2
+CPU throttling/memory counters. Cgroup counters are explicitly shared-group
+observations, not attribution to this process alone. It retains 12 samples, and
+stores them with a fresh post-warning observation in `host-failure-context.jsonl`
+for the first 128 observed failure warnings; excess warnings have an omission
+count. Latest samples also appear in `results.json`. These observations are not
+simultaneous with the failure. Unsupported/denied `/proc`/cgroup reads stay
+unavailable; they do not justify assuming no pressure. This file and all optional
+traces count against the shared working-disk budget.
+
+### Optional application ping and egress observation
+
+Both are disabled by default. From the repository root with the usual read-only
+Kraken credentials in the environment, a short **operator-requested** native pilot
+can enable them after rebuilding the collector:
+
+```sh
+make l3-soak OUTPUT=/kaggle/working/market-data/diagnostic-pilot-new SOAK_SECONDS=60 \
+  L3_FLAGS="--max-capture-mib 0 --max-total-disk-mib 20480 --storage-root /kaggle/working --disk-headroom-mib 512 --application-ping-interval-ms 30000 --observe-egress"
+```
+
+`--application-ping-interval-ms` maps to `l3_application_ping_interval_ms`: zero
+disables extra traffic; otherwise choose 1,000–60,000 ms. It sends Kraken's
+[JSON ping](https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/ping),
+distinct from WebSocket control Ping. Matching replies record receipt time,
+monotonic RTT and validated `time_in`/`time_out` timestamps. Missing replies are
+diagnostic counters, not a reconnect trigger. Write failures and explicitly
+rejected replies retain the existing failure policy. Server clock timestamps
+alone cannot determine one-way delay. Verify dedicated-L3 support in a short
+native pilot before enabling long runs; mock tests are not native acceptance.
+
+`--observe-egress` makes one bounded HTTPS trace request to
+`https://www.kraken.com/cdn-cgi/trace` before collection, with a five-second timeout.
+It keeps only a valid public IP, three-letter colo and observation time; errors
+are nonfatal. This separate HTTPS request does **not** certify the public NAT
+address/port of either WebSocket, and can become stale. Provider handshake logs
+remain the authoritative way to recover that information for a particular socket.
+
+### Optional TCP control trace
+
+The separate helper requires `tcpdump` and suitable capture privileges. Once the
+collector has created its run directory, use another process in the same network
+namespace, from the repository root:
+
+```sh
+python3 rust/tools/trace_tcp_control.py \
+  --peer 104.16.14.28 --peer 104.16.15.28 \
+  --seconds 60 --max-mib 4 \
+  --output /kaggle/working/market-data/diagnostic-pilot-new/tcp-control
+```
+
+Use actual observed peers: these example IPs are not a permanent endpoint list.
+Optional `--local-port` narrows the trace to a known socket. The helper saves
+numeric timestamp/address/sequence/flag **text**, with no payload/pcap output,
+ASCII/hex dumps, TLS keys or automatic elevation. It filters only IPv4 SYN/FIN/RST
+packets, not data/ACK traffic or a full loss trace. Other matching connections can
+appear, NAT rewrites ports, and changed/IPv6 peers can be missed. Kernel drop
+statistics are retained when available. It stops at its explicit duration/byte
+limit and retains partial evidence/status, without deleting or rotating raw data.
+Missing tools/privileges produce failure evidence without altering the collector.
+Keep its new output directory inside the archived run/shared storage budget.
+Tracing can perturb latency experiments; it is not enabled automatically.

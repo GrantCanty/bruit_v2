@@ -16,6 +16,8 @@ pub struct Config {
     pub websocket_url: String,
     /// Dedicated authenticated market-data endpoint; not the order-entry socket.
     pub l3_websocket_url: String,
+    /// Optional diagnostic JSON ping; zero disables extra application traffic.
+    pub l3_application_ping_interval_ms: u64,
     pub private_websocket_url: String,
     pub rest_url: String,
     pub queue_capacity: usize,
@@ -87,6 +89,7 @@ impl Default for Config {
             candle_interval: None,
             websocket_url: "wss://ws.kraken.com/v2".into(),
             l3_websocket_url: "wss://ws-l3.kraken.com/v2".into(),
+            l3_application_ping_interval_ms: 0,
             private_websocket_url: "wss://ws-auth.kraken.com/v2".into(),
             rest_url: "https://api.kraken.com".into(),
             queue_capacity: 1024,

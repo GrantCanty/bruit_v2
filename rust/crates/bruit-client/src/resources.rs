@@ -1,12 +1,16 @@
 //! Low-frequency resource observations of this process, never other processes.
 use serde::Serialize;
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct ProcessResources {
     /// OS high-water mark, not current resident memory.
     pub peak_rss_bytes: u64,
     pub user_cpu_us: u64,
     pub system_cpu_us: u64,
+    pub minor_page_faults: u64,
+    pub major_page_faults: u64,
+    pub voluntary_context_switches: u64,
+    pub involuntary_context_switches: u64,
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -29,6 +33,10 @@ pub fn snapshot() -> Option<ProcessResources> {
         peak_rss_bytes: (usage.ru_maxrss.max(0) as u64).saturating_mul(rss_scale),
         user_cpu_us: micros(usage.ru_utime),
         system_cpu_us: micros(usage.ru_stime),
+        minor_page_faults: usage.ru_minflt.max(0) as u64,
+        major_page_faults: usage.ru_majflt.max(0) as u64,
+        voluntary_context_switches: usage.ru_nvcsw.max(0) as u64,
+        involuntary_context_switches: usage.ru_nivcsw.max(0) as u64,
     })
 }
 

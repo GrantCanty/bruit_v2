@@ -6,6 +6,7 @@ Each feed has its own lifecycle, receipt timestamps and raw capture. No cross-fe
 execution/cancellation labels are inferred. Failures are retained, never restarted.
 """
 import argparse
+from collections import deque
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import shutil
 import stat
 import subprocess
 import time
+from collector_environment import identity, observe_egress, process_pressure
 
 
 def progress_counts(metrics):
@@ -77,7 +79,11 @@ def main():
     parser.add_argument('--max-rss-mib',type=int,default=512,help='combined collector process')
     parser.add_argument('--max-log-mib',type=int,default=64)
     parser.add_argument('--startup-timeout-secs',type=int,default=60)
+    parser.add_argument('--application-ping-interval-ms',type=int,default=0,help='optional Kraken JSON ping; 0 disables, otherwise 1000..60000 ms')
+    parser.add_argument('--observe-egress',action='store_true',help='best-effort public IP/colo observation from a separate Kraken HTTPS trace request')
     args=parser.parse_args()
+    if args.application_ping_interval_ms!=0 and not 1000<=args.application_ping_interval_ms<=60000:
+        parser.error('application ping interval must be zero or 1000..60000 ms')
     if args.seconds<10 or min(args.max_rss_mib,args.max_log_mib,args.startup_timeout_secs,args.disk_headroom_mib)<=0 or min(args.max_capture_mib,args.max_total_disk_mib)<0:
         parser.error('seconds >=10, positive RSS/log/startup/headroom and nonnegative storage limits required')
     if args.max_capture_mib==0 and args.max_total_disk_mib==0:
@@ -98,8 +104,13 @@ def main():
     root.mkdir(parents=True)
     config=root/'config.toml';raw=root/'raw';binary=args.bin_dir.resolve()/'bruit'
     config.write_text('symbols = '+json.dumps(args.symbols)+'\ndepth = '+str(args.depth)+'\nqueue_capacity = 4096\nmetrics_interval_secs = 5\nlatency_trace_capacity = '+str(trace_capacity)+'\nlatency_trace_freshness = false\nlatency_probe_interval_ms = 1000\n')
+    with config.open('a') as output:
+        output.write('l3_application_ping_interval_ms = '+str(args.application_ping_interval_ms)+'\n')
     manifest={'status':'running','seconds_requested':args.seconds,'depth':args.depth,'symbols':args.symbols,'credentials':'environment only; read-only token request','limits':{'capture_mib_per_feed':args.max_capture_mib,'rss_mib_process':args.max_rss_mib,'log_mib':args.max_log_mib,'startup_seconds':args.startup_timeout_secs}}
     manifest['limits'].update(total_disk_mib=args.max_total_disk_mib,storage_root=str(storage_root),disk_headroom_mib=args.disk_headroom_mib,storage_poll_seconds=5)
+    manifest['identity']=identity(binary,Path(__file__).resolve().parents[1])
+    if args.observe_egress:manifest['egress_observation']=observe_egress()
+    host_history=deque(maxlen=12);next_host_sample=0;host_failures=0
     destination=root/'results.json'
     def save():destination.write_text(json.dumps(manifest,indent=2)+'\n')
     save();child=None;replay_child=None;started=time.monotonic();ready=set();peak_rss=0;latest={};last_storage_check=None
@@ -120,10 +131,21 @@ def main():
             while child.poll() is None:
                 elapsed=time.monotonic()-started
                 check_storage()
+                if elapsed>=next_host_sample:
+                    host_history.append(process_pressure(child.pid));next_host_sample=elapsed+5
+                    manifest['recent_host_pressure']=list(host_history)
                 while True:
                     offset=logs.tell();line=logs.readline()
                     if not line.endswith('\n'):logs.seek(offset);break
                     row=json.loads(line);fields=row.get('fields',{})
+                    if fields.get('message')=='L3 collection session failed':
+                        if host_failures<128:
+                            context={'failure_timestamp':row.get('timestamp'),'feed':fields.get('feed'),'generation':fields.get('generation'),
+                                'preceding_host_observations':list(host_history),'observed_after_warning':process_pressure(child.pid)}
+                            with (root/'host-failure-context.jsonl').open('a') as output:
+                                output.write(json.dumps(context)+'\n')
+                        else:manifest['host_failure_context_omitted']=host_failures-127
+                        host_failures+=1
                     if fields.get('message')=='L3 capture feed ready':ready.add(fields['feed'])
                     if fields.get('message')=='L3 capture progress' and fields.get('feed') in ['level3','trade']:
                         name='trades' if fields['feed']=='trade' else 'level3'

@@ -9,6 +9,9 @@ pub struct TcpSample {
     pub info: Option<TcpInfo>,
     pub unavailable_reason: Option<&'static str>,
     pub os_error: Option<i32>,
+    /// Only kernel socket bytes, excluding TLS/WebSocket user-space buffers.
+    pub kernel_receive_queue_bytes: Option<u32>,
+    pub receive_queue_os_error: Option<i32>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -31,6 +34,8 @@ pub fn sample(stream: &TcpStream, session_elapsed_ms: u64) -> TcpSample {
         info: None,
         unavailable_reason: None,
         os_error: None,
+        kernel_receive_queue_bytes: None,
+        receive_queue_os_error: None,
     };
     sample_platform(stream, &mut result);
     result
@@ -44,6 +49,14 @@ fn sample_platform(_: &TcpStream, result: &mut TcpSample) {
 #[cfg(target_os = "linux")]
 fn sample_platform(stream: &TcpStream, result: &mut TcpSample) {
     use std::os::fd::AsRawFd;
+    let mut queued: libc::c_int = 0;
+    // SAFETY: FIONREAD only observes queued bytes; it does not consume data or
+    // clear the pending socket error. The output pointer is valid and writable.
+    if unsafe { libc::ioctl(stream.as_raw_fd(), libc::FIONREAD, &mut queued) } == 0 {
+        result.kernel_receive_queue_bytes = Some(queued.max(0) as u32);
+    } else {
+        result.receive_queue_os_error = std::io::Error::last_os_error().raw_os_error();
+    }
     // SAFETY: libc::tcp_info consists of integer fields; zero is valid for all
     // fields. Initializing the whole buffer also covers older kernel prefixes.
     let mut info: libc::tcp_info = unsafe { std::mem::zeroed() };

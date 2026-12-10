@@ -1,6 +1,7 @@
 //! Kraken networking, collection, recording, and trading runtime.
 pub use bruit_core::{book, market};
 pub mod config;
+mod connection_diagnostics;
 pub mod error;
 pub mod execution;
 pub mod l3;
