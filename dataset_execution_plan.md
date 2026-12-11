@@ -164,6 +164,9 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
   trade in that short window. Evidence: `public-roundtrip.json` under the overlap
   validation prefix, revision `e68240128a3aadad733785787d0d048ee281d86e`.
   This verifies range delivery, not seamless feature continuity or gap repair.
+- Dedicated development session `381052808` was cancelled after publication and
+  range verification; endpoint retirement was confirmed by HTTP 404. The
+  production collector was not changed. No raw captures were downloaded locally.
 - Current-code Kaggle timing evidence is published at
   `derived/replay/v1/final-timing-validation-20261211.json`, HF revision
   `7779342b573f1ea0cfb4abddd6e768585e61aeac`.
@@ -189,7 +192,7 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
   `ab4294f3b409bd98a9f2ea3f052183bf7d8868006899062e08851b6490c25bb7`.
 - Native binary SHA-256:
   `dc52f31810afb3eb883fe104bd5f637a84065a5130836f0c3691d76ea153afc8`.
-- Active CPU development session: `381052808`; total working budget 4 GiB,
+- Initial CPU development session: `381052808`; pilot working budget 4 GiB,
   512 MiB reserve. No production collector changes or local raw downloads.
 - Final sharder rerun passed native replay in 47.23 seconds. Fourteen focused
   dataset/index/reconciliation tests passed on Kaggle at that stage, including
