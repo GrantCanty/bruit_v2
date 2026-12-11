@@ -372,11 +372,13 @@ and [explicit data-file configurations](https://huggingface.co/docs/hub/en/datas
   owned session `381233825` was confirmed. Retained sixth-source scratch could no
   longer be retrieved. The five immutable publications and locally saved failure
   evidence remain intact. This supersedes the earlier idle-but-accessible status.
-- New owned CPU session `381369824` is running bootstrap for a single-source
+- New owned CPU session `381369824` completed bootstrap and is preparing a single-source
   rebuild/republication, source `cdda320`, bundle SHA-256
   `59278bda57f0e9a9bd6487fee9f22c6b35184359a26ba01034880841fa14208d`.
   Working root `/kaggle/working/bruit-recovery-20261211-1625`; local exec `19837`;
   runner log `20261211T162633.141694Z_adf1cd0a_bruit_recovery_complete.log`.
+  Four focused remote tests passed, including the native acceptance fixture.
+  Actual source preparation is active; recovery publication has not completed.
 - `recover_archive_job.py` pins the five-job parent registry and targets only
   `20261209T173449Z-35c5d76c` at a new recovery prefix. Serial HF commit uploads,
   one bounded HTTP 429 retry and explicit repeated-payload accounting are tested.
