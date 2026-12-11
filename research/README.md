@@ -4,6 +4,14 @@ These modules provide an execution kernel and a guarded native-history driver.
 Historical fills remain conditional scenarios, not a validated fill oracle or
 trading strategy. They have no exchange order submission capability.
 
+Causal forecast preparation is also implemented: `causal_features.py` builds
+instrument-bound observations from delivered book/trade notices and censors labels
+at continuity boundaries; `forecast_pipeline.py` merges those observations and
+evaluates fixed CPU baselines with purged chronological splits and training-only
+transforms. Read [the predeclared protocol](forecast_baseline_protocol.md) before
+real-data experiments. These modules have local/native fixture coverage; no
+real-data forecast experiment or trading edge has been established.
+
 ## Current contracts
 
 `execution.py` consumes explicitly resolved market events: ordered external

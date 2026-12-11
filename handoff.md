@@ -7,8 +7,16 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
 
 ## Current state
 
-- **Latest work supersedes the older branch status below.** Main workspace branch
-  is `dataset/incremental-archive-jobs`, pushed through `efe7f73`. An owned CPU
+- **Latest work supersedes the older branch status below.** Archive implementation
+  through `207c5f6` and causal forecast preparation through `dfcfb4d` are
+  consolidated into `main` via `integration/consolidate-main-20261211`.
+  All existing branch tips are ancestors of the combined integration commit;
+  older equivalent dataset commits retain newer implementations on conflict.
+  Fresh combined `make check`, `make test`, 126 tool tests and 95 research tests
+  pass. Branch names are retained; all their commits are integrated. Continue new
+  work from `main`, rather than the older branch tips. The separate causal worktree
+  remains available for reference and has no uncommitted changes.
+  An owned CPU
   session `381233825` is running the sequential archive controller from immutable
   source `e54d9b0`; local exec session `87394`, runner log
   `kaggle_agent/logs/20261211T104206.332915Z_286e44e4_bruit_archive_batch_complete.log`.
@@ -49,9 +57,12 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
   All 126 tool tests pass locally. Causal feature book observations are now
   explicitly bound to their native instrument; wrong-symbol observations fail closed.
 
+The following bullets describe the earlier execution milestone, now included in
+the consolidated implementation:
+
 - Branch `backtesting/historical-execution-bridge`, from accepted
   `research/execution-attribution`. Implementation through `8d30920`; subsequent
-  commits update evidence/checklists. Main is unchanged.
+  commits update evidence/checklists.
 - `historical_execution.py` now joins native truth, separate shadow liquidity,
   independently delayed L3/trades and client/exchange accounts. Conservative
   unknown reductions/depth exits censor exposure. Never restore consumed

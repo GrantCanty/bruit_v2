@@ -4,8 +4,9 @@ Updated: 2026-12-11. This is the working checklist and acceptance contract.
 
 ## Current implementation status
 
-Implementation is committed through `8d30920`; the acceptance report/checklist
-checkpoint `063ee37` is pushed on `backtesting/historical-execution-bridge`.
+The archive/execution implementation through `207c5f6` and causal forecast
+preparation through `dfcfb4d` are consolidated for `main`. Original branch history
+is retained, including equivalent older dataset/reconciliation commits.
 Entries below retain the history of individual pilots. Checked items mean implemented/tested at the stated
 scope, not validated profitability or production acceptance.
 
@@ -14,12 +15,12 @@ scope, not validated profitability or production acceptance.
 | Dataset creation | Non-overlapping exchange-time ownership, exact JSONL shards, manifests, resume and immutable HF publication; retained-prefix overlap and bounded edge-case audits passed; seven-run archive inventory pinned | Incremental whole-archive conversion and explicit archive-wide gap/coverage exclusions |
 | Range loading/checkpoints | Native full-book checkpoints, hash-checked range fetch, stable IDs, separate reconstruction/warm-up/active masks; public round trips passed | Larger archive coverage and production-scale throughput |
 | Historical L3 playback | CRC-validated queues feed a separate shadow book; unknown reductions/depth exits censor exposure; conditional FIFO explanations must pass an entire-frame check | Historical passive-fill accuracy and market impact remain unvalidated |
-| Strategy market observations | Joint causal driver, independently delayed L3/trades and account reports; freshness, decision expiry, warm-up and censor-at-boundary policies | Causal feature/label implementations and integrated research strategies |
+| Strategy market observations | Joint causal driver, independently delayed L3/trades and account reports; freshness, decision expiry, warm-up and censor-at-boundary policies; instrument-bound fixed-grid features and censored labels | Real-data feature acceptance and integrated research strategies |
 | Reconciliation | Exact bounded graphs, explicit attribution scenarios and predeclared busy/quiet/independent-source evaluation, with corrected shifted-control coverage | More independent days/instruments; maker identities remain unproven |
 | Execution kernel | Native bridge plus conservative/isolated/balanced conditional scenarios; 225 fixed remote cases and nine final-source diagnostics passed; realized aggressive consumption is never restored | No native positive passive-fill accuracy acceptance; broader size/impact validation |
 | Instrument/fee scenarios | Exact filters, hashed scenarios and a pinned current public BTC/USD/ETH/USD rule snapshot | Actual account fee tier, regional/account eligibility and historical effective rules |
 | Latency profiles | Seeded profiles integrated with diagnostic execution; fixed strategy/size cases across three profiles and five seeds; stale computations expire despite later market refreshes | Calibrated observed clock mapping, measured deployment/server traces and actual strategy performance |
-| Research strategy workflow | Market-data and simulation building blocks available | Causal features/labels, chronological splits, prediction baselines, strategy evaluation and integrated research paper trading |
+| Research strategy workflow | Causal features/labels, purged chronological splits and fixed CPU forecast baselines implemented/tested; real-data protocol predeclared | Real-data forecast evaluation, strategy evaluation and integrated research paper trading |
 
 The guarded historical-data-to-execution bridge is implemented. The next dataset
 work is incremental archive conversion with explicit source ownership and gap
@@ -27,9 +28,10 @@ audits; the pinned archive contains 47,386,155,254 raw bytes across seven runs.
 Do not stage it all on the approximately 20 GB Kaggle disk. The job plan identifies
 two runs whose naive input-plus-output staging exceeds a 16 GiB working budget.
 Broader execution accuracy, measured clocks and account fees remain separate gates.
-Latest local checks in this implementation session: 80 research tests, 106 Python
-tool tests, `make check` and `make test` passed. Remote source snapshots and exact
-case scopes are retained with each published report. `main` remains unchanged.
+Combined local checks pass: 95 research tests, 126 tool tests, full workspace
+Rust tests and format/Clippy checks.
+Remote source snapshots and exact case scopes remain retained with each published
+report. Main consolidation does not change the running Kaggle source snapshot.
 These are retained results from the implementation session, not checks rerun for
 this plan-only update. Owned Kaggle session `381100246` is closed (HTTP 404 verified).
 
@@ -283,6 +285,23 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
   is implied by any completed software or research gate.
 
 ## Evidence and current status
+
+### Main branch consolidation, 11 December
+
+- Consolidated archive branch `207c5f6` and causal forecast branch `dfcfb4d`,
+  preserving their commit history. The archive branch already contains the prior
+  runtime validation, native replay, execution, latency, rules and attribution work.
+- Original dataset/checkpoint/reconciliation branches are also in the ancestry.
+  Their six older non-merge commits are patch-equivalent to already integrated
+  changes; four merge conflicts retain the newer source selection, persistent
+  download accounting, regression tests and plan status. No implementation was
+  replaced with an older version. Every pre-existing local/remote branch tip is
+  reachable from the consolidated history; branch names are retained.
+- Fresh combined verification: `make check`, `make test`, 126 Python tool tests,
+  and 95 research tests with the built native frame binary all pass. No fresh
+  exchange collection, trading, cloud experiment or hardware benchmark was started
+  for this merge. The ongoing Kaggle archive batch keeps its fixed `e54d9b0`
+  source snapshot and its own acceptance records; this merge does not hot-update it.
 
 ### Bounded archive job and readiness milestone, 11 December
 

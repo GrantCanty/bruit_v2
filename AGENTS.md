@@ -66,9 +66,10 @@ duration and explicit resource limits.
 | `feudal/` | Existing research prototype, not a validated HFT execution simulator |
 | `archived/` | Code and ideas that are no longer in use; retained for historical reference |
 
-The `research/` package described in the plan is proposed, not necessarily
-implemented. Avoid empty abstractions and broad migrations before a concrete
-task needs them.
+The `research/` package implements bounded offline execution/reconciliation,
+latency scenarios and causal forecast preparation. Consult its README and current
+dataset plan for software versus real-data acceptance. Avoid empty abstractions
+and broad migrations before a concrete task needs them.
 
 Treat `archived/` as historical reference, not active implementation or current
 architectural guidance. Exclude it from routine searches unless the task needs
