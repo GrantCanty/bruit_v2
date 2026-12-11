@@ -61,12 +61,13 @@ def metrics(reductions, trades, graph):
         excluded_reductions=dict(Counter(graph['excluded_reductions'].values())))
 
 
-def run(root, binary, output):
+def run(root, binary, output, *, independent_control_extension=False, only_independent=False):
     if not output.resolve().is_relative_to(root.resolve()):
         raise ValueError('Evaluation outputs must count against the working-root budget')
     fetch_range, iter_range = replay_tools()
     output.mkdir(exist_ok=False)
     report = dict(schema_version=1, completed=False, selection=[], cases=[],
+        independent_control_extension=independent_control_extension,only_independent=only_independent,
         protocol_sha256=sha(Path(__file__).with_name('reconciliation_evaluation_protocol.md')),
         exact_maker_attribution='not_established', binary_sha256=sha(binary))
     def save():
@@ -94,7 +95,9 @@ def run(root, binary, output):
                             low+20*10**9, low+30*10**9))
         a = timestamp_ns('2026-12-10T11:37:14.644157632Z');b = a+10*10**9
         windows.append(('independent-run','e95b49bd058c90252032357c22fdb8eb4a5e6269',
-            'derived/replay/v1/pilot-20261211T0203Z',a,b,a+2*10**9,b-2*10**9))
+            'derived/replay/v1/pilot-20261211T0203Z',a,b+(6*10**9 if independent_control_extension else 0),
+            a+2*10**9,b-2*10**9))
+        if only_independent:windows=windows[-1:]
         for name, revision, prefix, low, high, active_low, active_high in windows:
             entry = dict(name=name, revision=revision, prefix=prefix, support=[utc(low),utc(high)],
                          evaluation=[utc(active_low),utc(active_high)], status='incomplete')
@@ -163,6 +166,10 @@ if __name__ == '__main__':
     parser.add_argument('--working-root', required=True, type=Path)
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--independent-control-extension',action='store_true')
+    parser.add_argument('--only-independent',action='store_true')
     args = parser.parse_args()
-    result = run(args.working_root,args.binary,args.output)
+    result = run(args.working_root,args.binary,args.output,
+                 independent_control_extension=args.independent_control_extension,
+                 only_independent=args.only_independent)
     print(json.dumps({'completed':result['completed'], 'cases':len(result['cases'])}))

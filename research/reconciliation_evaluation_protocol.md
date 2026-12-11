@@ -32,6 +32,13 @@ No shifted support is scored as an unmatched trade. A zero-trade control is
 non-evaluable. The initial output is retained as unaccepted methodology evidence;
 the corrected evaluation uses a new output directory and the same frozen windows.
 
+Independent-source coverage follow-up, declared after that corrected report found
+zero covered shifted-control trades: retain the original independent-source
+evaluation interval, thresholds and matching tolerances, but extend native support
+only to 11:37:30.644157632 UTC (six additional seconds). This covers every shifted
+trade with a margin. Run this one-window supplement in a third output directory,
+without reselecting regimes or replacing the retained non-evaluable report.
+
 Require one continuous source/generation segment per feed and the same original
 source across feeds, without equating generation numbers. Exclude trades within
 10 ms of an actual native snapshot reset; derive checkpoints are explicit seeds,
