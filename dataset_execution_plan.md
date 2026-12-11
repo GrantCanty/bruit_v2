@@ -22,6 +22,9 @@ raw market captures locally. Preserve original Hugging Face runs unchanged.
    latency profiles, integrated with the simulator rather than a second engine.
 5. `backtesting/native-replay-adapter`: CRC-validated normalized book changes,
    separate historical/strategy clocks and conservative execution attribution.
+6. `backtesting/instrument-rules`: exact, versioned instrument/fee scenarios.
+7. `research/execution-attribution`: explicit candidate graphs and batched trade
+   observations; preserve uncertainty before any hypothetical execution bridge.
 
 ### Native adapter acceptance contract (next implementation)
 
@@ -154,6 +157,40 @@ Acceptance: deterministic scheduler tests including equal-time ordering, cancel
 races, cross-feed delays and causality; identical scenario schedules reproduce.
 
 ## Evidence and current status
+
+### Native market adapter and instrument scenarios, 11 December
+
+- `17d92e1` persists the standing authorization for autonomous branches, commits
+  and pushes in both this plan and `AGENTS.md`. The previously accepted dataset,
+  reconciliation, execution and latency branches were pushed to origin.
+- `95aa38e`: native `l3_frames` exporter plus independent full-depth Python mirror
+  and historical/strategy-visible market playback. Every native frame passes
+  exchange CRC; Python checks complete visible queues and exact wire scales.
+  Captured quantity increases, same-size renewal, trimming, corruption and bounded
+  failure cases pass. `3c2f89c` fixes exact 29-digit bid-price sorting and exposes
+  snapshot reset flags. No hypothetical executions are inferred from reductions.
+- `d0059a6`: exact tick/lot/minimum quantity/notional/maximum quantity checks and
+  hashed instrument/fee scenario manifests. Rejections precede reservations and
+  exchange-order creation; nothing is rounded implicitly. These are declared
+  scenarios, not verified current account fees or live exchange acceptance rules.
+- `34b0d3c`: repeated book-only cases can compact already-validated reconstruction
+  into explicit ephemeral initial state. No active/feature-warmup observations
+  may be discarded, and checkpoint bootstrap availability remains an assumption.
+- `1c57661`: independent whole-batch trade observation playback preserves latest
+  constituent availability and excludes unselected events. The bounded offline
+  attribution graph preserves isolated/balanced/unbalanced ambiguity, epochs and
+  original availability; even isolated candidates have zero guaranteed executed
+  volume. It does not emit resolved execution events or causal model features.
+- Current local research suite: 52 passing tests; 101 Python tool tests,
+  workspace Rust tests and formatting/Clippy checks passed for the native API and
+  exporter. Kaggle passed 43 tests at the compact-pilot source snapshot. Real-data
+  market and trade/graph pilots are running in owned CPU session `381089607`.
+- The first uncompressed 600-second pilot timed out (exit 124) after its
+  continuous-window cases; it has no final accepted report. This is retained as
+  an operational/performance limitation, not relabelled as a CRC failure. The
+  separate compacted pilot has its own acceptance outcome and source snapshot.
+- This Python full-state mirror is a correctness oracle; no production replay
+  throughput or deployment latency claim has been established.
 
 ### Checkpoint and timing acceptance, 11 December
 

@@ -962,6 +962,14 @@ metadata grows with blocks/generations/snapshots. Output refuses overwrite.
 
 ### Native derived checkpoint exporter
 
+For native CRC-validated full-depth queue changes and independent strategy-arrival
+playback, see [offline research tools](../research/README.md#native-historical-queues-and-causal-market-playback).
+The `l3_frames` example takes depth, visible-order limit, input-record limit and
+total output-byte limit, reads capture JSONL on stdin and emits separate normalized
+frames with a final validated-prefix marker. Neither it nor the Python mirror
+labels raw reductions as executions/cancellations. Full hypothetical-fill
+acceptance remains separate from book reconstruction and market playback.
+
 The core book can export a distinct derived snapshot of its last CRC-accepted
 state with `OrderBook::checkpoint_json()`. It retains numeric scales, every
 subscribed level, IDs and queue priority. Export restores and re-serializes the

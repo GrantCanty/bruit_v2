@@ -124,7 +124,8 @@ Build the CRC-validating offline adapter from the repository root:
 ```sh
 cargo build --locked --release --manifest-path rust/Cargo.toml \
   -p bruit-core --example l3_frames
-python3 -m unittest discover -s research/tests -p 'test_*.py'
+BRUIT_FRAMES_BINARY="$PWD/rust/target/release/examples/l3_frames" \
+  python3 -m unittest discover -s research/tests -p 'test_*.py'
 ```
 
 Set `BRUIT_FRAMES_BINARY` when tests should use the release executable. The native
