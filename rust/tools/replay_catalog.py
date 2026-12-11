@@ -87,11 +87,12 @@ def index_capture(path, feed, block_bytes=8 * 1024**2, max_record_bytes=16 * 102
                 block[key] = received if block[key] is None else operation(block[key], received)
             times = event_times(row, feed)
             for symbol, value in times:
-                support=active['symbol_exchange_bounds'].setdefault(symbol,
-                    {'exchange_min_ns':value,'exchange_max_ns':value,'events':0})
-                support['exchange_min_ns']=min(support['exchange_min_ns'],value)
-                support['exchange_max_ns']=max(support['exchange_max_ns'],value)
-                support['events']+=1
+                if feed=='level3' or row.get('message',{}).get('type')=='update':
+                    support=active['symbol_exchange_bounds'].setdefault(symbol,
+                        {'exchange_min_ns':value,'exchange_max_ns':value,'events':0})
+                    support['exchange_min_ns']=min(support['exchange_min_ns'],value)
+                    support['exchange_max_ns']=max(support['exchange_max_ns'],value)
+                    support['events']+=1
                 low, high = block['exchange_min_ns'], block['exchange_max_ns']
                 block['exchange_min_ns'] = value if low is None else min(low, value)
                 block['exchange_max_ns'] = value if high is None else max(high, value)
