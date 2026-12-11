@@ -960,6 +960,62 @@ separate recovery. Records are limited to 16 MiB; blocks can exceed their target
 by one bounded record. Memory holds the compact index, not full capture contents;
 metadata grows with blocks/generations/snapshots. Output refuses overwrite.
 
+### Sharded exchange-time replay dataset
+
+Build derived JSONL shards from local saved run folders, without modifying them:
+
+```sh
+python3 rust/tools/replay_dataset.py \
+  --run /path/to/earlier-run --run /path/to/later-run \
+  --binary rust/target/debug/bruit --output /path/to/new-dataset \
+  --shard-mib 64 --max-output-gib 8 --reserve-gib 1
+```
+
+The newer source owns exchange time starting at the latest initial L3 snapshot
+message time across configured symbols. Earlier sources never take back ownership.
+Trades use the same half-open source windows and are deduplicated by symbol/ID;
+historical trade snapshots are excluded. Both feeds retain independent lifecycle
+and receipt clocks. Each source switch resets state and excludes crossing labels.
+This conservative policy can retain gaps; it does not repair them from an older
+overlapping session or claim seamless handoffs.
+
+Shards preserve original L3 payload bytes and decimal tokens. Required original
+snapshots/pre-roll may precede the active interval: these are reconstruction input,
+not duplicate observations. Shards depend on their generation start; a delta-only
+shard is not independently usable. Strict native CRC replay validates each retained
+segment via a pipe, with no second concatenated archive. Source/config hashes are
+rechecked. `accepted: true` means retained reconstruction passed, not continuous
+exchange coverage, historical freshness, or certified hypothetical fills.
+
+```python
+import sys
+sys.path.insert(0, 'rust/tools')
+from replay_dataset import iter_range
+
+for item in iter_range('/path/to/dataset',
+                       '2026-12-10T12:15:00Z', '2026-12-10T12:45:00Z',
+                       feed='level3', symbol='BTC/USD'):
+    # Apply every raw envelope to the book, including reconstruction input.
+    # Expose only active_data_indices to strategy observations.
+    consume(item['raw'], item['active_data_indices'], item['reset'])
+```
+
+The loader verifies shard hashes and yields exact original record bytes plus
+active data indices. Time ranges use L3 message timestamps and individual trade
+timestamps, not queue-priority timestamps. It preserves per-feed recorded order.
+It fetches earlier generation input for reconstruction, so late queries can require
+substantial pre-roll until derived checkpoint export is implemented. This initial
+API reads a local dataset directory; remote fetching/publication is separate work.
+
+Budgets cover output shards, manifests, reports and trade indexes; actual free-space
+checks account for the occupied input/build disk by requiring a reserve. Set the
+analysis job's total disk limit separately. Shards may exceed the size target by
+one bounded record (maximum 16 MiB). Interrupted outputs are not accepted. Use
+`--resume` with the same runs/shard size to verify retained shard bytes and append
+missing records. Failed manifests and dedup indexes remain as evidence; mismatched
+or partially written records fail closed. Resume recomputes selection and replay;
+it saves disk transfer/write work, not the input scans.
+
 ### Stitch saved L3 and trade runs without overlapping receipt windows
 
 `tools/stitch_l3.py` creates **derived**, strictly replayed captures from saved

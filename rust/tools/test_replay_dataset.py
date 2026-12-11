@@ -1,0 +1,87 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from replay_dataset import build, filter_trades, iter_range
+
+ROOT = Path(__file__).resolve().parents[2]
+BINARY = ROOT/'rust/target/debug/bruit'
+SNAPSHOT = json.loads((ROOT/'rust/fixtures/l3_snapshot.json').read_text(), parse_float=str)
+
+
+class DatasetTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def run_folder(self, name, second, qty='0.10000000'):
+        import copy
+        run = self.root/name
+        (run/'raw').mkdir(parents=True)
+        (run/'config.toml').write_text('symbols = ["BTC/USD"]\ndepth = 10\n')
+        for feed in ('level3', 'trades'):
+            records = [dict(kind='connected', generation=1, received_ms=100)]
+            for i in range(3):
+                timestamp = f'2026-12-10T12:00:{second+i:02d}Z'
+                if feed == 'level3':
+                    # Preserve native fixture decimal tokens, change only timestamp.
+                    message = copy.deepcopy(SNAPSHOT)
+                    message['data'][0]['timestamp'] = timestamp
+                else:
+                    message = dict(channel='trade', type='update', data=[dict(
+                        symbol='BTC/USD', timestamp=timestamp, trade_id=second+i,
+                        side='buy', qty=qty, price='44939.50000000', ord_type='limit')])
+                records.append(dict(kind='message', generation=1, received_ms=101+i,
+                                    received_offset_ns=i+1, message=message))
+            records.append(dict(kind='disconnected', generation=1, received_ms=104))
+            (run/f'raw/{feed}.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in records))
+        return run
+
+    def test_partial_trade_batch_preserves_wire_tokens(self):
+        line = b'{"kind":"message","message":{"channel":"trade","type":"update","data":[{"timestamp":"1970-01-01T00:00:00Z","price":1.230000000000001},{"timestamp":"1970-01-01T00:00:01Z","price":2.0000}]}}\n'
+        result = filter_trades(line, 10**9, 2*10**9)
+        self.assertIn(b'2.0000', result)
+        self.assertNotIn(b'1.230000000000001', result)
+
+    @unittest.skipUnless(BINARY.exists(), 'build bruit first')
+    def test_overlap_exchange_ownership_and_native_reconstruction(self):
+        old, new = self.run_folder('old', 0), self.run_folder('new', 1)
+        output = self.root/'dataset'
+        manifest = build([new, old], output, BINARY, shard_bytes=300,
+                         max_output_bytes=10**7, reserve_bytes=1024)
+        self.assertTrue(manifest['accepted'])
+        observations = []
+        for item in iter_range(output, '2026-12-10T12:00:00Z', '2026-12-10T12:00:04Z', 'level3', 'BTC/USD'):
+            row = json.loads(item['raw'])
+            observations.extend(row['message']['data'][i]['timestamp'] for i in item['active_data_indices'])
+        self.assertEqual(observations, [f'2026-12-10T12:00:0{i}Z' for i in range(4)])
+        self.assertEqual(len(manifest['replay']['level3']), 2)
+        self.assertEqual(len(manifest['replay']['trades']), 2)
+        self.assertEqual((old/'raw/level3.jsonl').read_text().count('"kind": "message"'), 3)
+        # A requested subrange carries earlier state but only one observation.
+        items = list(iter_range(output, '2026-12-10T12:00:02Z', '2026-12-10T12:00:03Z', 'level3', 'BTC/USD'))
+        self.assertTrue(any(x['role'] == 'reconstruction' for x in items))
+        self.assertEqual(sum(bool(x['active_data_indices']) for x in items), 1)
+        shard = output/manifest['shards'][0]['path']
+        shard.write_bytes(shard.read_bytes()+b' ')
+        with self.assertRaisesRegex(ValueError, 'integrity'):
+            list(iter_range(output, '2026-12-10T12:00:00Z', '2026-12-10T12:00:04Z', 'level3', 'BTC/USD'))
+
+    def test_budget_and_failed_outputs(self):
+        run = self.run_folder('run', 0)
+        output = self.root/'small'
+        with self.assertRaisesRegex(ValueError, 'budget'):
+            build([run], output, BINARY, max_output_bytes=100, reserve_bytes=1024)
+        self.assertFalse(json.loads((output/'manifest.json').read_text())['accepted'])
+        with self.assertRaisesRegex(ValueError, 'not accepted'):
+            list(iter_range(output, '2026-12-10T12:00:00Z', '2026-12-10T12:00:01Z', 'level3', 'BTC/USD'))
+        resumed = build([run], output, BINARY, max_output_bytes=10**7,
+                        reserve_bytes=1024, resume=True)
+        self.assertTrue(resumed['accepted'])
+        self.assertEqual(len(list(output.glob('failed-manifest-*.json'))), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -59,7 +59,8 @@ def index_capture(path, feed, block_bytes=8 * 1024**2, max_record_bytes=16 * 102
                 if active is not None or generation <= last_generation:
                     raise ValueError('Invalid connection lifecycle')
                 active = {'generation': generation, 'start_byte': offset,
-                          'first_record': count + 1, 'snapshots': {}}
+                          'first_record': count + 1, 'snapshots': {},
+                          'connected_ms': row['received_ms']}
                 generations.append(active)
                 last_generation = generation
             elif active is None or generation != active['generation']:
@@ -84,13 +85,15 @@ def index_capture(path, feed, block_bytes=8 * 1024**2, max_record_bytes=16 * 102
             if feed == 'level3' and message.get('channel') == 'level3' and message.get('type') == 'snapshot':
                 for symbol, value in times:
                     active['snapshots'].setdefault(symbol, []).append(
-                        {'byte': offset, 'record': count + 1, 'exchange_ns': value})
+                        {'byte': offset, 'record': count + 1, 'exchange_ns': value,
+                         'received_ms': received})
             digest.update(line)
             offset += len(line)
             count += 1
             if row['kind'] == 'disconnected':
                 active['end_byte'] = offset
                 active['last_record'] = count
+                active['disconnected_ms'] = received
                 active = None
             if offset - block['start_byte'] >= block_bytes:
                 block.update(end_byte=offset, last_record=count)
