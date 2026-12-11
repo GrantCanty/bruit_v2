@@ -166,6 +166,8 @@ def run(root, binary, output, modes=('conservative',)):
                         client_inventory=str(sim.client_inventory), account_certain=sim.account_certain,
                         orders={k:dict(status=o.status, quantity=str(o.quantity), remaining=str(o.remaining))
                                 for k,o in sim.orders.items()},
+                        applied_conditional_frames=[r['event_id'] for r in sim.ledger if r['kind']=='conditional_resolution_applied'],
+                        resolved_execution_ids=sorted(sim.market_ids),
                         censorship=dict(Counter(r['reason'] for r in sim.ledger if r['kind'] == 'censored_interval')),
                         trade_frames=len(trade_replay.notifications),
                         trade_events=sum(len(n['active_trades']) for n in trade_replay.notifications),

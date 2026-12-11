@@ -104,7 +104,11 @@ class HistoricalExecution:
                 unknown = repeated or any(new is None or old[:2] != new[:2] or new[2] < old[2]
                                          for _, old, new in changed)
                 resolution = self.resolutions.get(item['event_id'])
+                applied = False
                 if resolution is not None and self._resolved_frame(before, after, frame, resolution):
+                    applied = True
+                    sim._record('conditional_resolution_applied', event_id=item['event_id'],
+                                scenario=resolution['scenario'])
                     for event in resolution['executions']:
                         sim._trade(**event)
                     if self._shadow_rows() != after:
@@ -123,6 +127,9 @@ class HistoricalExecution:
                         if row[1] not in before or before[row[1]] != after[row[1]]:
                             sim._add_external(id=row[1], side=row[0], price=row[2],
                                               quantity=row[3], priority_ns=row[4])
+                if resolution is not None and not applied:
+                    sim._record('conditional_resolution_not_applied', event_id=item['event_id'],
+                                scenario=resolution['scenario'])
         self.previous = projection
 
     @exact

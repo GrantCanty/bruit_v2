@@ -51,6 +51,7 @@ class AttributionScenarioTests(unittest.TestCase):
         self.assertEqual(str(sim.book['buy'][next(iter(sim.book['buy']))][-1].quantity), '0.2')
         self.assertFalse(sim.account_certain)
         self.assertEqual(len(sim.market_ids), 2)
+        self.assertEqual(len([r for r in sim.ledger if r['kind']=='conditional_resolution_applied']), 2)
 
     def test_conservative_same_native_states_infer_no_passive_fills(self):
         helpers = fixtures.HistoricalExecutionTests()
