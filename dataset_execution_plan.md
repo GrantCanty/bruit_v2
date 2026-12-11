@@ -23,29 +23,29 @@ Keep this checklist current with commands, commit identities and evidence paths.
 
 ## 1. Dataset pilot
 
-- [ ] Inspect existing stitcher, capture envelopes, Rust reconstruction and HF
+- [x] Inspect existing stitcher, capture envelopes, Rust reconstruction and HF
   manifests before defining the new contract.
-- [ ] Pin HF repository revision, source paths/hashes, symbols and depth 100.
-- [ ] Define schema-versioned manifest: per-shard bytes/hash/count, exchange and
+- [x] Pin HF repository revision, source paths/hashes, symbols and depth 100.
+- [x] Define schema-versioned manifest: per-shard bytes/hash/count, exchange and
   receipt time bounds, source record ranges, generations, readiness and gaps.
-- [ ] Select one authoritative overlapping source interval without deleting
+- [x] Select one authoritative overlapping source interval without deleting
   originals or independently deduplicating required L3 deltas.
-- [ ] Preserve wire-number tokens, per-feed ordering and original clock domains.
+- [x] Preserve wire-number tokens, per-feed ordering and original clock domains.
   L3 range selection uses message exchange time, never order-priority timestamps.
-- [ ] Implement bounded/resumable JSONL sharding. Bound individual records and
+- [x] Implement bounded/resumable JSONL sharding. Bound individual records and
   temporary storage; interrupted output must remain explicitly incomplete.
-- [ ] Range API defaults to exchange-time [start,end), with explicit earlier
+- [x] Range API defaults to exchange-time [start,end), with explicit earlier
   reconstruction input distinct from active observations and feature warm-up.
-- [ ] Use original snapshots initially if derived checkpoints cannot yet be
+- [x] Use original snapshots initially if derived checkpoints cannot yet be
   exported and verified by the Rust book implementation. Never label an arbitrary
   delta shard independently replayable.
-- [ ] Validate retained streams using existing strict Rust CRC replay; reconnect
+- [x] Validate retained streams using existing strict Rust CRC replay; reconnect
   snapshots recover state, not missing events. Preserve uncertainty in cross-feed
   ordering. Source switches must not manufacture continuity.
 - [ ] Focused regression tests: overlap, equal timestamps, boundary inclusion,
   missing snapshots, reconnects, multi-symbol messages, exact decimals, corruption,
   budget exhaustion, restart and deterministic output.
-- [ ] Run a small remote pilot on real HF data; measure actual disk/free space,
+- [x] Run a small remote pilot on real HF data; measure actual disk/free space,
   set explicit total working budget and reserve, and retain compact report.
 - [ ] Publish versioned derived pilot plus manifest only after integrity checks;
   never overwrite raw runs. Document loading and reproducibility commands.
@@ -114,6 +114,33 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 
 ## Evidence and current status
 
+### Dataset implementation, 11 December
+
+- `22c9703` adds `replay_dataset.py`: exchange-time source ownership, bounded
+  shards, native per-segment replay through pipes, hash-checked range loading,
+  original generation pre-roll and verified-prefix resume. No derived checkpoint
+  exporter or remote range materializer is implemented yet.
+- Real-data Kaggle pilot passed: 299,890 book messages and 1,128 executions,
+  18 shards, two feed segments. Inputs were bounded prefixes of the pinned run
+  below, with explicitly synthetic closes; not full-source hash verification.
+- L3 extract: 134,217,761 bytes, SHA-256
+  `8b1cf5004f5c5bb2b3d47baa8e19371146a866592035b01c53f10e99f6c7f046`.
+  Trade extract: 391,934 bytes, SHA-256
+  `ab4294f3b409bd98a9f2ea3f052183bf7d8868006899062e08851b6490c25bb7`.
+- Native binary SHA-256:
+  `dc52f31810afb3eb883fe104bd5f637a84065a5130836f0c3691d76ea153afc8`.
+- Active CPU development session: `381052808`; total working budget 4 GiB,
+  512 MiB reserve. No production collector changes or local raw downloads.
+- Real pilot used the initial sharder revision; subsequent metadata/readiness
+  additions and extra resume tests require the final cloud regression rerun.
+- Synthetic overlap/source-switch tests pass native replay. A new real overlap
+  pilot is still required for this exchange-time policy; the older stitcher's
+  real receipt-time overlap validation does not establish that result.
+- HF publication currently blocked: dedicated notebook has no accessible HF_TOKEN.
+  Asked user to enable their existing secret; other implementation continues.
+
+### Earlier index-only evidence
+
 - Planning branch created from main; plan committed as `a2ecc44`.
 - Initial primitive: `rust/tools/replay_catalog.py` hashes/indexes a single local
   capture into sparse byte blocks, exact integer-nanosecond exchange ranges,
@@ -132,11 +159,12 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
   confirmed by HTTP 404. The production collector was left unchanged.
 - Kaggle working filesystem reported 20,957,446,144 bytes total. Pilot input
   allowance was 64 MiB with 512 MiB free-space reserve, on a dedicated CPU session.
-- Next: implement authoritative source selection and range/reconstruction plans
-  against this index, preserving gaps before publishing any cleaned dataset.
+- Source selection/range implementation supersedes this earlier index-only step;
+  remaining acceptance work is tracked above.
 - Existing stitcher is a receipt-time materializer, not the new shard loader.
-- No cleaned-dataset acceptance, HF publication, reconciliation experiment,
-  simulator validation or latency benchmark has been performed yet.
+- No full-archive cleaned-dataset acceptance or HF publication yet. Reconciliation
+  pilot results are being recorded on their own branch; no simulator validation
+  or latency benchmark has been performed yet.
 - Large evidence belongs under ignored `rust/validation/` or HF, not source Git.
 
 Related scope: [future research roadmap](future_research_plan.md),

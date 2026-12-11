@@ -1,12 +1,14 @@
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from replay_dataset import build, filter_trades, iter_range
+from replay_dataset import Shards, build, filter_trades, iter_range
 
 ROOT = Path(__file__).resolve().parents[2]
-BINARY = ROOT/'rust/target/debug/bruit'
+BINARY = Path(os.environ.get('BRUIT_TEST_BINARY', ROOT/'rust/target/debug/bruit'))
 SNAPSHOT = json.loads((ROOT/'rust/fixtures/l3_snapshot.json').read_text(), parse_float=str)
 
 
@@ -81,6 +83,28 @@ class DatasetTests(unittest.TestCase):
                         reserve_bytes=1024, resume=True)
         self.assertTrue(resumed['accepted'])
         self.assertEqual(len(list(output.glob('failed-manifest-*.json'))), 1)
+
+    @unittest.skipUnless(BINARY.exists(), 'build bruit first')
+    def test_resume_verifies_nonempty_prefix(self):
+        run = self.run_folder('run', 0)
+        output = self.root/'interrupted'
+        original = Shards.write
+        calls = 0
+        def interrupted(writer, *args):
+            nonlocal calls
+            calls += 1
+            if calls == 3:
+                raise ValueError('Injected interruption')
+            return original(writer, *args)
+        with patch.object(Shards, 'write', interrupted):
+            with self.assertRaisesRegex(ValueError, 'Injected'):
+                build([run], output, BINARY, max_output_bytes=10**7, reserve_bytes=1024)
+        prefix = (output/'level3/000000.jsonl').read_bytes()
+        self.assertGreater(len(prefix), 100)
+        manifest = build([run], output, BINARY, max_output_bytes=10**7,
+                         reserve_bytes=1024, resume=True)
+        self.assertTrue(manifest['accepted'])
+        self.assertTrue((output/'level3/000000.jsonl').read_bytes().startswith(prefix))
 
 
 if __name__ == '__main__':
