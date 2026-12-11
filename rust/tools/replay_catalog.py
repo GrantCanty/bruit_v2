@@ -68,6 +68,7 @@ def index_capture(path, feed, block_bytes=8 * 1024**2, max_record_bytes=16 * 102
                 active = {'generation': generation, 'start_byte': offset,
                           'first_record': count + 1, 'snapshots': {},
                           'connected_ms': row['received_ms'],
+                          'symbol_exchange_bounds': {},
                           'exchange_min_ns': None, 'exchange_max_ns': None}
                 generations.append(active)
                 last_generation = generation
@@ -85,7 +86,12 @@ def index_capture(path, feed, block_bytes=8 * 1024**2, max_record_bytes=16 * 102
             for key, operation in [('receipt_min_ms', min), ('receipt_max_ms', max)]:
                 block[key] = received if block[key] is None else operation(block[key], received)
             times = event_times(row, feed)
-            for _, value in times:
+            for symbol, value in times:
+                support=active['symbol_exchange_bounds'].setdefault(symbol,
+                    {'exchange_min_ns':value,'exchange_max_ns':value,'events':0})
+                support['exchange_min_ns']=min(support['exchange_min_ns'],value)
+                support['exchange_max_ns']=max(support['exchange_max_ns'],value)
+                support['events']+=1
                 low, high = block['exchange_min_ns'], block['exchange_max_ns']
                 block['exchange_min_ns'] = value if low is None else min(low, value)
                 block['exchange_max_ns'] = value if high is None else max(high, value)

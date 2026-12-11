@@ -50,6 +50,10 @@ class CatalogTests(unittest.TestCase):
         catalog = index_capture(self.path, 'trades', block_bytes=1)
         block = select_blocks(catalog, '2026-12-10T12:00:01Z', '2026-12-10T12:00:02Z')[0]
         self.assertEqual(block['exchange_max_ns'] - block['exchange_min_ns'], 2 * 10**9)
+        support=catalog['generations'][0]['symbol_exchange_bounds']
+        self.assertEqual(support['BTC/USD']['exchange_min_ns'],timestamp_ns('2026-12-10T12:00:02Z'))
+        self.assertEqual(support['ETH/USD']['exchange_max_ns'],timestamp_ns('2026-12-10T12:00:00Z'))
+        self.assertEqual(support['BTC/USD']['events'],1)
 
     def test_reject_partial_and_oversized(self):
         self.write(dict(channel='heartbeat'))

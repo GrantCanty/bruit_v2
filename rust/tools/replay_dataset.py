@@ -183,18 +183,29 @@ def validate_segment(root, entries, binary, feed, segment_id):
 
 
 def build(runs, output, binary, shard_bytes=64*1024**2,
-          max_output_bytes=8*1024**3, reserve_bytes=1024**3, provenance=None, resume=False):
+          max_output_bytes=8*1024**3, reserve_bytes=1024**3, provenance=None, resume=False,
+          source_selection=None):
     if min(shard_bytes, max_output_bytes, reserve_bytes) <= 0:
         raise ValueError('Positive resource limits required')
     runs, output, binary = [Path(p).resolve() for p in runs], Path(output), Path(binary).resolve()
     if not runs or len(set(runs)) != len(runs):
         raise ValueError('Need distinct source runs')
+    if source_selection is not None:
+        if not isinstance(source_selection, dict) or set(source_selection) != set(map(str,runs)):
+            raise ValueError('Explicit selection bounds required for every source')
+        for bounds in source_selection.values():
+            if (not isinstance(bounds,dict) or set(bounds) != {'start_ns','end_ns'}
+                    or type(bounds['start_ns']) is not int or bounds['start_ns'] < 0
+                    or bounds['end_ns'] is not None and (type(bounds['end_ns']) is not int
+                        or bounds['end_ns'] <= bounds['start_ns'])):
+                raise ValueError('Invalid source exchange-time selection bounds')
     if resume:
         previous = json.loads((output/'manifest.json').read_text())
         if previous.get('accepted'):
             raise ValueError('Refusing to resume an already accepted dataset')
         if (previous.get('requested_runs') != sorted(map(str, runs))
                 or previous['limits']['shard_target_bytes'] != shard_bytes
+                or previous.get('source_selection') != source_selection
                 or previous.get('provenance') != provenance):
             raise ValueError('Resume settings/source list changed')
         backup = output/f'failed-manifest-{len(list(output.glob("failed-manifest-*.json"))):03d}.json'
@@ -205,6 +216,7 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
                 'policy': 'newer_session_all_symbol_snapshot_exchange_time_no_fallback',
                 'provenance': provenance, 'sources': [], 'segments': [], 'shards': [],
                 'requested_runs': sorted(map(str, runs)),
+                'source_selection': source_selection,
                 'boundaries': [], 'replay': {}, 'limits': {'max_output_bytes': max_output_bytes,
                 'reserve_bytes': reserve_bytes, 'shard_target_bytes': shard_bytes},
                 'semantics': ['L3 pre-roll is required input, not an overlapping observation.',
@@ -305,6 +317,20 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
         for index, source in enumerate(manifest['sources']):
             source['end_exclusive_ns'] = (manifest['sources'][index+1]['ready_ns']
                                            if index+1 < len(runs) else None)
+            if source_selection is not None:
+                bounds = source_selection[source['run']]
+                end = source['end_exclusive_ns']
+                if (bounds['start_ns'] < source['ready_ns']
+                        or end is not None and (bounds['start_ns'] >= end
+                            or bounds['end_ns'] is None or bounds['end_ns'] > end)):
+                    raise ValueError('Explicit selection exceeds authoritative source ownership')
+                source['selection_start_ns'] = bounds['start_ns']
+                source['end_exclusive_ns'] = bounds['end_ns']
+                for stamp, reason in ((bounds['start_ns'],'job_selection_start'),
+                                      (bounds['end_ns'],'job_selection_end')):
+                    if stamp is not None:
+                        manifest['boundaries'].append(dict(exchange_ns=stamp,reason=reason,
+                            source=index,exclude_crossing_labels=True))
             manifest['boundaries'].append({'exchange_ns': source['ready_ns'],
                 'reason': 'source_snapshot_reset', 'source': index, 'exclude_crossing_labels': True})
         save_manifest(output, manifest)
@@ -318,7 +344,7 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
             generation_id = 0
             for source_id, source in enumerate(manifest['sources']):
                 catalog = source['catalogs'][feed]
-                low, high = source['ready_ns'], source['end_exclusive_ns']
+                low, high = source.get('selection_start_ns',source['ready_ns']), source['end_exclusive_ns']
                 for generation in catalog['generations']:
                     last_byte = None
                     first_active = None
@@ -497,7 +523,7 @@ def find_legacy_frame_bounds(root):
         catalog = source['catalogs']['trades']
         if sha256(Path(catalog['source'])) != catalog['sha256']:
             raise ValueError('Original trade capture integrity failure')
-        low, high = source['ready_ns'], source['end_exclusive_ns']
+        low, high = source.get('selection_start_ns',source['ready_ns']), source['end_exclusive_ns']
         for _, _, row in rows(catalog['source']):
             message = row.get('message', {})
             if message.get('channel') != 'trade' or message.get('type') != 'update':

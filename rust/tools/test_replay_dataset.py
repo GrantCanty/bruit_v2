@@ -50,6 +50,29 @@ class DatasetTests(unittest.TestCase):
         earlier = filter_trades(line, 0, 10**9)
         self.assertEqual(json.loads(earlier)['source_frame_exchange_ns'], 10**9)
 
+    @unittest.skipUnless(BINARY.exists(), 'build bruit first')
+    def test_external_job_bounds_keep_preroll_and_exclude_other_job_observations(self):
+        run = self.run_folder('bounded',0)
+        selection = {str(run.resolve()):dict(start_ns=timestamp_ns('2026-12-10T12:00:01Z'),
+                                           end_ns=timestamp_ns('2026-12-10T12:00:02Z'))}
+        output = self.root/'bounded-dataset'
+        manifest=build([run],output,BINARY,max_output_bytes=10**7,reserve_bytes=1024,
+                       source_selection=selection)
+        self.assertEqual(manifest['source_selection'],selection)
+        for feed in ('level3','trades'):
+            items=list(iter_range(output,'2026-12-10T12:00:00Z','2026-12-10T12:00:03Z',feed,'BTC/USD'))
+            active=[i for i in items if i['active_data_indices']]
+            self.assertEqual(len(active),1)
+            self.assertEqual(json.loads(active[0]['raw'])['message']['data'][0]['timestamp'],
+                             '2026-12-10T12:00:01Z')
+            if feed=='level3':self.assertTrue(any(i['role']=='reconstruction' for i in items))
+
+    def test_external_selection_cannot_start_before_source_readiness(self):
+        run=self.run_folder('before-ready',1)
+        with self.assertRaisesRegex(ValueError,'exceeds authoritative'):
+            build([run],self.root/'bad-bounds',BINARY,max_output_bytes=10**7,reserve_bytes=1024,
+                  source_selection={str(run.resolve()):dict(start_ns=0,end_ns=None)})
+
     def test_equal_source_readiness_is_rejected_without_selecting_a_winner(self):
         old, new = self.run_folder('equal-old', 0), self.run_folder('equal-new', 0)
         output = self.root/'equal-dataset'
