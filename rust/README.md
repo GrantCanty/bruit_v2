@@ -934,6 +934,193 @@ bounded; very long runs must be segmented when the requested trace would exceed
 the client's one-million-sample capacity. Failures are retained, never silently
 restarted. Captures grow with activity, so size storage from a short pilot.
 
+### Sparse exchange-time capture index
+
+`tools/replay_catalog.py` is the first dataset-builder primitive. With Python
+3.11+, index one local immutable capture without copying its records:
+
+```sh
+python3 rust/tools/replay_catalog.py /path/to/raw/level3.jsonl \
+  --feed level3 --output /path/to/new-level3-index.json --block-mib 8
+```
+
+Use `--feed trades` for public trades. The index hashes all source bytes, records
+bounded byte-block exchange/receipt ranges and generation/snapshot locations.
+It uses L3 **message** timestamps, not order-priority timestamps, and individual
+trade timestamps. Nanoseconds are integer values; wire decimals are never
+converted to floats or rewritten. Blocks may include several symbols and times;
+`select_blocks` returns candidate blocks, not exactly filtered observations.
+No assumption of monotonic exchange time is required for block selection.
+
+This is **not** a stitched dataset or a replay validator. It does not certify
+CRC, coverage, snapshot readiness, cross-feed ordering or original freshness.
+A range reader must filter individual events and reconstruct from snapshots.
+Sources must have complete connection lifecycles; interrupted captures require
+separate recovery. Records are limited to 16 MiB; blocks can exceed their target
+by one bounded record. Memory holds the compact index, not full capture contents;
+metadata grows with blocks/generations/snapshots. Output refuses overwrite.
+
+### Native derived checkpoint exporter
+
+For native CRC-validated full-depth queue changes and independent strategy-arrival
+playback, see [offline research tools](../research/README.md#native-historical-queues-and-causal-market-playback).
+The `l3_frames` example takes depth, visible-order limit, input-record limit and
+total output-byte limit, reads capture JSONL on stdin and emits separate normalized
+frames with a final validated-prefix marker. Neither it nor the Python mirror
+labels raw reductions as executions/cancellations. Full hypothetical-fill
+acceptance remains separate from book reconstruction and market playback.
+
+The core book can export a distinct derived snapshot of its last CRC-accepted
+state with `OrderBook::checkpoint_json()`. It retains numeric scales, every
+subscribed level, IDs and queue priority. Export restores and re-serializes the
+image, comparing the entire book beyond the top-10 CRC. Invalid books cannot
+export checkpoints. This does not turn a derived image into an exchange snapshot.
+
+```sh
+cargo build --locked --release --manifest-path rust/Cargo.toml \
+  -p bruit-core --example l3_checkpoints
+rust/target/release/examples/l3_checkpoints 100 100000 1000000 268435456 \
+  < /path/to/raw/level3.jsonl > /path/to/new-checkpoints.partial.jsonl
+```
+
+Arguments are depth, source-record interval, total visible-order limit and output
+byte limit. The default interval is 100,000 records, order limit 1,000,000 and
+checkpoint output limit 256 MiB. Input/output records are capped at 16 MiB. Retain
+partial evidence on failure; only successful complete source validation accepts
+the artifact. Disk/free-space limits for inputs/builds remain the caller's job.
+
+Each JSONL checkpoint records the original generation, applied source record,
+exclusive resume byte position, receipt wall time, connection-relative monotonic
+offset and raw derived snapshot. Images sharing a resume position form one point;
+check that all required symbols are present. Preserve the immutable source hash
+and schema/configuration alongside it. Do not copy offsets to a rewritten file.
+
+For standalone capture resume, seed the required images without counting them as market observations,
+then apply every original record starting at `source_end_byte`. A strategy's
+lookback and latency warm-up can require an earlier checkpoint than book state
+alone.
+
+Attach native checkpoint groups to a new local version, without copying raw data:
+
+```sh
+python3 rust/tools/replay_checkpoints.py /path/to/accepted-dataset \
+  --fork /path/to/new-checkpoint-version \
+  --binary rust/target/release/examples/l3_checkpoints \
+  --interval-records 100000 --max-checkpoint-mib 128
+```
+
+Forks use hardlinks and require the same filesystem; raw files remain immutable.
+The exporter consumes each validated L3 segment through a pipe, verifies every
+shard hash, and creates independently hashed checkpoint groups. In this mode,
+resume byte positions address **concatenated segment shards**, not the original
+run file. The manifest binds that address space to a segment input hash. An
+exchange-time high-water mark prevents choosing a checkpoint containing events
+at/after the requested start. Incomplete enhancement evidence is retained while
+the parent manifest stays unchanged. Publish only under a new immutable prefix.
+
+### Sharded exchange-time replay dataset
+
+Build derived JSONL shards from local saved run folders, without modifying them:
+
+```sh
+python3 rust/tools/replay_dataset.py \
+  --run /path/to/earlier-run --run /path/to/later-run \
+  --binary rust/target/debug/bruit --output /path/to/new-dataset \
+  --shard-mib 64 --max-output-gib 8 --reserve-gib 1
+```
+
+The newer source owns exchange time starting at the latest initial L3 snapshot
+message time across configured symbols. Earlier sources never take back ownership.
+Trades use the same half-open source windows and are deduplicated by symbol/ID;
+historical trade snapshots are excluded. Both feeds retain independent lifecycle
+and receipt clocks. Each source switch resets state and excludes crossing labels.
+This conservative policy can retain gaps; it does not repair them from an older
+overlapping session or claim seamless handoffs.
+
+Shards preserve original L3 payload bytes and decimal tokens. Required original
+snapshots or derived checkpoints/pre-roll may precede the active interval: these are reconstruction input,
+not duplicate observations. Shards depend on their generation start; a delta-only
+shard is not independently usable. Strict native CRC replay validates each retained
+segment via a pipe, with no second concatenated archive. Source/config hashes are
+rechecked. `accepted: true` means retained reconstruction passed, not continuous
+exchange coverage, historical freshness, or certified hypothetical fills.
+
+```python
+import sys
+sys.path.insert(0, 'rust/tools')
+from replay_dataset import iter_range
+
+for item in iter_range('/path/to/dataset',
+                       '2026-12-10T12:15:00Z', '2026-12-10T12:45:00Z',
+                       feed='level3', symbol='BTC/USD'):
+    # Apply every raw envelope to the book, including reconstruction input.
+    # Expose only active_data_indices to strategy observations.
+    consume(item['raw'], item['active_data_indices'], item['reset'])
+```
+
+The loader verifies shard hashes and yields exact original record bytes plus
+active data indices. Time ranges use L3 message timestamps and individual trade
+timestamps, not queue-priority timestamps. It preserves per-feed recorded order.
+It resumes at the nearest complete earlier checkpoint when available, otherwise
+from the original generation. `warmup_start` optionally requests earlier feature
+history with separate `warmup_data_indices`; only `active_data_indices` belong to
+the requested observation interval. Supply the same warm-up argument to the public
+fetcher. For latency-sensitive simulation include both feature lookback and the
+maximum configured delivery delay; checkpoint seeds are reconstruction state,
+never synthetic market notifications. Observed clocks still need calibration.
+
+Each ordinary raw envelope also has a stable `event_id` and byte-based `wire_index`
+that do not shift when a checkpoint shortens pre-roll. Use them for seeded market
+delivery, rather than numbering events relative to a particular range query.
+`frame_exchange_ns` uses L3 message time or the latest constituent execution in a
+trade batch. For trades this is an availability lower bound, not a measured frame
+publication time. Filtering a batch preserves that original bound; schedule its
+envelope once so later batch members cannot leak into earlier features.
+
+`tools/replay_hub.py` publishes an accepted dataset under a new
+`derived/replay/...` prefix with one atomic HF commit. It verifies shard hashes
+and replay evidence, refuses overwriting a version, and never uploads raw source
+archives, SQLite indexes or logs. Set `HF_TOKEN` in the process environment:
+
+```sh
+python3 rust/tools/replay_hub.py /path/to/accepted-dataset \
+  --repo cheoso/kraken_trading --prefix derived/replay/v1/new-version
+```
+
+Public range downloads pin an immutable HF commit, fetch the manifest and only
+the required shards, include generation pre-roll, enforce a cache budget and
+verify every downloaded shard hash:
+
+```python
+from replay_hub import fetch_range
+
+cached = fetch_range('cheoso/kraken_trading', '<40-character-HF-commit>',
+                     'derived/replay/v1/new-version', '/path/to/cache',
+                     '2026-12-10T12:15:00Z', '2026-12-10T12:45:00Z',
+                     'level3', 'BTC/USD', max_cache_bytes=2*1024**3)
+# Pass cached to iter_range as above. Fetch trades separately when needed.
+```
+
+This downloader currently supports public repositories. It does not forward HF
+credentials across CDN redirects. Interrupted download partials are retained and
+require inspection; this is separate from the builder's verified-prefix resume.
+
+Budgets cover output shards, manifests, reports and trade indexes; actual free-space
+checks account for the occupied input/build disk by requiring a reserve. Set the
+analysis job's total disk limit separately. Shards may exceed the size target by
+one bounded record (maximum 16 MiB). Interrupted outputs are not accepted. Use
+`--resume` with the same runs/shard size to verify retained shard bytes and append
+missing records. Failed manifests and dedup indexes remain as evidence; mismatched
+or partially written records fail closed. Resume recomputes selection and replay;
+it saves disk transfer/write work, not the input scans.
+
+A quiet L3 range still yields its reconstructed starting state even when there
+are no active updates inside `[start,end)`, provided the source generation's
+observed support brackets the request. The loader does not extrapolate a book
+past known capture support. Book state, source handoff and disconnect metadata
+remain separate from strategy observations; an execution adapter must schedule
+those validity boundaries using its declared clock mapping.
+
 ### Stitch saved L3 and trade runs without overlapping receipt windows
 
 `tools/stitch_l3.py` creates **derived**, strictly replayed captures from saved

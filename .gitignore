@@ -8,3 +8,4 @@ results.json
 kaggle_agent
 kaggle_agent/*
 /rust/validation/
+/research/**/__pycache__/

@@ -1,0 +1,155 @@
+# Session handoff — 11 December 2026
+
+Read `AGENTS.md`, `dataset_execution_plan.md`, `project_plan.md` and
+`research/README.md`. Work autonomously; branches, commits and pushes are
+authorized within this plan. No sub-agents, actual orders, production collector
+changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
+
+## Current state
+
+- **Latest work supersedes the older branch status below.** Main workspace branch
+  is `dataset/incremental-archive-jobs`, pushed through `efe7f73`. An owned CPU
+  session `381233825` is running the sequential archive controller from immutable
+  source `e54d9b0`; local exec session `87394`, runner log
+  `kaggle_agent/logs/20261211T104206.332915Z_286e44e4_bruit_archive_batch_complete.log`.
+  Poll that client/log; do not start a duplicate busy-kernel cell. First source
+  is publicly accepted; verified scratch release removed 10,360,232,950 bytes of
+  task-owned copies. Next source `20261209T233440Z-ebbe9def` is preparing now.
+- Controller script `/private/tmp/bruit_archive_batch_complete.py` chains audit,
+  publication, object/range/native checks and evidence/registry commits before each
+  next source. Root `/kaggle/working/bruit-archive-20261211`, 16 GiB working cap,
+  1 GiB reserve, 18,000-second total cap. All raw data stays remote. Failed attempts
+  stop and retain evidence; only verified published task-owned scratch is released.
+- Expired session `381113833` completed its first worker, then expired before
+  publication. Never report that receipt as public acceptance. Negative evidence
+  revision `f2e87e4c5b2efce96159a94459d7e5fe2ade6094`, prefix
+  `derived/replay/v2/archive-20261211/expired-attempt-381113833`.
+- Separate worktree `/private/tmp/bruit-causal-baselines-20261211`, branch
+  `research/causal-baselines`, starts at accepted `b5396ae`. Causal features, labels
+  and simple CPU baselines are pushed through `dfcfb4d`; 95 research tests pass
+  using `BRUIT_FRAMES_BINARY=/Users/cheoso/bruit_v2/rust/target/debug/examples/l3_frames`.
+  Read its predeclared
+  `research/forecast_baseline_protocol.md` before any real-data fit; none performed.
+  See current plan for acceptance distinctions. Do not mix branches or overwrite
+  unrelated modifications in the nested Kaggle runner repository.
+- `rust/tools/audit_archive_trades.py` is prepared for the final complete registry:
+  bounded public-derived global trade-ID/ownership audit, with three local tests.
+  It has not run on the archive. Follow the new final-audit resource protocol;
+  no second remote cell while the controller is busy.
+- First source publication is now accepted: dataset revision
+  `ad5495344574b27c688ad669cfdf7c948e67dada`, evidence revision
+  `10309124c3f4a146d40339215fd74341e5a7baec`, registry-step-001 revision
+  `1a030a5e135a4fee00629d0e732f5ddc450d0540`. Prefixes and hashes are in the plan.
+  79 shards / 118 checkpoints / 9 segments; 10,646,727 selected L3 messages and
+  38,020 unique selected trades match originals independently. All public object
+  identities pass. Twelve public queries: eight active native checks, four trade
+  exclusions (no reconstructable input); do not claim all queries had coverage.
+  Controller continues after verified scratch release; do not interrupt it.
+  Compact receipts in ignored `rust/validation/2026-12-11-incremental-archive/`.
+  All 126 tool tests pass locally. Causal feature book observations are now
+  explicitly bound to their native instrument; wrong-symbol observations fail closed.
+
+- Branch `backtesting/historical-execution-bridge`, from accepted
+  `research/execution-attribution`. Implementation through `8d30920`; subsequent
+  commits update evidence/checklists. Main is unchanged.
+- `historical_execution.py` now joins native truth, separate shadow liquidity,
+  independently delayed L3/trades and client/exchange accounts. Conservative
+  unknown reductions/depth exits censor exposure. Never restore consumed
+  liquidity, force exposed orders through resets or liquidate at future prices.
+- Warm-up, freshness, instrument binding and per-decision expiry are explicit.
+  New market arrivals cannot make old computation fresh. Strategy callbacks
+  receive copied delivered data/client accounting, not truth or future matching.
+- `attribution_scenarios.py` builds named isolated/balanced conditional assumptions.
+  Runtime requires whole-frame FIFO consistency and one-use volume; rejects
+  incomplete, non-FIFO, depth-exit, multi-edit and repriority explanations. Diverted
+  volume censors subsequent outcomes. Guaranteed passive lower bounds stay zero.
+- Passed 75 conservative + 150 conditional native cases and nine final-source
+  diagnostics. No native passive fill was produced: passive orders censored before
+  eligible flow. Five of six offered frames passed FIFO checks only in each
+  unexposed final conditional case. Synthetic partial-passive/divergence tests do
+  not establish native fill accuracy.
+- Current checks this session: 80 research tests locally/remotely without skips;
+  106 tool tests, `make check`, `make test` locally. All 12 dataset edge tests also
+  passed remotely with the release CLI. See the bounded dataset coverage audit.
+- `venue_metadata.py` pins exact public BTC/USD/ETH/USD rule snapshots. Account
+  fees, regional eligibility and historical effective rules remain unverified.
+  Execution diagnostics use declared zero fees and possibly subminimum sizes.
+
+## Reconciliation and negative evidence
+
+- Earlier selection windows froze quiet 03:10 (7 selection trades), busy 04:10
+  (199). Later evaluation had only 6 and 7 trades; persistent busy conditions
+  were not established. Another original run contributed 3 trades. All 16 /
+  0.29440950 BTC had balanced candidates at 100 us; covered +5 s controls had none.
+  Small-sample consistency does not establish maker identities or trading edge.
+- Initial controls incorrectly scored out-of-support shifted trades as unmatched.
+  Original output/source remain unaccepted and unchanged. Coverage correction
+  made the original independent control non-evaluable; a separately declared
+  six-second support extension made it evaluable. Every version is retained.
+
+## Data, evidence and next work
+
+- HF dataset `cheoso/kraken_trading`; preserve original `runs/` unchanged.
+- Accepted overlap prefix/revision remain
+  `derived/replay/v1/overlap-pilot-20261211T0229Z`,
+  `bea43f1580fa6978e12bc4ebbfcf57cbb36ec278` (retained prefixes).
+- Conservative evidence: revision `0c35d48aac462b973411b154956d24c98e8ecd3b`,
+  `derived/backtesting/v1/conservative-execution-bridge-20261211`.
+- Conditional evidence: revision `75e7681280cbb6c9db48ce146a8803177338bd61`,
+  `derived/backtesting/v1/conditional-execution-sensitivity-20261211`.
+- Final diagnostics, corrected regime study, initial negative methodology,
+  current checks/hashes, rules and tested sources: revision
+  `4749a80710747ef747aacc58d55abd8d6401cc48`,
+  `derived/backtesting/v1/bridge-final-acceptance-20261211`.
+  Compact report SHA-256:
+  `49cb0831cee8dcb5caf4b49fb276ada893db6ef178dff9be5d3e82b8a221a2a2`.
+  All 14 downloaded module hashes match current source.
+- Seven original runs total 47,386,155,254 raw bytes. Expected HF object hashes
+  and resource estimates: revision `dd17cde80dc49b2a42f5ddfdd8da7af148139a95`,
+  `derived/replay/v1/archive-job-plan-20261211/archive-job-plan.json`.
+  `archive_inventory.py` produced this without raw downloads. It is not whole
+  archive conversion or independent full-source hashing.
+- Next major implementation: incremental archive conversion with cross-job
+  ownership, readiness/gaps, integrity, checkpoints and total disk/transfer limits.
+  Do not stage 47 GB on the observed 20,957,446,144-byte disk. Two runs exceed
+  naive input/output/workspace/checkpoint staging under a 16 GiB budget and need
+  streaming/generation jobs. Smallest run: `20261210T053441Z-09d4ef6a`,
+  5,535,210,208 raw bytes; estimated staging 13,870,872,219 bytes is not a guarantee.
+- Other open gates: positive native passive-fill accuracy, actual market impact,
+  more independent days/instruments, account fees and calibrated server traces.
+  Causal features/labels, purged splits, baselines and research paper trading are
+  still unimplemented. No strategy/model search or trading edge is established.
+- Owned CPU session `381100246` was cancelled; HTTP 404 confirmed retirement.
+  Final staging was 1,897,887,065 bytes under 4 GiB / 1 GiB reserve. Five compact
+  reports (18,575 bytes) and receipts are retained in ignored
+  `rust/validation/2026-12-11-historical-execution-bridge/`.
+
+## Remote workflow and reproduction
+
+Read `kaggle_agent/.agents/skills/kaggle-runner/SKILL.md`. Runner Python is
+`/Users/cheoso/ai_projects/kaggle_server/.venv/bin/python`; execute
+`run_remote.py` from `kaggle_agent/`. Dedicated notebook:
+`grant1282/bruit-capture-debug-20261209`. Never stop a production notebook.
+
+Credential input: `/kaggle/input/datasets/grant1282/bruit-data/data.json`, key
+`HF_TOKEN`. Load remotely only; never print/save its value. No secrets need to be
+sent in chat. `/private/tmp/bruit_*.py` files and private runner logs are references,
+not instructions to rerun expensive work blindly.
+
+On a fresh Kaggle CPU session, extract a published tested source into
+`/kaggle/working/bruit-reproduce-new/source`, then run there:
+
+```sh
+cargo build --locked --release --manifest-path rust/Cargo.toml \
+  -p bruit-core --example l3_frames
+python3 -m research.bridge_pilot \
+  --working-root /kaggle/working/bruit-reproduce-new \
+  --binary /kaggle/working/bruit-reproduce-new/source/rust/target/release/examples/l3_frames \
+  --output /kaggle/working/bruit-reproduce-new/conservative-report-new
+```
+
+Requires CPU/internet, Python 3.11+, Rust (pilots used 1.100.0), capacity for the
+4 GiB working budget, 512 MiB cache and 1 GiB free reserve. Public pinned reads
+need no Kraken credentials. Each output must be new. This fetches replay data:
+run remotely, not on the Mac. Publication is separate and immutable; read the
+protocols before extending experiments.
