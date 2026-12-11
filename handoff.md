@@ -25,7 +25,7 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
   `derived/replay/v2/archive-20261211/expired-attempt-381113833`.
 - Separate worktree `/private/tmp/bruit-causal-baselines-20261211`, branch
   `research/causal-baselines`, starts at accepted `b5396ae`. Causal features, labels
-  and simple CPU baselines are pushed through `d2c3ba2`; 94 research tests pass
+  and simple CPU baselines are pushed through `dfcfb4d`; 95 research tests pass
   using `BRUIT_FRAMES_BINARY=/Users/cheoso/bruit_v2/rust/target/debug/examples/l3_frames`.
   Read its predeclared
   `research/forecast_baseline_protocol.md` before any real-data fit; none performed.
@@ -35,6 +35,11 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
   bounded public-derived global trade-ID/ownership audit, with three local tests.
   It has not run on the archive. Follow the new final-audit resource protocol;
   no second remote cell while the controller is busy.
+- First source conversion has now completed and entered acceptance. Latest
+  controller progress shows independent audit/publication phase, working storage
+  about 11.62 GB. No full-source publication acceptance has been reported yet.
+  All 126 tool tests pass locally. Causal feature book observations are now
+  explicitly bound to their native instrument; wrong-symbol observations fail closed.
 
 - Branch `backtesting/historical-execution-bridge`, from accepted
   `research/execution-attribution`. Implementation through `8d30920`; subsequent

@@ -345,6 +345,7 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
   trade-ID uniqueness using a bounded SQLite index. Three focused tests pass;
   the real whole-archive audit remains pending the controller's final registry.
   Its fixed resource/acceptance protocol is recorded before execution.
+  All 126 tool tests now pass, including the native acceptance fixture.
 
 ### Causal forecast software preparation, 11 December
 
@@ -356,7 +357,7 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
   Chronological splits purge overlapping label intervals.
 - Simple CPU baselines implement zero return, training-only standardized ridge,
   empirical/binned move probabilities, proper forecast scores and temporal-block
-  diagnostics. Branch pushed through `d2c3ba2`; all 94 research tests pass with
+  diagnostics. Branch pushed through `dfcfb4d`; all 95 research tests pass with
   the built native frame binary, including a real native fixture joining a trade
   batch and book delivery at the same timestamp. Future test-price perturbations
   leave every model and validation score unchanged. No real-data model has been
