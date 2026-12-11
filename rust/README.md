@@ -1044,6 +1044,13 @@ missing records. Failed manifests and dedup indexes remain as evidence; mismatch
 or partially written records fail closed. Resume recomputes selection and replay;
 it saves disk transfer/write work, not the input scans.
 
+A quiet L3 range still yields its reconstructed starting state even when there
+are no active updates inside `[start,end)`, provided the source generation's
+observed support brackets the request. The loader does not extrapolate a book
+past known capture support. Book state, source handoff and disconnect metadata
+remain separate from strategy observations; an execution adapter must schedule
+those validity boundaries using its declared clock mapping.
+
 ### Stitch saved L3 and trade runs without overlapping receipt windows
 
 `tools/stitch_l3.py` creates **derived**, strictly replayed captures from saved

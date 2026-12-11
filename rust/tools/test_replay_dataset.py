@@ -66,6 +66,11 @@ class DatasetTests(unittest.TestCase):
         items = list(iter_range(output, '2026-12-10T12:00:02Z', '2026-12-10T12:00:03Z', 'level3', 'BTC/USD'))
         self.assertTrue(any(x['role'] == 'reconstruction' for x in items))
         self.assertEqual(sum(bool(x['active_data_indices']) for x in items), 1)
+        quiet = list(iter_range(output, '2026-12-10T12:00:00.2Z',
+                                '2026-12-10T12:00:00.4Z', 'level3', 'BTC/USD'))
+        self.assertTrue(quiet, 'A quiet interval still needs its starting book')
+        self.assertFalse(any(x['active_data_indices'] for x in quiet))
+        self.assertTrue(any(json.loads(x['raw']).get('message', {}).get('type') == 'snapshot' for x in quiet))
         shard = output/manifest['shards'][0]['path']
         shard.write_bytes(shard.read_bytes()+b' ')
         with self.assertRaisesRegex(ValueError, 'integrity'):

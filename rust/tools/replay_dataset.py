@@ -307,6 +307,7 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
                         'source_generation': generation['generation'], 'source_start_byte': generation['start_byte'],
                         'source_end_byte': last_byte, 'active_start_ns': low, 'active_end_ns': high,
                         'first_active_ns': first_active, 'connected_ms': generation['connected_ms'],
+                        'observed_support_max_ns': generation['exchange_max_ns'],
                         'original_disconnect_ms': generation['disconnected_ms'],
                         'reconstruction': 'original_generation_start_and_snapshots',
                         'synthetic_disconnect': True}
@@ -375,6 +376,41 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
             dedup.close()
 
 
+def segment_support_max(manifest, segment):
+    value = segment.get('observed_support_max_ns')
+    if value is not None:
+        return value
+    # Backward-compatible certification for the original single-generation
+    # pilot; do not extend a generation using another generation's timestamps.
+    source_id = segment.get('source')
+    if source_id is not None:
+        catalog = manifest['sources'][source_id]['catalogs'][segment['feed']]
+        if len(catalog['generations']) == 1:
+            return max((b['exchange_max_ns'] for b in catalog['blocks']
+                        if b['exchange_max_ns'] is not None), default=None)
+    return None
+
+
+def range_prefix_index(entries, low, high, feed, support_max_ns=None):
+    timed = [entry for entry in entries if entry['exchange_min_ns'] is not None]
+    if not timed:
+        return None
+    if feed == 'level3':
+        # A quiet interval still needs its starting book. Restrict extrapolation
+        # to observed support, rather than inventing continuity after a capture.
+        support = max(entry['exchange_max_ns'] for entry in timed)
+        if support_max_ns is not None:
+            support = max(support, support_max_ns)
+        if support < low:
+            return None
+        candidates = [i for i, entry in enumerate(entries)
+                      if entry['exchange_min_ns'] is not None and entry['exchange_min_ns'] < high]
+    else:
+        candidates = [i for i, entry in enumerate(entries) if entry['exchange_min_ns'] is not None
+                      and entry['exchange_min_ns'] < high and entry['exchange_max_ns'] >= low]
+    return max(candidates) if candidates else None
+
+
 def iter_range(root, start, end, feed, symbol):
     """Yield raw envelopes plus selected data indices; replay ALL pre-roll first.
 
@@ -398,17 +434,29 @@ def iter_range(root, start, end, feed, symbol):
             continue
         entries = [e for e in manifest['shards'] if e['segment'] == segment_id]
         # Determine final candidate block; read all preceding shards for state.
-        candidates = [i for i, e in enumerate(entries) if e['exchange_min_ns'] is not None
-                      and e['exchange_min_ns'] < b and e['exchange_max_ns'] >= a]
-        if not candidates:
+        prefix_end = range_prefix_index(entries, a, b, feed, segment_support_max(manifest, segment))
+        if prefix_end is None:
             continue
         # Find the final actual observation, not merely the last intersecting
         # shard. Do not feed later records to the consumer after range end.
         final = None
-        for index in candidates:
-            for offset, line, row in rows(root/entries[index]['path']):
-                if any(s == symbol and a <= t < b for s, t in event_times(row, feed)):
+        # Search backward for the final useful shard, then replay its prefix
+        # once. Do not scan a multi-hour pre-roll twice just to find range end.
+        for index in range(prefix_end, -1, -1):
+            if (feed == 'trades' and (entries[index]['exchange_min_ns'] is None
+                    or entries[index]['exchange_min_ns'] >= b
+                    or entries[index]['exchange_max_ns'] < a)):
+                continue
+            path = root/entries[index]['path']
+            if path.stat().st_size != entries[index]['bytes'] or sha256(path) != entries[index]['sha256']:
+                raise ValueError('Shard integrity failure')
+            for offset, line, row in rows(path):
+                times = event_times(row, feed)
+                if (any(t < b for _, t in times) if feed == 'level3'
+                        else any(s == symbol and a <= t < b for s, t in times)):
                     final = (index, offset)
+            if final is not None:
+                break
         if final is None:
             continue
         for index, entry in enumerate(entries[:final[0]+1]):

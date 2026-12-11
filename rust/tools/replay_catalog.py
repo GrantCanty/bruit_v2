@@ -60,7 +60,8 @@ def index_capture(path, feed, block_bytes=8 * 1024**2, max_record_bytes=16 * 102
                     raise ValueError('Invalid connection lifecycle')
                 active = {'generation': generation, 'start_byte': offset,
                           'first_record': count + 1, 'snapshots': {},
-                          'connected_ms': row['received_ms']}
+                          'connected_ms': row['received_ms'],
+                          'exchange_min_ns': None, 'exchange_max_ns': None}
                 generations.append(active)
                 last_generation = generation
             elif active is None or generation != active['generation']:
@@ -81,6 +82,9 @@ def index_capture(path, feed, block_bytes=8 * 1024**2, max_record_bytes=16 * 102
                 low, high = block['exchange_min_ns'], block['exchange_max_ns']
                 block['exchange_min_ns'] = value if low is None else min(low, value)
                 block['exchange_max_ns'] = value if high is None else max(high, value)
+                low, high = active['exchange_min_ns'], active['exchange_max_ns']
+                active['exchange_min_ns'] = value if low is None else min(low, value)
+                active['exchange_max_ns'] = value if high is None else max(high, value)
             message = row.get('message', {})
             if feed == 'level3' and message.get('channel') == 'level3' and message.get('type') == 'snapshot':
                 for symbol, value in times:
