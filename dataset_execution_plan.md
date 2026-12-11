@@ -232,17 +232,23 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 
 ## 5. Incremental archive expansion — next implementation priority
 
-Status: immutable inventory and resource estimates published; no whole-archive
-conversion was performed. Existing accepted datasets remain retained-prefix pilots.
+Status: immutable inventory, bounded-job software and CRC-validated source-readiness
+catalog published. The first complete-source conversion is in progress; existing
+accepted datasets remain retained-prefix pilots until that job passes its gates.
 
 - [x] Inventory all seven original runs and pin expected HF object hashes:
   47,386,155,254 raw bytes. Preserve originals unchanged.
 - [x] Estimate per-run input/output/workspace/checkpoint storage. Identify the
   two runs that exceed naive staging under a 16 GiB working budget.
-- [ ] Implement bounded resumable conversion jobs, using streaming or generation
-  partitions where needed. Declare total disk, transfer and free-reserve limits
-  per job; include temporary copies, indexes, checkpoints and publication artifacts.
-- [ ] Define exchange-time ownership across jobs and source handoffs. Record
+- [x] Implement bounded resumable complete-source download/sharding/checkpoint jobs,
+  explicit source-selection bounds and persistent payload budgets. Tested HTTP
+  range resume, hash failure, partial retention, ownership clipping and pre-roll.
+  Generation partitions reuse the explicit bounds; larger partition pilots remain open.
+- [x] Define exchange-time ownership across jobs and source handoffs through a
+  pinned initial-readiness catalog. All seven first-generation/all-symbol probes
+  passed native CRC replay. Preserve separate per-feed generations and receipt-clock
+  unavailable intervals; per-symbol exchange support is now indexed.
+- [ ] Audit archive-wide coverage after actual conversion. Record
   snapshot readiness, reconnects, gaps and coverage exclusions without inventing
   continuity. Independent per-run conversions alone do not remove overlap.
 - [ ] Independently verify complete source hashes remotely; distinguish this
@@ -277,6 +283,31 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
   is implied by any completed software or research gate.
 
 ## Evidence and current status
+
+### Bounded archive job and readiness milestone, 11 December
+
+- Branch `dataset/incremental-archive-jobs`, initial implementation `f30b5d6`.
+  `archive_replay.py` supplies persistent disk/download/publication-payload limits,
+  complete-source SHA verification, immutable range resume, partial retention,
+  source-owned interval conversion and native checkpoints. Dataset selection
+  bounds retain necessary L3 pre-roll while excluding other jobs' observations.
+- Source catalog published under
+  `derived/replay/v1/archive-ownership-catalog-20261211T0521Z`, revision
+  `dca9fece294d14bfcc3a9e224af62dc0ebcd3c11`. All seven initial probes passed native
+  CRC checks; equal readiness would fail closed. Config hashes match original
+  upload manifests. Initial readiness is not full-source verification or continuity.
+- Current local software checks: 112 tool tests and 80 research tests passed;
+  replay/catalog/checkpoint tests passed after per-symbol support indexing.
+  Dedicated Kaggle passed 4 archive, 14 dataset and 2 native checkpoint tests.
+  Rust book behavior is unchanged; no live collection or actual orders occurred.
+- First job: `20261210T053441Z-09d4ef6a`, all 5,535,210,208 original bytes across
+  both feeds, selected only within its catalog-owned exchange interval. Declared
+  limits: 16 GiB total working root, 1 GiB free reserve, 8 GiB source-download
+  payload, 9 GiB reserved publication payload, 512 MiB checkpoint work, one-hour
+  process-group supervisor. HTTP/TLS overhead and SDK upload retries are outside
+  logical payload accounting; these are not wire-byte measurements.
+  Dedicated session `381113833` measured 20,957,446,144 disk bytes. Failed attempts
+  retain source partials, logs and unaccepted job reports; none are silently restarted.
 
 ### Historical execution bridge and broader evaluation, 11 December
 

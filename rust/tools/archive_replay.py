@@ -262,6 +262,7 @@ def run_job(catalog_path, run, output, binary, exporter, budget, *, resume=False
             catalog_sha256=report['catalog_sha256'],ownership=bounds,
             complete_source_hashes={k:{field:v[field] for field in ('bytes','sha256','full_hash_verified')}
                                     for k,v in report['source_hashes'].items()})
+        report['status']='indexing_and_sharding';save(output/'job.json',report)
         dataset=output/'dataset'
         selection={str(inputs.resolve()):bounds}
         existing=json.loads((dataset/'manifest.json').read_text()) if (dataset/'manifest.json').exists() else None
