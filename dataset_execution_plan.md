@@ -235,8 +235,9 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 ## 5. Incremental archive expansion — next implementation priority
 
 Status: immutable inventory, bounded-job software and CRC-validated source-readiness
-catalog published. The first complete-source conversion is in progress; existing
-accepted datasets remain retained-prefix pilots until that job passes its gates.
+catalog published. Full-source published acceptance has begun; the first job's
+complete source hashes, independent audit and public replay evidence are recorded
+below. The sequential archive batch continues; whole-archive acceptance is open.
 
 - [x] Inventory all seven original runs and pin expected HF object hashes:
   47,386,155,254 raw bytes. Preserve originals unchanged.
@@ -255,7 +256,7 @@ accepted datasets remain retained-prefix pilots until that job passes its gates.
   continuity. Independent per-run conversions alone do not remove overlap.
 - [ ] Independently verify complete source hashes remotely; distinguish this
   evidence from expected HF object identities and verified prefixes.
-- [ ] Convert and CRC-validate the first bounded job, attach native checkpoints,
+- [x] Convert and CRC-validate the first bounded job, attach native checkpoints,
   publish a new immutable version and verify public range roundtrips.
 - [ ] Expand through the remaining jobs, retaining interruptions/negative results,
   then audit archive-wide ownership, gaps, stable IDs and per-symbol coverage.
@@ -263,6 +264,77 @@ accepted datasets remain retained-prefix pilots until that job passes its gates.
 Acceptance: every claimed interval has reproducible source-integrity and native
 reconstruction evidence; overlaps have one owner and unavailable intervals remain
 explicit. Do not mark the archive complete from job estimates or a partial pilot.
+
+### 5a. Publish a clear consumer-facing replay dataset
+
+Status: planned following the current archive batch and its acceptance review.
+This is publication/organization work, separate from conversion or a new training
+experiment. Proposed destination: `cheoso/kraken-replay` (name provisional; not
+created). The existing `cheoso/kraken_trading` remains the raw collection archive
+and provenance source. Its existing derived artifacts/evidence remain available
+at their pinned revisions so prior reports and experiments keep working.
+
+- [ ] Define the dataset card and release contract before copying data. Explain
+  raw captures, replay shards, checkpoints, coverage catalogs and validation reports
+  in plain language. Provide a UTC coverage table by instrument/feed, depth,
+  source ownership, unavailable intervals and acceptance state; partial archives
+  must be visibly partial. Define the release/schema versions and licensing/source
+  information from actual provenance, without inventing rights or completeness.
+- [ ] Publish accepted replay artifacts in a dedicated repository with one obvious
+  entry point: root README and release index; immutable `releases/<version>/`
+  containing an archive catalog and `parts/<part-id>/` datasets with manifests,
+  L3/trade shards, native checkpoints, required config and native replay reports.
+  Keep the existing per-part data contracts; a new release catalog binds the
+  parts together. Include a compact validation summary and pinned links to detailed
+  evidence in the archive, rather than filling the data browser with debug logs,
+  expired attempts and experiment output. Checkpoints/config/integrity metadata
+  are required replay inputs, not disposable diagnostics.
+- [ ] Implement byte-preserving publication from already accepted immutable
+  artifacts. Record original raw repo/revision/object hashes, accepted derived
+  repo/revision/manifest hashes, ownership and transformation/source-code versions.
+  Reuse verified shard/checkpoint bytes rather than rerunning conversion or changing
+  wire decimals. If metadata must change, retain its parent manifest and publish a
+  new version with explicit lineage. Original captures and published evidence are
+  never deleted, renamed in place or rewritten as part of this cleanup.
+- [ ] Update publishers/catalogs/loaders for the new repo and layout: remove
+  hard-coded archive destinations where necessary, qualify references by repo,
+  immutable revision and path, and retain old pinned dataset compatibility. Publish
+  the release as available only after every referenced part/object is verified.
+  Provide a runnable minimal example selecting instrument and UTC start/end with
+  explicit cache/download bounds, and a release-pinned reproducibility example.
+- [ ] Document two different access modes. Deterministic market replay uses the
+  checkpoint-aware loader, reconstructs all required earlier updates, and preserves
+  separate feed generations, availability clocks and gaps. Generic Hugging Face
+  row streaming does not provide those guarantees automatically. Optional later
+  feature/label tables may use an explicitly versioned Parquet schema and configured
+  HF subsets for tabular streaming; they are a separate derived product, not a
+  replacement for exact L3 replay. No format rewrite is required for this cleanup.
+- [ ] Explain the acceptance samples explicitly: `range-0/1/2` are short public
+  roundtrip tests, not replay shards or three-hour partitions. Empty `.log` files
+  are empty stderr; `.json` reports and process success establish the actual result.
+  Provide links from the user-facing validation summary to each result/exclusion.
+- [ ] Perform migration remotely through `kaggle_agent`, after the current busy
+  controller finishes/stops and its evidence is retained. Before transferring,
+  inventory accepted payload and destination storage, declare total disk/cache,
+  transfer, runtime and free-space bounds, and use sequential bounded staging.
+  Do not assume copies are free, stage the entire archive at once, download market
+  data to the Mac, change collector destinations, or hot-update the running batch.
+- [ ] Validate the new release independently: destination object hashes/sizes,
+  catalog/reference resolution, identical selected observations/stable identities
+  and native checkpoint/range replay, including cross-part boundaries and explicit
+  gaps. Test a fresh consumer using only the new repo and its documented loader;
+  raw originals must not be required for ordinary replay. Confirm old pinned
+  consumers still resolve. Add clear navigation links to the old dataset card
+  without altering historical data or evidence.
+
+Acceptance: a new reader can find supported instruments/dates, choose a release,
+and replay a bounded UTC interval from the documented example without navigating
+internal job evidence. Native state and selected-observation checks match the
+accepted parent datasets, with immutable provenance and visible exclusions. This
+milestone does not establish gap-free markets, fill accuracy or a trading edge.
+
+Reference guidance: [HF streaming access](https://huggingface.co/docs/hub/en/datasets-streaming)
+and [explicit data-file configurations](https://huggingface.co/docs/hub/en/datasets-data-files-configuration).
 
 ## 6. Remaining research and deployment gates
 
