@@ -4,7 +4,8 @@ Updated: 2026-12-11. This is the working checklist and acceptance contract.
 
 ## Scope and branch sequence
 
-The user authorized Git branches/commits and Kaggle validation for this work.
+The user reauthorized Git branches/commits on 11 December after the repository's
+standing no-Git instruction. Kaggle validation remains authorized for this work.
 Do not submit real orders or modify the production collector. Do not download
 raw market captures locally. Preserve original Hugging Face runs unchanged.
 
@@ -116,13 +117,72 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 
 ## Evidence and current status
 
+### Checkpoint and timing acceptance, 11 December
+
+- Native checkpoint export and range loading are now integrated. Checkpoints
+  restore and reserialize the complete visible book, including levels beyond the
+  CRC's top ten. Resume positions address concatenated immutable segment shards;
+  an exchange-time high-water mark prevents using a future-containing checkpoint.
+- `856dddb` on `backtesting/latency-profiles` and `2045b08` on
+  `dataset/native-checkpoints` contain the integration. The dataset branch is
+  advanced to that implementation; reconciliation has merged the dataset changes.
+- Published checkpoint-aware pilot:
+  `derived/replay/v1/checkpoint-pilot-20261211T0320Z`, HF revision
+  `a2f07bc217f590054da11a4cf86accc57a728362`. The tested ten-second late range
+  with one-second warm-up needs 25,223,741 bytes instead of 109,049,005 bytes.
+  All 1,961 selected observations and their stable event identities match the
+  original dataset, including after public HF download. Evidence:
+  `derived/replay/v1/checkpoint-aware-validation-20261211.json`, revision
+  `fc2411879c7502ab7448d77262c4002485da4279`.
+- Reconstruction state, feature warm-up and active observations are separate.
+  Event IDs and wire positions remain stable when checkpoint pre-roll changes.
+  Trade availability preserves the original batch's latest execution timestamp
+  when filtering constituents; this is a lower bound, not measured network delay.
+- Final local checks passed: 101 Python tool tests, 27 research tests,
+  `make check`, and `make test`. An isolated Kaggle kernel passed 18 focused
+  current dataset/checkpoint/Hub tests. An audit of the real overlap artifact
+  found zero missing original trade-frame availability bounds.
+- The real overlapping-run recovery passed native replay for three L3 and three
+  trade segments and independent auditing of 12,987,905 active L3 messages and
+  37,621 unique trades. Normalized L3 observation SHA-256:
+  `528e355c74288dd372ea162d854ba96ceff1b706eeb34b161363a5336fdcc736`.
+  Publication completed successfully under the one-hour supervisor. Working budget
+  was 16 GiB with 1 GiB reserve; final working usage was 13,961,951,764 bytes.
+  Original source hashes were verified remotely.
+  The earlier interrupted manifest is preserved separately. Do not equate this
+  retained-prefix pilot with accepted whole-archive overlap removal.
+- Published overlap version: `derived/replay/v1/overlap-pilot-20261211T0229Z`,
+  revision `bea43f1580fa6978e12bc4ebbfcf57cbb36ec278`, manifest SHA-256
+  `12c04573b426235c2b5e57ba084d7cea2451216e1e9ed7a63f2e7ccf4bc3d143`.
+  It has 92 raw shards and 138 native checkpoint groups. Source handoff is
+  `2026-12-10T05:37:10.629565026Z`. Independent audit and preserved interruption
+  evidence: `derived/replay/v1/overlap-validation-20261211`, revision
+  `5f8290a8308724043c0a1b5c2435e38e6d5dcbb5`.
+- Public range roundtrip across five seconds on either side of that handoff
+  matched local selected bytes, stable identities and frame availability for
+  both feeds: 3,429 BTC/USD L3 observations across both source segments and one
+  trade in that short window. Evidence: `public-roundtrip.json` under the overlap
+  validation prefix, revision `e68240128a3aadad733785787d0d048ee281d86e`.
+  This verifies range delivery, not seamless feature continuity or gap repair.
+- Dedicated development session `381052808` was cancelled after publication and
+  range verification; endpoint retirement was confirmed by HTTP 404. The
+  production collector was not changed. No raw captures were downloaded locally.
+- Current-code Kaggle timing evidence is published at
+  `derived/replay/v1/final-timing-validation-20261211.json`, HF revision
+  `7779342b573f1ea0cfb4abddd6e768585e61aeac`.
+- Client account knowledge now updates only on received fill/cancel reports;
+  exchange truth cannot prematurely release client funds. Commit `d469ba0` and
+  the 27 research tests cover delayed and out-of-order reports. Historical native
+  hypothetical-fill acceptance and the dataset-to-execution adapter remain open.
+
 ### Dataset implementation, 11 December
 
 - `22c9703` adds `replay_dataset.py`: exchange-time source ownership, bounded
   shards, native per-segment replay through pipes, hash-checked range loading,
   original generation pre-roll and verified-prefix resume. `588db03` adds immutable
-  HF publication and bounded public range fetching. Derived checkpoint export is
-  not implemented; late requests can still need substantial generation pre-roll.
+  HF publication and bounded public range fetching. This initial stage used
+  original generation pre-roll; the later checkpoint acceptance above supersedes
+  that limitation for checkpoint-equipped versions.
 - Real-data Kaggle pilot passed: 299,890 book messages and 1,128 executions,
   18 shards, two feed segments. Inputs were bounded prefixes of the pinned run
   below, with explicitly synthetic closes; not full-source hash verification.
@@ -132,7 +192,7 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
   `ab4294f3b409bd98a9f2ea3f052183bf7d8868006899062e08851b6490c25bb7`.
 - Native binary SHA-256:
   `dc52f31810afb3eb883fe104bd5f637a84065a5130836f0c3691d76ea153afc8`.
-- Active CPU development session: `381052808`; total working budget 4 GiB,
+- Initial CPU development session: `381052808`; pilot working budget 4 GiB,
   512 MiB reserve. No production collector changes or local raw downloads.
 - Final sharder rerun passed native replay in 47.23 seconds. Fourteen focused
   dataset/index/reconciliation tests passed on Kaggle at that stage, including
@@ -179,11 +239,11 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 1. Implement a native validated dataset-to-resolved-event adapter. Preserve
    group attribution uncertainty, old queue priority, depth exits, original
    clock domains and independent strategy notification timing.
-2. Verify exchange-time source handoffs on real overlapping runs, then expand
-   the cleaned archive incrementally. Do not mistake the published single-run
-   prefix pilot for whole-archive overlap removal.
-3. Add validated derived checkpoints/streaming source processing so late ranges
-   and large runs avoid copying full generations onto the analysis disk.
+2. Expand the cleaned archive incrementally from the accepted real handoff pilot.
+   Do not mistake retained prefixes for whole-archive overlap removal; preserve
+   discontinuities and impose explicit per-job total disk/transfer limits.
+3. Expand checkpoint-equipped versions after the real overlap pilot passes;
+   retain explicit range/cache limits and source integrity evidence.
 4. Add instrument acceptance filters and declared attribution/order-size
    sensitivity; broaden reconciliation windows before historical fill claims.
 5. Observed replay needs declared clock calibration; actual server latency traces
