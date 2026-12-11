@@ -987,10 +987,28 @@ offset and raw derived snapshot. Images sharing a resume position form one point
 check that all required symbols are present. Preserve the immutable source hash
 and schema/configuration alongside it. Do not copy offsets to a rewritten file.
 
-For resume, seed the required images without counting them as market observations,
+For standalone capture resume, seed the required images without counting them as market observations,
 then apply every original record starting at `source_end_byte`. A strategy's
 lookback and latency warm-up can require an earlier checkpoint than book state
-alone. This exporter is not yet integrated into automatic shard range loading.
+alone.
+
+Attach native checkpoint groups to a new local version, without copying raw data:
+
+```sh
+python3 rust/tools/replay_checkpoints.py /path/to/accepted-dataset \
+  --fork /path/to/new-checkpoint-version \
+  --binary rust/target/release/examples/l3_checkpoints \
+  --interval-records 100000 --max-checkpoint-mib 128
+```
+
+Forks use hardlinks and require the same filesystem; raw files remain immutable.
+The exporter consumes each validated L3 segment through a pipe, verifies every
+shard hash, and creates independently hashed checkpoint groups. In this mode,
+resume byte positions address **concatenated segment shards**, not the original
+run file. The manifest binds that address space to a segment input hash. An
+exchange-time high-water mark prevents choosing a checkpoint containing events
+at/after the requested start. Incomplete enhancement evidence is retained while
+the parent manifest stays unchanged. Publish only under a new immutable prefix.
 
 ### Sharded exchange-time replay dataset
 
@@ -1012,7 +1030,7 @@ This conservative policy can retain gaps; it does not repair them from an older
 overlapping session or claim seamless handoffs.
 
 Shards preserve original L3 payload bytes and decimal tokens. Required original
-snapshots/pre-roll may precede the active interval: these are reconstruction input,
+snapshots or derived checkpoints/pre-roll may precede the active interval: these are reconstruction input,
 not duplicate observations. Shards depend on their generation start; a delta-only
 shard is not independently usable. Strict native CRC replay validates each retained
 segment via a pipe, with no second concatenated archive. Source/config hashes are
@@ -1035,9 +1053,21 @@ for item in iter_range('/path/to/dataset',
 The loader verifies shard hashes and yields exact original record bytes plus
 active data indices. Time ranges use L3 message timestamps and individual trade
 timestamps, not queue-priority timestamps. It preserves per-feed recorded order.
-It fetches earlier generation input for reconstruction, so late queries can require
-substantial pre-roll until derived checkpoint export is implemented. This initial
-API reads a local dataset directory; remote fetching/publication is separate work.
+It resumes at the nearest complete earlier checkpoint when available, otherwise
+from the original generation. `warmup_start` optionally requests earlier feature
+history with separate `warmup_data_indices`; only `active_data_indices` belong to
+the requested observation interval. Supply the same warm-up argument to the public
+fetcher. For latency-sensitive simulation include both feature lookback and the
+maximum configured delivery delay; checkpoint seeds are reconstruction state,
+never synthetic market notifications. Observed clocks still need calibration.
+
+Each ordinary raw envelope also has a stable `event_id` and byte-based `wire_index`
+that do not shift when a checkpoint shortens pre-roll. Use them for seeded market
+delivery, rather than numbering events relative to a particular range query.
+`frame_exchange_ns` uses L3 message time or the latest constituent execution in a
+trade batch. For trades this is an availability lower bound, not a measured frame
+publication time. Filtering a batch preserves that original bound; schedule its
+envelope once so later batch members cannot leak into earlier features.
 
 `tools/replay_hub.py` publishes an accepted dataset under a new
 `derived/replay/...` prefix with one atomic HF commit. It verifies shard hashes

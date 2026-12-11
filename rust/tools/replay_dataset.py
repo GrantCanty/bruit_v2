@@ -41,12 +41,15 @@ def filter_trades(line, low, high):
         return line
     if message.get('type') != 'update':
         return None  # subscription snapshots are historical executions
+    original_bound = max((timestamp_ns(event['timestamp']) for event in message['data']), default=None)
+    if row.get('source_frame_exchange_ns') is not None:
+        original_bound = max(original_bound, row['source_frame_exchange_ns'])
     begin, finish = value_span(text, 'message')
     raw_message = text[begin:finish]
     a, b = value_span(raw_message, 'data')
     data = raw_message[a:b]
     decoder = json.JSONDecoder(parse_float=str)
-    position, kept = 1, []
+    position, kept, kept_times = 1, [], []
     while True:
         while data[position].isspace() or data[position] == ',':
             position += 1
@@ -56,11 +59,22 @@ def filter_trades(line, low, high):
         stamp = timestamp_ns(event['timestamp'])
         if stamp >= low and (high is None or stamp < high):
             kept.append(data[position:end])
+            kept_times.append(stamp)
         position = end
     if not kept:
         return None
     raw_message = raw_message[:a] + '[' + ','.join(kept) + ']' + raw_message[b:]
-    return (text[:begin] + raw_message + text[finish:]).encode()
+    result = text[:begin] + raw_message + text[finish:]
+    if original_bound > max(kept_times):
+        # A retained old execution cannot become available before a removed,
+        # later constituent from the same original network frame.
+        if 'source_frame_exchange_ns' in row:
+            a, b = value_span(result, 'source_frame_exchange_ns')
+            result = result[:a]+str(original_bound)+result[b:]
+        else:
+            closing = result.rfind('}')
+            result = result[:closing]+',"source_frame_exchange_ns":'+str(original_bound)+result[closing:]
+    return result.encode()
 
 
 class Shards:
@@ -226,6 +240,8 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
 
     try:
         signature = None
+        cached_sources = ({str(Path(source['run']).resolve()): source for source in previous['sources']}
+                          if resume else {})
         for run in runs:
             settings = tomllib.loads((run / 'config.toml').read_text())
             current = {key: settings.get(key) for key in ('symbols', 'depth', 'l3_websocket_url', 'websocket_url')}
@@ -234,8 +250,26 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
             if signature is not None and signature != current:
                 raise ValueError('Incompatible source settings')
             signature = current
-            catalogs = {feed: index_capture(run / f'raw/{feed}.jsonl', feed)
-                        for feed in ('level3', 'trades')}
+            cached = cached_sources.get(str(run))
+            if cached is not None:
+                if sha256(run/'config.toml') != cached['config_sha256']:
+                    raise ValueError('Resume configuration changed')
+                catalogs = cached['catalogs']
+                for feed in ('level3', 'trades'):
+                    catalog = catalogs[feed]
+                    expected = run/f'raw/{feed}.jsonl'
+                    if (Path(catalog['source']).resolve() != expected
+                            or expected.stat().st_size != catalog['bytes']
+                            or sha256(expected) != catalog['sha256']):
+                        raise ValueError('Resume source bytes changed')
+                    for generation in catalog['generations']:
+                        if 'exchange_max_ns' not in generation:
+                            minimum, maximum = generation_exchange_bounds(catalog, generation)
+                            generation.update(exchange_min_ns=minimum, exchange_max_ns=maximum)
+                    print(f'verified cached {feed} index: {run.name}', flush=True)
+            else:
+                catalogs = {feed: index_capture(run / f'raw/{feed}.jsonl', feed)
+                            for feed in ('level3', 'trades')}
             first = catalogs['level3']['generations'][0]['snapshots']
             if any(symbol not in first for symbol in current['symbols']):
                 raise ValueError('Missing initial L3 snapshot')
@@ -246,7 +280,8 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
         if resume and previous['sources']:
             identity = lambda source: (source['run'], source['config_sha256'],
                 tuple(source['catalogs'][f]['sha256'] for f in ('level3', 'trades')))
-            if list(map(identity, previous['sources'])) != list(map(identity, manifest['sources'])):
+            identities = {source['run']: identity(source) for source in manifest['sources']}
+            if any(identities.get(source['run']) != identity(source) for source in previous['sources']):
                 raise ValueError('Resume source bytes changed')
         if len({s['ready_ns'] for s in manifest['sources']}) != len(runs):
             raise ValueError('Ambiguous equal source readiness times')
@@ -449,6 +484,52 @@ def enrich_support_metadata(root):
     return manifest
 
 
+def find_legacy_frame_bounds(root):
+    """Audit original trade frames; return only missing availability bounds.
+
+    This does not rewrite shards. A caller can add the returned map to a new
+    version's manifest as `frame_exchange_bounds_ns` after preserving the parent.
+    """
+    root = Path(root)
+    manifest = json.loads((root/'manifest.json').read_text())
+    original = {}
+    for source in manifest['sources']:
+        catalog = source['catalogs']['trades']
+        if sha256(Path(catalog['source'])) != catalog['sha256']:
+            raise ValueError('Original trade capture integrity failure')
+        low, high = source['ready_ns'], source['end_exclusive_ns']
+        for _, _, row in rows(catalog['source']):
+            message = row.get('message', {})
+            if message.get('channel') != 'trade' or message.get('type') != 'update':
+                continue
+            times = event_times(row, 'trades')
+            bound = max((t for _, t in times), default=None)
+            if row.get('source_frame_exchange_ns') is not None:
+                bound = max(bound, row['source_frame_exchange_ns'])
+            for event, (_, stamp) in zip(message['data'], times):
+                if stamp >= low and (high is None or stamp < high):
+                    original.setdefault((event['symbol'], event['trade_id']), bound)
+    result = {}
+    for entry in manifest['shards']:
+        if not entry['path'].startswith('trades/'):
+            continue
+        path = root/entry['path']
+        if sha256(path) != entry['sha256']:
+            raise ValueError('Derived trade capture integrity failure')
+        for offset, _, row in rows(path):
+            message = row.get('message', {})
+            if message.get('channel') != 'trade' or message.get('type') != 'update':
+                continue
+            actual = max(timestamp_ns(event['timestamp']) for event in message['data'])
+            existing = row.get('source_frame_exchange_ns')
+            if existing is not None:
+                actual = max(actual, existing)
+            required = max(original[(event['symbol'], event['trade_id'])] for event in message['data'])
+            if required > actual:
+                result[f'trades:{entry["sha256"]}:{offset}'] = required
+    return result
+
+
 def range_prefix_index(entries, low, high, feed, support_max_ns=None):
     timed = [entry for entry in entries if entry['exchange_min_ns'] is not None]
     if not timed:
@@ -469,7 +550,7 @@ def range_prefix_index(entries, low, high, feed, support_max_ns=None):
     return max(candidates) if candidates else None
 
 
-def iter_range(root, start, end, feed, symbol):
+def iter_range(root, start, end, feed, symbol, warmup_start=None):
     """Yield raw envelopes plus selected data indices; replay ALL pre-roll first.
 
     Required reconstruction can span earlier shards. `active_data_indices` is
@@ -477,11 +558,13 @@ def iter_range(root, start, end, feed, symbol):
     a symbol: checksums and other symbols' book maintenance still need raw input.
     """
     root = Path(root)
+    from replay_checkpoints import checkpoint_for, resume_location, seed_records
     manifest = json.loads((root/'manifest.json').read_text())
     if not manifest['accepted'] or manifest['status'] != 'completed':
         raise ValueError('Dataset is not accepted')
-    low, high = timestamp_ns(start), timestamp_ns(end)
-    if low >= high or feed not in ('level3', 'trades') or symbol not in manifest['signature']['symbols']:
+    active_low, high = timestamp_ns(start), timestamp_ns(end)
+    low = timestamp_ns(warmup_start) if warmup_start is not None else active_low
+    if low > active_low or active_low >= high or feed not in ('level3', 'trades') or symbol not in manifest['signature']['symbols']:
         raise ValueError('Invalid range/feed/symbol')
     for segment_id, segment in enumerate(manifest['segments']):
         if segment['feed'] != feed:
@@ -495,12 +578,15 @@ def iter_range(root, start, end, feed, symbol):
         prefix_end = range_prefix_index(entries, a, b, feed, segment_support_max(manifest, segment))
         if prefix_end is None:
             continue
+        checkpoint = checkpoint_for(manifest, segment_id, a) if feed == 'level3' else None
+        resume_index, resume_offset = (resume_location(entries, checkpoint['source_end_byte'])
+                                       if checkpoint is not None else (0, 0))
         # Find the final actual observation, not merely the last intersecting
         # shard. Do not feed later records to the consumer after range end.
         final = None
         # Search backward for the final useful shard, then replay its prefix
         # once. Do not scan a multi-hour pre-roll twice just to find range end.
-        for index in range(prefix_end, -1, -1):
+        for index in range(prefix_end, resume_index-1, -1):
             if (feed == 'trades' and (entries[index]['exchange_min_ns'] is None
                     or entries[index]['exchange_min_ns'] >= b
                     or entries[index]['exchange_max_ns'] < a)):
@@ -508,26 +594,54 @@ def iter_range(root, start, end, feed, symbol):
             path = root/entries[index]['path']
             if path.stat().st_size != entries[index]['bytes'] or sha256(path) != entries[index]['sha256']:
                 raise ValueError('Shard integrity failure')
-            for offset, line, row in rows(path):
+            for offset, line, row in rows(path, resume_offset if index == resume_index else 0):
                 times = event_times(row, feed)
                 if (any(t < b for _, t in times) if feed == 'level3'
                         else any(s == symbol and a <= t < b for s, t in times)):
                     final = (index, offset)
             if final is not None:
                 break
+        if checkpoint is not None:
+            for line in seed_records(root, checkpoint, segment):
+                row = json.loads(line, parse_float=str)
+                yield {'raw': line, 'segment': segment_id, 'active_data_indices': [],
+                       'warmup_data_indices': [],
+                       'role': 'reconstruction', 'reset': row['kind'] == 'connected',
+                       'derived_checkpoint': True, 'event_id': None, 'wire_index': None,
+                       'frame_exchange_ns': None}
         if final is None:
             continue
+        segment_offset = sum(entry['bytes'] for entry in entries[:resume_index])
         for index, entry in enumerate(entries[:final[0]+1]):
+            if index < resume_index:
+                continue
             path = root/entry['path']
             if path.stat().st_size != entry['bytes'] or sha256(path) != entry['sha256']:
                 raise ValueError('Shard integrity failure')
-            for offset, line, row in rows(path):
+            for offset, line, row in rows(path, resume_offset if index == resume_index else 0):
                 if index == final[0] and offset > final[1]:
                     break
-                indices = [i for i, (s, t) in enumerate(event_times(row, feed)) if s == symbol and a <= t < b]
+                times = event_times(row, feed)
+                identity = f'{feed}:{entry["sha256"]}:{offset}'
+                frame_time = max((t for _, t in times), default=None)
+                for supplied in (row.get('source_frame_exchange_ns'),
+                                 manifest.get('frame_exchange_bounds_ns', {}).get(identity)):
+                    if supplied is not None:
+                        frame_time = supplied if frame_time is None else max(frame_time, supplied)
+                indices = [i for i, (s, t) in enumerate(times) if s == symbol and max(a, active_low) <= t < b]
+                warmup = [i for i, (s, t) in enumerate(times) if s == symbol and a <= t < min(active_low, b)]
                 yield {'raw': line, 'segment': segment_id, 'active_data_indices': indices,
-                       'role': 'observation' if indices else 'reconstruction',
-                       'reset': row['kind'] == 'connected'}
+                       'warmup_data_indices': warmup,
+                       'role': 'observation' if indices else ('feature_warmup' if warmup else 'reconstruction'),
+                       'reset': row['kind'] == 'connected', 'derived_checkpoint': False,
+                       'event_id': identity,
+                       'wire_index': segment_offset+offset,
+                       # A batched trade frame cannot arrive before its latest
+                       # constituent execution; schedule the envelope once.
+                       'frame_exchange_ns': frame_time,
+                       'frame_time_basis': ('trade_latest_execution_lower_bound' if feed == 'trades'
+                                            else 'matching_engine_message')}
+            segment_offset += entry['bytes']
 
 
 def main():

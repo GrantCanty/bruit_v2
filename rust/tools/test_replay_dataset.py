@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from replay_dataset import Shards, build, enrich_support_metadata, filter_trades, generation_exchange_bounds, iter_range
+from replay_dataset import Shards, build, enrich_support_metadata, filter_trades, find_legacy_frame_bounds, generation_exchange_bounds, iter_range, save_manifest
 from replay_catalog import index_capture, timestamp_ns
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,6 +47,60 @@ class DatasetTests(unittest.TestCase):
         result = filter_trades(line, 10**9, 2*10**9)
         self.assertIn(b'2.0000', result)
         self.assertNotIn(b'1.230000000000001', result)
+        earlier = filter_trades(line, 0, 10**9)
+        self.assertEqual(json.loads(earlier)['source_frame_exchange_ns'], 10**9)
+
+    @unittest.skipUnless(BINARY.exists(), 'build bruit first')
+    def test_trade_batch_delivery_is_not_before_its_latest_execution(self):
+        run = self.run_folder('batch', 0)
+        path = run/'raw/trades.jsonl'
+        with path.open() as source:
+            records = [json.loads(line) for line in source]
+        first = records[1]['message']['data'][0]
+        extra = dict(first, trade_id=1, timestamp='2026-12-10T12:00:00.1Z')
+        records[1]['message']['data'].append(extra)
+        records[2]['message']['data'][0]['trade_id'] = 2
+        records[3]['message']['data'][0]['trade_id'] = 3
+        path.write_text(''.join(json.dumps(row)+'\n' for row in records))
+        output = self.root/'batch-dataset'
+        build([run], output, BINARY, max_output_bytes=10**7, reserve_bytes=1024)
+        selected = [item for item in iter_range(output, '2026-12-10T12:00:00Z',
+                    '2026-12-10T12:00:00.05Z', 'trades', 'BTC/USD') if item['active_data_indices']]
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]['active_data_indices'], [0])
+        self.assertEqual(selected[0]['frame_exchange_ns'], timestamp_ns('2026-12-10T12:00:00.1Z'))
+
+    @unittest.skipUnless(BINARY.exists(), 'build bruit first')
+    def test_legacy_split_frame_availability_can_be_enriched_without_rewriting(self):
+        from replay_checkpoints import fork_dataset
+        old, new = self.run_folder('old', 0), self.run_folder('new', 1)
+        path = old/'raw/trades.jsonl'
+        with path.open() as source:
+            records = [json.loads(line) for line in source]
+        first = records[1]['message']['data'][0]
+        first.update(trade_id=999, timestamp='2026-12-10T12:00:00.9Z')
+        records[1]['message']['data'].append(dict(first, trade_id=1000,
+                                                  timestamp='2026-12-10T12:00:01.1Z'))
+        path.write_text(''.join(json.dumps(row)+'\n' for row in records))
+        def legacy_filter(*args):
+            line = filter_trades(*args)
+            if line is None:
+                return None
+            row = json.loads(line, parse_float=str)
+            row.pop('source_frame_exchange_ns', None)
+            return (json.dumps(row)+'\n').encode()
+        output = self.root/'legacy-frame'
+        with patch('replay_dataset.filter_trades', legacy_filter):
+            build([old, new], output, BINARY, max_output_bytes=10**7, reserve_bytes=1024)
+        bounds = find_legacy_frame_bounds(output)
+        self.assertEqual(list(bounds.values()), [timestamp_ns('2026-12-10T12:00:01.1Z')])
+        enriched = self.root/'enriched-frame'
+        manifest = fork_dataset(output, enriched)
+        manifest['frame_exchange_bounds_ns'] = bounds
+        save_manifest(enriched, manifest)
+        items = [item for item in iter_range(enriched, '2026-12-10T12:00:00.9Z',
+                 '2026-12-10T12:00:00.95Z', 'trades', 'BTC/USD') if item['active_data_indices']]
+        self.assertEqual(items[0]['frame_exchange_ns'], timestamp_ns('2026-12-10T12:00:01.1Z'))
 
     @unittest.skipUnless(BINARY.exists(), 'build bruit first')
     def test_overlap_exchange_ownership_and_native_reconstruction(self):
