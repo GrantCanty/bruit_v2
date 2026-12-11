@@ -365,6 +365,29 @@ and [explicit data-file configurations](https://huggingface.co/docs/hub/en/datas
 
 ## Evidence and current status
 
+### Sixth-source recovery accepted and publicly verified, 11 December
+
+- Corrected recovery completed successfully at 18:18:20 UTC (client exit 0,
+  3,165.8 s including setup). The automatic watcher saved final receipts, phase
+  logs, job/audit/public-roundtrip reports and registry locally before idle expiry.
+  Kernel was observed idle after completion; no further source was queued.
+- Source `20261209T173449Z-35c5d76c`: all 6,885,116,330 original bytes independently
+  hash verified, 97 shards, 148 native checkpoints and 11 replay segments. Independent
+  audit matched 5,980,338 BTC/USD and 7,304,561 ETH/USD L3 messages and 70,308 unique
+  selected trades. Twelve public queries yielded ten active native checks and two
+  explicit no-reconstructable-input exclusions; no gap-free claim follows.
+- Dataset revision `682f4896e452d18e6f447eba0f9d7b93f182b30c`, prefix
+  `derived/replay/v2/archive-recovery-20261211/run-20261209T173449Z-35c5d76c`,
+  manifest SHA-256 `7fc3acc4e188d4192e0798f839f61c9136521baa3e9780206cbb8f4913508d62`.
+  Evidence revision `176b8b20b3904c562c256c602d633aafb3d0a223`, sibling evidence
+  prefix. Six-job registry revision `c52f443bd98386854f2a40964c55603f36d74749`,
+  prefix `derived/replay/v2/archive-recovery-20261211/registry-step-006`; fresh
+  public read returned HTTP 200 and six jobs, with complete-archive flag false.
+- Processing receipt recorded 2,916 s before final evidence upload, below the
+  one-hour cap; working footprint about 14.47 GB. Serial upload/publication succeeded
+  without a parent conflict. The seventh source `20261210T173439Z-d5e8aa3c`, final
+  archive-wide audits and the new consumer dataset release remain pending.
+
 ### Corrected recovery worker and automatic outcome capture, 11 December
 
 - The first recovery failed at conversion setup after preparation; local client

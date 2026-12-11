@@ -7,6 +7,17 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
 
 ## Current state
 
+- **Latest result: corrected recovery succeeded.** Local exec `65725` finished
+  exit 0 at 18:18:20 UTC; automatic watcher captured final metadata under
+  `rust/validation/2026-12-11-recovery-corrected/`. Sixth source accepted and
+  published at dataset revision `682f4896e452d18e6f447eba0f9d7b93f182b30c`;
+  six-job registry `c52f443bd98386854f2a40964c55603f36d74749`, prefix
+  `derived/replay/v2/archive-recovery-20261211/registry-step-006`.
+  Fresh public registry read verified HTTP 200 / six jobs / complete=false.
+  See plan for hashes/counts. No further source was queued. Seventh source is
+  `20261210T173439Z-d5e8aa3c`; it and global audits/new dataset release remain open.
+  The prior active-worker bullets below are historical, not running status.
+
 - **Latest corrected recovery:** first recovery stopped during conversion setup
   (missing `jobs/` parent), and its environment later retired. Fix `02607d6` adds
   the parent and a real native worker regression; 134 local tool tests pass.
