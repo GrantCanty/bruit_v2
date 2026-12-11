@@ -114,10 +114,29 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 
 ## Evidence and current status
 
-- Planning branch created from main; implementation has not started at this entry.
+- Planning branch created from main; plan committed as `a2ecc44`.
+- Initial primitive: `rust/tools/replay_catalog.py` hashes/indexes a single local
+  capture into sparse byte blocks, exact integer-nanosecond exchange ranges,
+  receipt ranges, generation boundaries and original snapshot locations. Candidate
+  block lookup is implemented; exact range loading, overlap selection, sharding,
+  derived checkpoints and publication are still unchecked work above.
+- Five focused tests pass locally and on Kaggle. A bounded remote pilot indexed
+  37,759 L3 records (16,776,965 bytes) and 53,563 trade-capture records (16,777,050
+  bytes) from `runs/20261210T113444Z-5dee216b`, HF revision
+  `b934987a0469a9e766da08f025fc955b9660d4a5`. Both extracts had explicitly synthetic
+  prefix closes. Hashes describe extracts only, not complete source verification.
+  No raw data was downloaded locally. This was indexing, not native CRC replay.
+- All 83 existing/new Python tool tests passed locally; `git diff --check` passed.
+  No Rust book behavior changed, and the workspace Rust checks were not rerun.
+- Dedicated Kaggle session `381051050` was cancelled; endpoint retirement was
+  confirmed by HTTP 404. The production collector was left unchanged.
+- Kaggle working filesystem reported 20,957,446,144 bytes total. Pilot input
+  allowance was 64 MiB with 512 MiB free-space reserve, on a dedicated CPU session.
+- Next: implement authoritative source selection and range/reconstruction plans
+  against this index, preserving gaps before publishing any cleaned dataset.
 - Existing stitcher is a receipt-time materializer, not the new shard loader.
-- No Kaggle pilot, HF publication, simulator validation or latency benchmark has
-  been performed for this milestone yet.
+- No cleaned-dataset acceptance, HF publication, reconciliation experiment,
+  simulator validation or latency benchmark has been performed yet.
 - Large evidence belongs under ignored `rust/validation/` or HF, not source Git.
 
 Related scope: [future research roadmap](future_research_plan.md),

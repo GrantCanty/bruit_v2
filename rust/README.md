@@ -934,6 +934,32 @@ bounded; very long runs must be segmented when the requested trace would exceed
 the client's one-million-sample capacity. Failures are retained, never silently
 restarted. Captures grow with activity, so size storage from a short pilot.
 
+### Sparse exchange-time capture index
+
+`tools/replay_catalog.py` is the first dataset-builder primitive. With Python
+3.11+, index one local immutable capture without copying its records:
+
+```sh
+python3 rust/tools/replay_catalog.py /path/to/raw/level3.jsonl \
+  --feed level3 --output /path/to/new-level3-index.json --block-mib 8
+```
+
+Use `--feed trades` for public trades. The index hashes all source bytes, records
+bounded byte-block exchange/receipt ranges and generation/snapshot locations.
+It uses L3 **message** timestamps, not order-priority timestamps, and individual
+trade timestamps. Nanoseconds are integer values; wire decimals are never
+converted to floats or rewritten. Blocks may include several symbols and times;
+`select_blocks` returns candidate blocks, not exactly filtered observations.
+No assumption of monotonic exchange time is required for block selection.
+
+This is **not** a stitched dataset or a replay validator. It does not certify
+CRC, coverage, snapshot readiness, cross-feed ordering or original freshness.
+A range reader must filter individual events and reconstruct from snapshots.
+Sources must have complete connection lifecycles; interrupted captures require
+separate recovery. Records are limited to 16 MiB; blocks can exceed their target
+by one bounded record. Memory holds the compact index, not full capture contents;
+metadata grows with blocks/generations/snapshots. Output refuses overwrite.
+
 ### Stitch saved L3 and trade runs without overlapping receipt windows
 
 `tools/stitch_l3.py` creates **derived**, strictly replayed captures from saved
