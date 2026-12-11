@@ -23,6 +23,11 @@ The kernel implements:
 - Exact Decimal accounting, explicit maker/taker fee scenarios, cash/inventory
   reservations, no leverage and configurable order/event/ledger limits.
 - Separate exchange-truth diagnostics and strategy-visible notifications.
+- Separate client balances/reservations: fills update client funds only when
+  received, and cancellations release only acknowledged cancelled quantity.
+  A cancel ack arriving before older fill reports retains funding for those
+  unreported executions. Duplicate reports are idempotent; conflicting identities
+  fail closed.
 - New-risk freshness checks without automatically cancelling existing exposure.
   Missing/ambiguous market history censors exposed outcomes and blocks new risk;
   it does not invent fills, cancel orders at the exchange or freeze the market.
@@ -99,6 +104,8 @@ exchange-truth diagnostics were already received. The order clock schedules clie
 computation completion, then outward travel and exchange processing; account/risk
 reservation begins when the client sends the order. Acks and fill reports use
 independent inbound stages sampled at their actual simulated exchange times.
+Client risk uses `client_cash`, `client_inventory` and `client_reserved()`;
+`cash`, `inventory` and `reserved()` are exchange-truth/commitment diagnostics.
 
 Run from the repository root:
 

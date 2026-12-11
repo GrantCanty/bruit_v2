@@ -170,6 +170,68 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(sim.orders['ours'].status, 'censored')
         self.assertEqual(sim.inventory, Decimal(10))
 
+    def test_cancel_does_not_free_client_funds_before_ack(self):
+        sim = self.simulator(cash='99')
+        sim.send_order('first', 'buy', '99', '1', 0, 100)
+        sim.advance(0)
+        sim.send_cancel('first', 10)
+        sim.advance(10)
+        self.assertEqual(sim.reserved(), (0, 0))
+        self.assertEqual(sim.client_reserved(), (Decimal(99), 0))
+        with self.assertRaisesRegex(ValueError, 'funds'):
+            sim.send_order('too-early', 'buy', '99', '1', 0, 0)
+        sim.advance(110)
+        self.assertEqual(sim.client_reserved(), (0, 0))
+        sim.send_order('later', 'buy', '99', '1', 0, 0)
+
+    def test_unreported_sell_proceeds_are_not_spendable(self):
+        sim = self.simulator(cash='0', inventory='1')
+        sim.send_order('sell', 'sell', '99', '1', 0, 100)
+        sim.advance(0)
+        self.assertEqual(sim.cash, Decimal(99))
+        self.assertEqual(sim.client_cash, Decimal(0))
+        with self.assertRaisesRegex(ValueError, 'funds'):
+            sim.send_order('too-early', 'buy', '99', '1', 0, 0)
+        sim.advance(100)
+        self.assertEqual(sim.client_cash, Decimal(99))
+        sim.send_order('later', 'buy', '99', '1', 0, 0)
+
+    def test_cancel_ack_before_fill_retains_unreported_execution_reserve(self):
+        from research.latency import Clock, Distribution, Profile, STAGES
+        stages = {stage: Distribution() for stage in STAGES}
+        stages.update(ack_in=Distribution(10), fill_in=Distribution(100))
+        clock = Clock(Profile('reordered-reports', stages), 1)
+        sim = Simulator('1000', '1', '0', '0', '1', clock=clock)
+        sim.seed_book([dict(id='bid', side='buy', price='99', quantity='1'),
+                       dict(id='ask', side='sell', price='101', quantity='1')])
+        sim.send_order('ours', 'buy', '99', '1', 0, 0)
+        sim.advance(0)
+        sim.send_cancel('ours', 20)
+        self.trade(sim, 10, '1.4')
+        sim.advance(30)
+        self.assertEqual(sim.orders['ours'].status, 'cancelled')
+        self.assertEqual(sim.client_reserved(), (Decimal('39.6'), 0))
+        self.assertEqual(sim.client_inventory, Decimal(1))
+        sim.advance(110)
+        self.assertEqual(sim.client_reserved(), (0, 0))
+        self.assertEqual(sim.client_inventory, Decimal('1.4'))
+        self.assertEqual(sim.client_cash, sim.cash)
+
+    def test_delivered_fill_deduplication_and_conflict_detection(self):
+        sim = self.simulator()
+        sim.send_order('ours', 'buy', '101', '0.5', 0, 0)
+        sim.advance(0)
+        fill = dict(next(n for n in sim.notifications if n['kind_report'] == 'fill'))
+        fill.pop('received_ns')
+        previous = sim.client_inventory
+        sim.schedule(1, 'report', **fill)
+        sim.advance(1)
+        self.assertEqual(sim.client_inventory, previous)
+        fill['quantity'] = '0.25'
+        sim.schedule(2, 'report', **fill)
+        with self.assertRaisesRegex(ValueError, 'Conflicting'):
+            sim.advance(2)
+
 
 if __name__ == '__main__':
     unittest.main()

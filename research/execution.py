@@ -70,6 +70,7 @@ class Simulator:
     def __init__(self, cash, inventory, maker_fee_bps, taker_fee_bps,
                  max_order_quantity, max_events=1_000_000, max_orders=10000, clock=None):
         self.cash, self.inventory = decimal(cash), decimal(inventory)
+        self.client_cash, self.client_inventory = self.cash, self.inventory
         self.maker_fee, self.taker_fee = decimal(maker_fee_bps)/10000, decimal(taker_fee_bps)/10000
         self.max_order_quantity = decimal(max_order_quantity)
         if min(self.cash, self.inventory) < 0 or self.max_order_quantity <= 0:
@@ -84,6 +85,9 @@ class Simulator:
         self.sequence = 0
         self.processed = 0
         self.orders = {}
+        self.client_orders = {}
+        self.client_seen_reports = {}
+        self.client_fees = Decimal(0)
         self.book = {'buy': {}, 'sell': {}}
         self.external = {}
         self.market_ids = set()
@@ -110,13 +114,14 @@ class Simulator:
         self.ledger.append(dict(time_ns=self.now, kind=kind, **fields))
 
     def _report(self, order, kind, **fields):
-        count = self.report_counts.get(order.id, 0)
-        self.report_counts[order.id] = count+1
+        key = (order.id, kind)
+        count = self.report_counts.get(key, 0)
+        self.report_counts[key] = count+1
         delay = order.report_delay_ns
         if self.clock is not None:
             delay = self.clock.sample('fill_in' if kind == 'fill' else 'ack_in',
                                       f'{order.id}:{kind}:{count}', self.now)
-        self.schedule(self.now+delay, 'report', order_id=order.id,
+        self.schedule(self.now+delay, 'report', order_id=order.id, report_id=f'{order.id}:{kind}:{count}',
                       kind_report=kind, exchange_ns=self.now, **fields)
 
     @exact
@@ -172,6 +177,22 @@ class Simulator:
         return cash, inventory
 
     @exact
+    def client_reserved(self):
+        """Keep unreported executions reserved even after a terminal ack."""
+        cash = inventory = Decimal(0)
+        rate = 1+max(Decimal(0), self.maker_fee, self.taker_fee)
+        for id, known in self.client_orders.items():
+            order = self.orders[id]
+            quantity = order.quantity-known['filled']-known['cancelled']
+            if quantity < 0:
+                raise ValueError('Client reservation invariant failed')
+            if order.side == 'buy':
+                cash += quantity*order.price*rate
+            else:
+                inventory += quantity
+        return cash, inventory
+
+    @exact
     def send_order(self, id, side, price, quantity, outbound_ns, report_ns,
                    post_only=False, ioc=False):
         price, quantity = decimal(price), decimal(quantity)
@@ -182,14 +203,15 @@ class Simulator:
             raise ValueError('Nonnegative integer delays required')
         if not self.strategy_fresh or not self.account_certain or not self.market_valid:
             raise RiskRejection('New risk blocked by freshness/coverage/account uncertainty')
-        reserved_cash, reserved_inventory = self.reserved()
+        reserved_cash, reserved_inventory = self.client_reserved()
         required = quantity*price*(1+max(Decimal(0), self.maker_fee, self.taker_fee))
-        if ((side == 'buy' and self.cash-reserved_cash < required)
-                or (side == 'sell' and self.inventory-reserved_inventory < quantity)):
+        if ((side == 'buy' and self.client_cash-reserved_cash < required)
+                or (side == 'sell' and self.client_inventory-reserved_inventory < quantity)):
             raise RiskRejection('Insufficient available funds/inventory')
         order = Order(id, side, price, quantity, quantity, post_only=post_only,
                       ioc=ioc, report_delay_ns=report_ns)
         self.orders[id] = order
+        self.client_orders[id] = {'filled': Decimal(0), 'cancelled': Decimal(0)}
         self.schedule(self.now+outbound_ns, 'accept', id=id)
         self._record('submitted', order_id=id)
 
@@ -322,6 +344,47 @@ class Simulator:
                 self.account_certain = False
         self._record('censored_interval', reason=reason)
 
+    def _notify(self, payload):
+        if len(self.notifications) >= self.max_events:
+            raise ValueError('Notification budget reached')
+        self.notifications.append(dict(received_ns=self.now, **payload))
+
+    def _receive_report(self, payload):
+        identity = payload['report_id']
+        if identity in self.client_seen_reports:
+            if self.client_seen_reports[identity] != payload:
+                raise ValueError('Conflicting execution report identity')
+            return
+        if len(self.client_seen_reports) >= self.max_events:
+            raise ValueError('Client report budget reached')
+        self.client_seen_reports[identity] = dict(payload)
+        order = self.orders[payload['order_id']]
+        known = self.client_orders[order.id]
+        kind = payload['kind_report']
+        if kind == 'fill':
+            quantity, price = decimal(payload['quantity']), decimal(payload['price'])
+            # Fees are derived exact products, not restricted to wire scale 28.
+            fee = Decimal(payload['fee'])
+            if not fee.is_finite() or quantity <= 0:
+                raise ValueError('Invalid delivered execution report')
+            known['filled'] += quantity
+            if order.side == 'buy':
+                self.client_cash -= quantity*price+fee
+                self.client_inventory += quantity
+            else:
+                self.client_cash += quantity*price-fee
+                self.client_inventory -= quantity
+            self.client_fees += fee
+        elif kind == 'post_only_rejected':
+            known['cancelled'] = order.quantity
+        elif kind == 'cancelled' or (kind == 'accepted' and payload['status'] == 'cancelled'):
+            # A cancel ack may precede older fill reports. Release only confirmed
+            # cancelled quantity; retain funding for executions not yet received.
+            known['cancelled'] = max(known['cancelled'], decimal(payload['remaining']))
+        if known['filled']+known['cancelled'] > order.quantity:
+            raise ValueError('Delivered order quantities exceed submitted quantity')
+        self._notify(payload)
+
     def _scope_exit(self, side, price):
         price = decimal(price)
         if side not in self.book:
@@ -354,10 +417,10 @@ class Simulator:
                     self._report(order, 'cancelled', remaining=str(order.remaining))
                 else:
                     self._report(order, 'cancel_outcome_censored' if order.status == 'censored' else 'cancel_rejected')
-            elif kind in ('report', 'market_delivery'):
-                if len(self.notifications) >= self.max_events:
-                    raise ValueError('Notification budget reached')
-                self.notifications.append(dict(received_ns=self.now, **payload))
+            elif kind == 'report':
+                self._receive_report(payload)
+            elif kind == 'market_delivery':
+                self._notify(payload)
             elif kind == 'add':
                 self._add_external(**payload)
             elif kind == 'cancel_external':
@@ -373,6 +436,8 @@ class Simulator:
                     self.send_order(**payload)
                 except RiskRejection as error:
                     self._record('client_risk_rejection', order_id=payload['id'], reason=str(error))
+                    self._notify({'order_id': payload['id'], 'kind_report': 'client_risk_rejection',
+                                  'exchange_ns': None, 'reason': str(error)})
             elif kind == 'client_cancel':
                 self.send_cancel(**payload)
         self.now = until
