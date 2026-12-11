@@ -6,21 +6,28 @@ It neither stitches sessions nor declares a reconnect gap recovered.
 """
 import argparse
 from datetime import datetime, timezone
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
 import re
 
 STAMP = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z\Z')
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+@lru_cache(maxsize=4096)
+def whole_second_ns(value):
+    instant = datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+    delta = instant - EPOCH
+    return (delta.days * 86400 + delta.seconds) * 10**9
 
 
 def timestamp_ns(value):
     match = STAMP.fullmatch(value)
     if not match:
         raise ValueError(f'Expected UTC RFC3339 timestamp: {value!r}')
-    instant = datetime.strptime(match[1], '%Y-%m-%dT%H:%M:%S').replace(tzinfo=timezone.utc)
-    delta = instant - datetime(1970, 1, 1, tzinfo=timezone.utc)
-    return (delta.days * 86400 + delta.seconds) * 10**9 + int((match[2] or '').ljust(9, '0'))
+    return whole_second_ns(match[1]) + int((match[2] or '').ljust(9, '0'))
 
 
 def event_times(row, feed):

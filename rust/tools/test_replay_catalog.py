@@ -22,8 +22,12 @@ class CatalogTests(unittest.TestCase):
     def test_exact_nanoseconds(self):
         self.assertEqual(timestamp_ns('1970-01-01T00:00:00.000000001Z'), 1)
         self.assertEqual(timestamp_ns('1970-01-01T00:00:01Z'), 10**9)
+        self.assertEqual(timestamp_ns('1969-12-31T23:59:59.999999999Z'), -1)
+        self.assertEqual(timestamp_ns('2026-12-10T11:37:14.644157632Z'), 1796902634644157632)
         with self.assertRaises(ValueError):
             timestamp_ns('2026-01-01T00:00:00.0000000001Z')
+        with self.assertRaises(ValueError):
+            timestamp_ns('2026-02-29T00:00:00Z')
 
     def test_l3_message_time_not_order_priority(self):
         self.write(dict(channel='level3', type='snapshot', data=[dict(

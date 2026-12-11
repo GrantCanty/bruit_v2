@@ -2,7 +2,7 @@
 use crate::book::{self, Error, Kind, Quote};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +73,7 @@ pub struct OrderBook {
     bids: Levels,
     asks: Levels,
     index: HashMap<String, (Side, Decimal)>,
+    last_event_at: Option<DateTime<Utc>>,
 }
 impl OrderBook {
     pub fn new(symbol: impl Into<String>, depth: usize) -> Result<Self, Error> {
@@ -86,6 +87,7 @@ impl OrderBook {
             bids: BTreeMap::new(),
             asks: BTreeMap::new(),
             index: HashMap::new(),
+            last_event_at: None,
         })
     }
     pub fn is_valid(&self) -> bool {
@@ -96,9 +98,92 @@ impl OrderBook {
         self.bids.clear();
         self.asks.clear();
         self.index.clear();
+        self.last_event_at = None;
     }
     pub fn order_count(&self) -> usize {
         if self.valid { self.index.len() } else { 0 }
+    }
+    /// A derived snapshot of the last CRC-accepted state, never an original
+    /// exchange snapshot. Numeric scales, full depth and queue order survive.
+    /// Restore/re-serialize verifies all levels, beyond the top-10 CRC coverage.
+    /// Callers must retain source identity/byte position and image hash separately.
+    pub fn checkpoint_json(&self) -> Result<String, Error> {
+        let image = self.checkpoint_wire()?;
+        let mut restored = Self::new(&self.symbol, self.depth)?;
+        restored.process(image.as_bytes())?;
+        if restored.checkpoint_wire()? != image {
+            return Err(Error::Decode(
+                "derived checkpoint changed full book state during restore".into(),
+            ));
+        }
+        Ok(image)
+    }
+    fn checkpoint_wire(&self) -> Result<String, Error> {
+        if !self.valid {
+            return Err(Error::NeedsSnapshot);
+        }
+        #[derive(Serialize)]
+        struct ImageOrder<'a> {
+            order_id: &'a str,
+            limit_price: Box<serde_json::value::RawValue>,
+            order_qty: Box<serde_json::value::RawValue>,
+            timestamp: DateTime<Utc>,
+        }
+        #[derive(Serialize)]
+        struct ImageEvent<'a> {
+            symbol: &'a str,
+            timestamp: DateTime<Utc>,
+            checksum: u32,
+            bids: Vec<ImageOrder<'a>>,
+            asks: Vec<ImageOrder<'a>>,
+        }
+        #[derive(Serialize)]
+        struct Image<'a> {
+            channel: &'static str,
+            #[serde(rename = "type")]
+            kind: &'static str,
+            bruit_derived_checkpoint: bool,
+            depth: usize,
+            data: [ImageEvent<'a>; 1],
+        }
+        fn orders(levels: &Levels, descending: bool) -> Result<Vec<ImageOrder<'_>>, Error> {
+            let mut prices: Vec<_> = levels.iter().collect();
+            if descending {
+                prices.reverse();
+            }
+            prices
+                .into_iter()
+                .flat_map(|(_, orders)| orders)
+                .map(|order| {
+                    Ok(ImageOrder {
+                        order_id: &order.id,
+                        limit_price: serde_json::value::RawValue::from_string(
+                            order.price.to_string(),
+                        )
+                        .map_err(|error| Error::Decode(error.to_string()))?,
+                        order_qty: serde_json::value::RawValue::from_string(
+                            order.quantity.to_string(),
+                        )
+                        .map_err(|error| Error::Decode(error.to_string()))?,
+                        timestamp: order.priority_at,
+                    })
+                })
+                .collect()
+        }
+        let image = Image {
+            channel: "level3",
+            kind: "snapshot",
+            bruit_derived_checkpoint: true,
+            depth: self.depth,
+            data: [ImageEvent {
+                symbol: &self.symbol,
+                timestamp: self.last_event_at.ok_or(Error::NeedsSnapshot)?,
+                checksum: self.checksum(),
+                bids: orders(&self.bids, true)?,
+                asks: orders(&self.asks, false)?,
+            }],
+        };
+        serde_json::to_string(&image).map_err(|error| Error::Decode(error.to_string()))
     }
     pub fn orders(&self, side: Side, price: Decimal) -> Option<&[Order]> {
         if !self.valid {
@@ -218,6 +303,7 @@ impl OrderBook {
             });
         }
         self.valid = true;
+        self.last_event_at = Some(event.timestamp);
         Ok(())
     }
     fn update(&mut self, side: Side, wire: WireOrder, snapshot: bool) -> Result<(), Error> {
@@ -320,6 +406,67 @@ impl OrderBook {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn checkpoint_roundtrips_deep_levels_and_wire_scales() {
+        let mut book = OrderBook::new("BTC/USD", 100).unwrap();
+        book.process(include_bytes!("../../../fixtures/l3_snapshot.json"))
+            .unwrap();
+        let update = format!(
+            r#"{{"channel":"level3","type":"update","data":[{{"symbol":"BTC/USD","timestamp":"2026-12-11T00:00:00.123456789Z","checksum":{},"asks":[{{"event":"add","order_id":"deep-checkpoint-order","limit_price":1000000.0000,"order_qty":0.12340000,"timestamp":"2026-12-11T00:00:00.123456789Z"}}]}}]}}"#,
+            book.checksum()
+        );
+        book.process(update.as_bytes()).unwrap();
+        assert!(book.asks.len() > 10);
+        let image = book.checkpoint_json().unwrap();
+        assert!(image.contains("\"bruit_derived_checkpoint\":true"));
+        assert!(image.contains("\"limit_price\":1000000.0000,\"order_qty\":0.12340000"));
+        let mut restored = OrderBook::new("BTC/USD", 100).unwrap();
+        restored.process(image.as_bytes()).unwrap();
+        assert_eq!(restored.checkpoint_json().unwrap(), image);
+        assert_eq!(restored.order_count(), book.order_count());
+        assert_eq!(restored.last_event_at, book.last_event_at);
+        assert_eq!(
+            restored.queue_ahead("deep-checkpoint-order"),
+            Some((0, Decimal::ZERO))
+        );
+    }
+    #[test]
+    fn checkpoint_preserves_captured_priority_changes_and_future_replay() {
+        for fixture in [
+            include_str!("../../../fixtures/l3_quantity_increase.jsonl"),
+            include_str!("../../../fixtures/l3_same_quantity_repriority.jsonl"),
+        ] {
+            let mut original = OrderBook::new("BTC/USD", 100).unwrap();
+            let mut resumed = OrderBook::new("BTC/USD", 100).unwrap();
+            for line in fixture.lines() {
+                original.process(line.as_bytes()).unwrap();
+                if resumed.is_valid() {
+                    resumed.process(line.as_bytes()).unwrap();
+                } else {
+                    resumed
+                        .process(original.checkpoint_json().unwrap().as_bytes())
+                        .unwrap();
+                }
+                assert_eq!(
+                    original.checkpoint_json().unwrap(),
+                    resumed.checkpoint_json().unwrap()
+                );
+            }
+        }
+    }
+    #[test]
+    fn invalid_book_cannot_export_checkpoint() {
+        let mut book = OrderBook::new("BTC/USD", 100).unwrap();
+        assert!(matches!(book.checkpoint_json(), Err(Error::NeedsSnapshot)));
+        book.process(include_bytes!("../../../fixtures/l3_snapshot.json"))
+            .unwrap();
+        let saved = book.checkpoint_json().unwrap();
+        assert!(book.process(b"{}").is_err());
+        assert!(matches!(book.checkpoint_json(), Err(Error::NeedsSnapshot)));
+        let mut restored = OrderBook::new("BTC/USD", 100).unwrap();
+        restored.process(saved.as_bytes()).unwrap();
+        assert!(restored.is_valid());
+    }
     fn decimal(s: &str) -> Decimal {
         Decimal::from_str_exact(s).unwrap()
     }

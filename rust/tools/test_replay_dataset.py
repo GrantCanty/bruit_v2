@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from replay_dataset import Shards, build, filter_trades, iter_range
+from replay_dataset import Shards, build, enrich_support_metadata, filter_trades, generation_exchange_bounds, iter_range
+from replay_catalog import index_capture, timestamp_ns
 
 ROOT = Path(__file__).resolve().parents[2]
 BINARY = Path(os.environ.get('BRUIT_TEST_BINARY', ROOT/'rust/target/debug/bruit'))
@@ -110,6 +111,39 @@ class DatasetTests(unittest.TestCase):
                          reserve_bytes=1024, resume=True)
         self.assertTrue(manifest['accepted'])
         self.assertTrue((output/'level3/000000.jsonl').read_bytes().startswith(prefix))
+
+    @unittest.skipUnless(BINARY.exists(), 'build bruit first')
+    def test_legacy_support_enrichment_and_generation_edges(self):
+        run = self.run_folder('run', 0)
+        later = self.run_folder('later', 3)
+        for feed in ('level3', 'trades'):
+            path = run/f'raw/{feed}.jsonl'
+            with path.open('a') as output, (later/f'raw/{feed}.jsonl').open() as source:
+                for line in source:
+                    row = json.loads(line)
+                    row['generation'] = 2
+                    row['received_ms'] += 100
+                    output.write(json.dumps(row)+'\n')
+        catalog = index_capture(run/'raw/level3.jsonl', 'level3', block_bytes=10**7)
+        # A single block spans both generations; never borrow later support.
+        for index, generation in enumerate(catalog['generations']):
+            self.assertEqual(generation_exchange_bounds(catalog, generation),
+                             (timestamp_ns(f'2026-12-10T12:00:0{index*3}Z'),
+                              timestamp_ns(f'2026-12-10T12:00:0{index*3+2}Z')))
+        output = self.root/'legacy'
+        manifest = build([run], output, BINARY, max_output_bytes=10**7, reserve_bytes=1024)
+        for segment in manifest['segments']:
+            segment.pop('observed_support_max_ns')
+        for source in manifest['sources']:
+            for source_catalog in source['catalogs'].values():
+                for generation in source_catalog['generations']:
+                    generation.pop('exchange_min_ns')
+                    generation.pop('exchange_max_ns')
+        (output/'manifest.json').write_text(json.dumps(manifest))
+        enriched = enrich_support_metadata(output)
+        self.assertTrue(all('observed_support_max_ns' in s for s in enriched['segments']))
+        self.assertFalse(enriched['metadata_revision']['raw_shards_changed'])
+        self.assertEqual(len(list(output.glob('manifest.before-support-*.json'))), 1)
 
 
 if __name__ == '__main__':
