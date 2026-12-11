@@ -28,7 +28,7 @@ def audit(registry,root,budget,*,max_trades=2_000_000,max_seconds=900):
         raise ValueError('New audit paths required; retain earlier evidence')
     started=time.monotonic();count=0
     result=dict(schema_version=1,accepted=False,status='running',jobs=[],trades=0,
-        registry_sha256=hashlib.sha256(json.dumps(registry,sort_keys=True,separators=(',',':')).encode()).hexdigest(),
+        registry_canonical_sha256=hashlib.sha256(json.dumps(registry,sort_keys=True,separators=(',',':')).encode()).hexdigest(),
         scope='Global selected trade identity/ownership audit; no native fill or continuity claim',
         limits=dict(max_trades=max_trades,max_seconds=max_seconds,sqlite_bytes=256*1024**2))
     save(root/'trade-audit.json',result)
