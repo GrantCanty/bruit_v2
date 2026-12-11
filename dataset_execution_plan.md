@@ -319,6 +319,22 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
   independent original-to-derived wire audit, immutable publication, object identity
   verification and public native range tests within one invocation. Original runs
   remain unchanged. The expired attempt is retained as operational negative evidence.
+- Controller milestone: `e54d9b0` adds sequential preparation, deterministic
+  whole/generation partition selection, conversion, independent audit, immutable
+  publication, object identity checks, native public range checks and registry
+  updates. Verified published task-owned copies may then be released with receipts;
+  failed attempts are retained. The complete sequence runs in one remote invocation
+  and stops at 18,000 seconds or an earlier phase/resource failure.
+  See [the conversion protocol](research/archive_conversion_protocol.md).
+- Current local checks: 122 tool tests and 80 research tests pass; the new native
+  end-to-end fixture covers audit, publication identity, public range replay,
+  registry identities and guarded scratch release. Global cache accounting now
+  spans versions; public validation reads share the persistent download budget.
+  This software status does not replace the pending real-data publication gate.
+- Fresh owned CPU session `381233825` is running the controller. It will save
+  immutable evidence after each completed interval before proceeding to the next,
+  retaining the expired attempt separately. No production collector or real order
+  path is involved.
 
 ### Historical execution bridge and broader evaluation, 11 December
 
