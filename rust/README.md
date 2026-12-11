@@ -960,6 +960,38 @@ separate recovery. Records are limited to 16 MiB; blocks can exceed their target
 by one bounded record. Memory holds the compact index, not full capture contents;
 metadata grows with blocks/generations/snapshots. Output refuses overwrite.
 
+### Native derived checkpoint exporter
+
+The core book can export a distinct derived snapshot of its last CRC-accepted
+state with `OrderBook::checkpoint_json()`. It retains numeric scales, every
+subscribed level, IDs and queue priority. Export restores and re-serializes the
+image, comparing the entire book beyond the top-10 CRC. Invalid books cannot
+export checkpoints. This does not turn a derived image into an exchange snapshot.
+
+```sh
+cargo build --locked --release --manifest-path rust/Cargo.toml \
+  -p bruit-core --example l3_checkpoints
+rust/target/release/examples/l3_checkpoints 100 100000 1000000 268435456 \
+  < /path/to/raw/level3.jsonl > /path/to/new-checkpoints.partial.jsonl
+```
+
+Arguments are depth, source-record interval, total visible-order limit and output
+byte limit. The default interval is 100,000 records, order limit 1,000,000 and
+checkpoint output limit 256 MiB. Input/output records are capped at 16 MiB. Retain
+partial evidence on failure; only successful complete source validation accepts
+the artifact. Disk/free-space limits for inputs/builds remain the caller's job.
+
+Each JSONL checkpoint records the original generation, applied source record,
+exclusive resume byte position, receipt wall time, connection-relative monotonic
+offset and raw derived snapshot. Images sharing a resume position form one point;
+check that all required symbols are present. Preserve the immutable source hash
+and schema/configuration alongside it. Do not copy offsets to a rewritten file.
+
+For resume, seed the required images without counting them as market observations,
+then apply every original record starting at `source_end_byte`. A strategy's
+lookback and latency warm-up can require an earlier checkpoint than book state
+alone. This exporter is not yet integrated into automatic shard range loading.
+
 ### Sharded exchange-time replay dataset
 
 Build derived JSONL shards from local saved run folders, without modifying them:
