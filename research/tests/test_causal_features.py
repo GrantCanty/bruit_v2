@@ -7,7 +7,7 @@ BOOK=[['buy','bid','99','3',0,0],['sell','ask','101','1',0,0]]
 
 
 def notice(at,*,exchange=None,reset=False,identity=None):
-    return dict(received_ns=at,exchange_ns=at if exchange is None else exchange,
+    return dict(symbol='BTC/USD',received_ns=at,exchange_ns=at if exchange is None else exchange,
                 generation=2,reset=reset,event_id=identity or f'l3:{at}')
 
 
@@ -19,6 +19,11 @@ def trades(at,*,bound=None,identity=None):
 
 
 class CausalFeatureTests(unittest.TestCase):
+    def test_book_instrument_mismatch_fails_terminally(self):
+        grid=self.grid();wrong=dict(notice(0),symbol='ETH/USD')
+        with self.assertRaisesRegex(ValueError,'instrument'):grid.on_book(wrong,BOOK)
+        with self.assertRaisesRegex(ValueError,'previously failed'):grid.on_book(notice(1),BOOK)
+
     def grid(self,*,freshness=100,warmup=0,lookback=10,start=0,end=100):
         return CausalGrid(Schema(10,freshness,warmup,lookback),dataset_id='fixture',scenario_id='idealized',
             epoch='source:l3g2:tradeg7',symbol='BTC/USD',book_generation=2,trade_generation=7,

@@ -121,8 +121,9 @@ class CausalGrid:
     @fail_closed
     def on_book(self,notice,projection):
         at=notice['received_ns'];self._before(at,notice['event_id'])
-        if notice['generation']!=self.book_generation or type(notice['exchange_ns']) is not int or not 0<=notice['exchange_ns']<=at:
-            raise ValueError('Wrong book generation or noncausal clock')
+        if (notice.get('symbol')!=self.symbol or notice['generation']!=self.book_generation
+                or type(notice['exchange_ns']) is not int or not 0<=notice['exchange_ns']<=at):
+            raise ValueError('Wrong book instrument/generation or noncausal clock')
         values=book_features(projection,self.schema.depth_levels)
         if notice['reset']:
             self.continuity+=1;self.valid=False;self.valid_since=None
