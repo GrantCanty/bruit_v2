@@ -161,10 +161,28 @@ strategy; a checkpoint cannot recreate its prehistory. Observed mode requires an
 explicit receipt-to-simulation clock mapping. Independent segments must use
 separate replay epochs; disconnects require an explicit boundary policy.
 
-The full native market-to-hypothetical-execution bridge remains open: trade
-matching, uncertain reductions, small-order counterfactuals and depth exits must
-be resolved or censored before calling the execution kernel. A mirrored book or
-reproducible delayed playback does not validate historical hypothetical fills.
+`historical_execution.HistoricalExecution` now joins native truth, a separate
+counterfactual queue, delayed L3/trade observations and client/exchange accounts.
+Its conservative default censors exposed orders at unresolved reductions/depth
+exits and blocks further risk after shadow divergence. It never restores consumed
+historical liquidity, forces exposed orders through a reset or liquidates at a
+future boundary price. Explicit freshness, feature warm-up, epoch end and a
+per-order delivered-depth fraction are mandatory. Strategy callbacks receive
+copied delivered observations and client accounting only, and return bounded
+submit/cancel action lists. Zero-delay actions remain after their triggering
+observation; same-time native truth precedes kernel actions/reports, then L3 and
+trade observations. Trade observations do not renew book freshness.
+
+Optional `attribution_scenarios.frame_scenarios` provides separately declared
+isolated/balanced candidate assumptions. Runtime rejects incomplete-frame,
+non-FIFO, repriority, multi-edit and depth-exit explanations. Conditional flow is
+applied once, without reapplying its L3 reduction. Volume diverted to our passive
+order creates shadow divergence and censors subsequent outcomes. These assumptions
+do not establish maker identities; the guaranteed passive-execution lower bound
+remains zero. See [the conservative pilot protocol](bridge_pilot_protocol.md) and
+[conditional sensitivity protocol](attribution_sensitivity_protocol.md). The
+conservative 75-case remote pilot passed; current evidence is tracked in the plan.
+Historical passive-fill accuracy and market impact remain unvalidated.
 
 ## Instrument and fee scenarios
 
@@ -181,6 +199,14 @@ agree with the accounting values and instrument identity. `configuration()`
 retains both manifests and identifies unfiltered synthetic use when rules are
 absent. Production acceptance checks and actual account fee validation are
 separate requirements.
+
+`python3 -m research.venue_metadata --output /tmp/bruit-rules-new` retrieves a
+bounded public BTC/USD and ETH/USD spot-rule snapshot with exact decimals, raw
+response SHA-256 and retrieval time. It does not read credentials or call an
+account/trading endpoint. Public rules at retrieval do not establish historical
+effective rules or an account's actual fee tier, discounts or regional access.
+The 11 December public snapshot fixture has provenance in
+[the rule evidence](venue_rules_20261211.md).
 
 For repeated book-only scenarios, `market_replay.compact_reconstruction` can
 collapse a fully validated reconstruction-only prefix into ephemeral initial
