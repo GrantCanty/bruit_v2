@@ -188,3 +188,26 @@ all subsequent raw event identities, but does not reconstruct outstanding delaye
 arrivals or earlier feature history. Declare bootstrap availability explicitly;
 this is not a new exchange snapshot or a persisted native checkpoint. Validate
 raw pre-roll once before using this optimization across profile/seed scenarios.
+
+## Trade observations and offline attribution
+
+`trade_replay.TradeReplay` consumes accepted, hash-verified dataset range items on
+an independent stream. It validates lifecycle, exact trade values and unique trade
+IDs. A whole batch is scheduled once at its preserved availability bound plus the
+configured feed delay; individual earlier executions cannot leak out before later
+members of the same frame. Only selected active/warmup constituents are exposed.
+Historical trade snapshots are not replayed as new executions. Source/reconnect
+boundaries require independent epochs or an explicit validity policy. The frame
+bound is the latest constituent execution time, not measured publication latency.
+
+`attribution.candidate_components` builds bounded, exact-quantity bipartite graphs
+between reductions and trades within a caller-proven continuous coverage epoch.
+An epoch identifies the source and both feed generations; their generation
+numbers must not be assumed equal. Outputs distinguish isolated equal-quantity
+candidates, balanced ambiguous components, unbalanced groups and unmatched/excluded
+events. Trade volume belongs to only one connected component. No greedy maker
+assignment or fill event is invented. Even an isolated equal match has a zero
+**guaranteed** execution lower bound: hidden liquidity, cancellations and absent
+resting-maker IDs remain unresolved. Upper bounds are deliberately loose; they
+are not claims of feasible allocations. Preserve trade-frame availability for
+causal observations, and keep graph outputs offline, outside strategy callbacks.
