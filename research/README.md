@@ -1,8 +1,8 @@
 # Offline execution and latency tools
 
-These modules are a tested execution **kernel**, not a complete raw-capture
-backtester, a validated fill oracle, a trading strategy or a live order gateway.
-They have no exchange order submission capability.
+These modules provide an execution kernel and a guarded native-history driver.
+Historical fills remain conditional scenarios, not a validated fill oracle or
+trading strategy. They have no exchange order submission capability.
 
 ## Current contracts
 
@@ -10,9 +10,9 @@ They have no exchange order submission capability.
 queues, external adds, cancellations/priority renewals and executions. It must
 not consume every raw L3 delete as a cancellation, or apply both a trade and its
 L3 quantity reduction as two executions. The native CRC reconstruction and
-reconciliation adapter must establish those inputs. That full adapter remains
-unimplemented; do not report the kernel's hand-worked tests as real historical
-fill validation.
+reconciliation adapter must establish those inputs. The native-history bridge
+below supplies a conservative default and explicit conditional FIFO scenarios;
+do not report its software checks as historical fill-accuracy validation.
 
 The kernel implements:
 
@@ -39,10 +39,10 @@ cancellation; exposed own orders leaving coverage are censored. The native adapt
 must translate those events and clock domains correctly. Until it and native cases pass,
 the kernel cannot be presented as complete Kraken L3 replay.
 
-Additional required acceptance includes exchange tick/lot/minimum-size filters,
-versioned fee schedules, a complete dataset-to-event adapter, depth-exit behavior,
-market-impact/size sensitivity and broader native execution attribution. The
-current fee and size values are supplied scenarios, not claims about an account's
+Remaining required acceptance includes broader native execution attribution,
+market-impact validation, account fee verification and deployment measurements.
+Exact instrument filters, versioned fee scenarios and bounded native bridge
+checks are implemented. The supplied fee scenarios do not establish an account's
 actual Kraken fee tier or exchange acceptance rules.
 
 Equal-time ready events use market → acceptance → cancel → notification ordering;
