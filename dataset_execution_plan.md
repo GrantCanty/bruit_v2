@@ -339,6 +339,7 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
   commit conflicts, refreshing the pinned parent and repeating the immutable-prefix
   check each time. Other failures propagate. This change is not hot-deployed into
   the running controller's `e54d9b0` source snapshot.
+  All 123 tool tests pass after this change.
 
 ### Causal forecast software preparation, 11 December
 
@@ -350,7 +351,10 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
   Chronological splits purge overlapping label intervals.
 - Simple CPU baselines implement zero return, training-only standardized ridge,
   empirical/binned move probabilities, proper forecast scores and temporal-block
-  diagnostics. Eleven focused synthetic tests pass. No real-data model has been
+  diagnostics. Branch pushed through `6c31dd3`; all 93 research tests pass with
+  the built native frame binary, including a real native fixture joining a trade
+  batch and book delivery at the same timestamp. Future test-price perturbations
+  leave every model and validation score unchanged. No real-data model has been
   trained/scored; no strategy, positive passive-fill accuracy or edge is established.
 - `research/forecast_baseline_protocol.md` on that branch fixes the first accepted
   source, earliest supported thirty-minute BTC/USD epoch, 18/6/6-minute splits,

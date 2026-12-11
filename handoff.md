@@ -25,7 +25,9 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
   `derived/replay/v2/archive-20261211/expired-attempt-381113833`.
 - Separate worktree `/private/tmp/bruit-causal-baselines-20261211`, branch
   `research/causal-baselines`, starts at accepted `b5396ae`. Causal features, labels
-  and simple CPU baselines pass eleven synthetic tests. Read its predeclared
+  and simple CPU baselines are pushed through `6c31dd3`; 93 research tests pass
+  using `BRUIT_FRAMES_BINARY=/Users/cheoso/bruit_v2/rust/target/debug/examples/l3_frames`.
+  Read its predeclared
   `research/forecast_baseline_protocol.md` before any real-data fit; none performed.
   See current plan for acceptance distinctions. Do not mix branches or overwrite
   unrelated modifications in the nested Kaggle runner repository.
