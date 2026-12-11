@@ -4,8 +4,11 @@ Updated: 2026-12-11. This is the working checklist and acceptance contract.
 
 ## Scope and branch sequence
 
-The user reauthorized Git branches/commits on 11 December after the repository's
-standing no-Git instruction. Kaggle validation remains authorized for this work.
+Standing authorization, reaffirmed 11 December 2026: work autonomously on this
+plan, use Git as needed, create new branches, commit and push completed work.
+This explicitly supersedes the older no-Git instruction, including after context
+compaction. Do not ask again for routine Git operations within this scope.
+Kaggle validation remains authorized for this work.
 Do not submit real orders or modify the production collector. Do not download
 raw market captures locally. Preserve original Hugging Face runs unchanged.
 
@@ -17,6 +20,21 @@ raw market captures locally. Preserve original Hugging Face runs unchanged.
    exact accounting and explicit ambiguity; depends on reconciliation findings.
 4. `backtesting/latency-profiles`: deterministic event scheduling and configurable
    latency profiles, integrated with the simulator rather than a second engine.
+5. `backtesting/native-replay-adapter`: CRC-validated normalized book changes,
+   separate historical/strategy clocks and conservative execution attribution.
+
+### Native adapter acceptance contract (next implementation)
+
+First establish native reconstruction-to-event fidelity without simulated orders:
+full visible queues, original priority timestamps, explicit changes and depth
+exits must reproduce the native CRC-accepted state. Fail closed on corruption,
+generation/source boundaries, ambiguous executions and resource exhaustion.
+Trade/L3 reconciliation is offline scenario evidence, never future strategy input.
+Do not treat every reduction as a cancellation or double-apply trade volume.
+Keep hypothetical fills censored when historical queue changes cannot support a
+declared attribution/no-impact assumption. Require hand-worked cases and a bounded
+real Kaggle pilot before historical execution claims. No model search or edge
+claim is part of this software acceptance; fees/delays are explicit scenarios.
 
 Create dependent branches when their work begins, from the accepted dependency
 commit. Commit cohesive tested changes. Do not merge unverified stages into main.
