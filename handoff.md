@@ -7,6 +7,18 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
 
 ## Current state
 
+- **Remote batch is now stopped, not running.** Read-only Jupyter inspection of
+  session `381233825` confirms an accessible idle kernel. Local exec `87394` exited
+  124 at 16:02 UTC, but remote journal already recorded `failed_retained` at 15:36
+  UTC / 17,447 controller seconds. Five jobs are fully published. Sixth source
+  `20261209T173449Z-35c5d76c` failed HF upload with HTTP 429 Too Many Requests for
+  `level3/000086.jsonl`; converted scratch remains. Seventh source has not run.
+  Earlier statements below that the controller is active are historical. Do not
+  rerun the existing journal blindly or discard the live environment's scratch.
+  Local compact journal: `rust/validation/2026-12-11-incremental-archive/controller-journal-after-local-timeout.json`;
+  log: sibling `accept-sixth-after-local-timeout.log`. Next step is bounded explicit
+  acceptance recovery preserving earlier failed evidence, not a fresh full batch.
+
 - New consumer-release preparation on `main`: `rust/tools/replay_release_plan.py`
   and `research/replay_release_contract.md`. Offline metadata-only CLI, no upload
   APIs or market-data reads. All 130 tool tests pass. Real pinned step-004 partial

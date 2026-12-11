@@ -365,6 +365,30 @@ and [explicit data-file configurations](https://huggingface.co/docs/hub/en/datas
 
 ## Evidence and current status
 
+### Archive batch stopped on upload rate limiting, 11 December
+
+- The local runner ended with timeout/exit 124 at `2026-12-11T16:02:27Z` after
+  19,220 seconds. Its interrupt was unconfirmed; that output alone did not prove
+  whether the remote workload stopped. A read-only Jupyter check subsequently
+  confirmed the environment is accessible and its kernel is **idle**.
+- The saved remote journal establishes an earlier failure at approximately
+  `15:36:40Z`, after 17,447 controller seconds: `failed_retained`, five completed
+  published jobs. The sixth source `20261209T173449Z-35c5d76c` completed conversion
+  and reached acceptance publication, where HF returned HTTP 429 Too Many Requests
+  while uploading `level3/000086.jsonl`. This is an upload failure, not a reported
+  native CRC rejection or working-disk limit. No sixth public release is accepted.
+- Last recorded working footprint was about 14.26 GB under the 16 GiB cap. Failed
+  scratch and journal remain on the owned Kaggle environment; no restart, deletion,
+  session shutdown or automatic budget extension was performed during diagnosis.
+  The local client did not report the remote failure promptly; why its completion
+  notification was missed is not established by these checks.
+- Compact journal and bounded acceptance log were retrieved to ignored
+  `rust/validation/2026-12-11-incremental-archive/` through the contents API. Five
+  published datasets/registries remain immutable. The seventh source has not run.
+  Next work is explicit recovery from retained acceptance state, with bounded
+  rate-limit handling and preserved failed evidence, then remaining conversion
+  under newly declared limits. Do not blindly rerun the original batch journal.
+
 ### Consumer replay release preparation, 11 December
 
 - `rust/tools/replay_release_plan.py` is an offline planner, not an uploader or a
