@@ -4,8 +4,9 @@ Updated: 2026-12-11. This is the working checklist and acceptance contract.
 
 ## Current implementation status
 
-Status includes the historical-execution branch through `8d30920`; entries below retain the
-history of individual pilots. Checked items mean implemented/tested at the stated
+Implementation is committed through `8d30920`; the acceptance report/checklist
+checkpoint `063ee37` is pushed on `backtesting/historical-execution-bridge`.
+Entries below retain the history of individual pilots. Checked items mean implemented/tested at the stated
 scope, not validated profitability or production acceptance.
 
 | Component | Implemented and verified | Remaining acceptance |
@@ -15,7 +16,7 @@ scope, not validated profitability or production acceptance.
 | Historical L3 playback | CRC-validated queues feed a separate shadow book; unknown reductions/depth exits censor exposure; conditional FIFO explanations must pass an entire-frame check | Historical passive-fill accuracy and market impact remain unvalidated |
 | Strategy market observations | Joint causal driver, independently delayed L3/trades and account reports; freshness, decision expiry, warm-up and censor-at-boundary policies | Causal feature/label implementations and integrated research strategies |
 | Reconciliation | Exact bounded graphs, explicit attribution scenarios and predeclared busy/quiet/independent-source evaluation, with corrected shifted-control coverage | More independent days/instruments; maker identities remain unproven |
-| Execution kernel | Native bridge plus conservative/isolated/balanced conditional scenarios; 225 fixed remote cases passed; realized aggressive consumption is never restored | No native positive passive-fill accuracy acceptance; broader size/impact validation |
+| Execution kernel | Native bridge plus conservative/isolated/balanced conditional scenarios; 225 fixed remote cases and nine final-source diagnostics passed; realized aggressive consumption is never restored | No native positive passive-fill accuracy acceptance; broader size/impact validation |
 | Instrument/fee scenarios | Exact filters, hashed scenarios and a pinned current public BTC/USD/ETH/USD rule snapshot | Actual account fee tier, regional/account eligibility and historical effective rules |
 | Latency profiles | Seeded profiles integrated with diagnostic execution; fixed strategy/size cases across three profiles and five seeds; stale computations expire despite later market refreshes | Calibrated observed clock mapping, measured deployment/server traces and actual strategy performance |
 | Research strategy workflow | Market-data and simulation building blocks available | Causal features/labels, chronological splits, prediction baselines, strategy evaluation and integrated research paper trading |
@@ -29,6 +30,8 @@ Broader execution accuracy, measured clocks and account fees remain separate gat
 Latest local checks in this implementation session: 80 research tests, 106 Python
 tool tests, `make check` and `make test` passed. Remote source snapshots and exact
 case scopes are retained with each published report. `main` remains unchanged.
+These are retained results from the implementation session, not checks rerun for
+this plan-only update. Owned Kaggle session `381100246` is closed (HTTP 404 verified).
 
 ## Scope and branch sequence
 
@@ -227,6 +230,52 @@ fills or an established trading edge. No actual exchange order submission.
 Acceptance: deterministic scheduler tests including equal-time ordering, cancel
 races, cross-feed delays and causality; identical scenario schedules reproduce.
 
+## 5. Incremental archive expansion — next implementation priority
+
+Status: immutable inventory and resource estimates published; no whole-archive
+conversion was performed. Existing accepted datasets remain retained-prefix pilots.
+
+- [x] Inventory all seven original runs and pin expected HF object hashes:
+  47,386,155,254 raw bytes. Preserve originals unchanged.
+- [x] Estimate per-run input/output/workspace/checkpoint storage. Identify the
+  two runs that exceed naive staging under a 16 GiB working budget.
+- [ ] Implement bounded resumable conversion jobs, using streaming or generation
+  partitions where needed. Declare total disk, transfer and free-reserve limits
+  per job; include temporary copies, indexes, checkpoints and publication artifacts.
+- [ ] Define exchange-time ownership across jobs and source handoffs. Record
+  snapshot readiness, reconnects, gaps and coverage exclusions without inventing
+  continuity. Independent per-run conversions alone do not remove overlap.
+- [ ] Independently verify complete source hashes remotely; distinguish this
+  evidence from expected HF object identities and verified prefixes.
+- [ ] Convert and CRC-validate the first bounded job, attach native checkpoints,
+  publish a new immutable version and verify public range roundtrips.
+- [ ] Expand through the remaining jobs, retaining interruptions/negative results,
+  then audit archive-wide ownership, gaps, stable IDs and per-symbol coverage.
+
+Acceptance: every claimed interval has reproducible source-integrity and native
+reconstruction evidence; overlaps have one owner and unavailable intervals remain
+explicit. Do not mark the archive complete from job estimates or a partial pilot.
+
+## 6. Remaining research and deployment gates
+
+- [ ] Validate positive passive-fill scenarios on native inputs without promoting
+  candidate matching to maker ground truth. Report censoring and actual impact
+  limitations; keep conservative and conditional outcomes separate.
+- [ ] Extend reconciliation across more independent days/instruments. The completed
+  activity-selected study had only 16 evaluation trades and does not establish
+  persistent busy regimes or broad generalization.
+- [ ] Verify actual account fees/eligibility and historical effective rules.
+  Current public instrument metadata does not satisfy this account-specific gate.
+- [ ] Acquire deployment/server traces and calibrate observed clock mappings.
+  Seeded synthetic latency scenarios are not physical measurements.
+- [ ] Predeclare and implement causal features/targets, explicit availability and
+  warm-up, boundary censoring and chronological splits with overlapping-label purge.
+- [ ] Evaluate simple prediction baselines before encoders/stacking; retain
+  negative results and separate forecast quality from net execution performance.
+- [ ] Integrate research paper trading only after driver/risk/continuity acceptance,
+  including fees, delays, inventory and censored fills. No real-order authorization
+  is implied by any completed software or research gate.
+
 ## Evidence and current status
 
 ### Historical execution bridge and broader evaluation, 11 December
@@ -411,8 +460,9 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
   `7779342b573f1ea0cfb4abddd6e768585e61aeac`.
 - Client account knowledge now updates only on received fill/cancel reports;
   exchange truth cannot prematurely release client funds. Commit `d469ba0` and
-  the 27 research tests cover delayed and out-of-order reports. Historical native
-  hypothetical-fill acceptance and the dataset-to-execution adapter remain open.
+  the 27 research tests covered delayed and out-of-order reports at that stage.
+  The dataset-to-execution adapter was then open and is now implemented as the
+  guarded bridge above; historical passive-fill accuracy remains open.
 
 ### Initial dataset implementation evidence (superseded by later acceptance)
 
@@ -458,7 +508,8 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
   component volume at 100 us, 0% shifted-control candidate volume. This supports
   grouped attribution in the sample, not a universal maker-identity guarantee.
 - Full reports are under `derived/reconciliation/v1/pilot-20261211T0203Z` in HF.
-  Broader busy/quiet conditions and independent runs remain unchecked above.
+  Activity-selected windows and another original run were evaluated later, as
+  recorded above; broader market-regime generalization remains unestablished.
 - `backtesting/execution-simulator`, kernel `0a07de9`: resolved-event queues,
   partial fills, cash/inventory reservations, fees, IOC/post-only, cancel races.
 - `backtesting/latency-profiles`, integration `6213cd6`, follow-up `42ee94b`:
