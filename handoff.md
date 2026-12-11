@@ -8,12 +8,13 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
 ## Current state
 
 - **Latest work supersedes the older branch status below.** Main workspace branch
-  is `dataset/incremental-archive-jobs`, pushed through `f016805`. An owned CPU
+  is `dataset/incremental-archive-jobs`, pushed through `efe7f73`. An owned CPU
   session `381233825` is running the sequential archive controller from immutable
   source `e54d9b0`; local exec session `87394`, runner log
   `kaggle_agent/logs/20261211T104206.332915Z_286e44e4_bruit_archive_batch_complete.log`.
   Poll that client/log; do not start a duplicate busy-kernel cell. First source
-  conversion is underway; no new full-source published acceptance yet.
+  is publicly accepted; verified scratch release removed 10,360,232,950 bytes of
+  task-owned copies. Next source `20261209T233440Z-ebbe9def` is preparing now.
 - Controller script `/private/tmp/bruit_archive_batch_complete.py` chains audit,
   publication, object/range/native checks and evidence/registry commits before each
   next source. Root `/kaggle/working/bruit-archive-20261211`, 16 GiB working cap,

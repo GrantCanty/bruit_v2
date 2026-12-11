@@ -353,6 +353,8 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
   `derived/replay/v2/archive-20261211/registry-step-001`. The controller continues
   to the next source automatically after verified scratch release. Compact evidence
   was independently fetched locally; no raw market data was downloaded to the Mac.
+  Verified scratch release removed 10,360,232,950 task-owned bytes, leaving about
+  2.05 GB as preparation began for `20261209T233440Z-ebbe9def` (next fixed source).
 - Publication robustness: local publisher now retries at most two HTTP 409 parent
   commit conflicts, refreshing the pinned parent and repeating the immutable-prefix
   check each time. Other failures propagate. This change is not hot-deployed into
