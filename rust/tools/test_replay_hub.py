@@ -16,7 +16,7 @@ class HubTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root/'config.toml').write_text('depth = 100\n')
-        self.manifest = {'accepted': True, 'status': 'completed',
+        self.manifest = {'schema_version': 1, 'accepted': True, 'status': 'completed',
             'sources': [{'config_sha256': sha256(self.root/'config.toml')}],
             'signature': {'symbols': ['BTC/USD']}, 'segments': [], 'shards': [], 'replay': {}}
         for i, feed in enumerate(('level3', 'trades')):
@@ -74,6 +74,17 @@ class HubTests(unittest.TestCase):
                 fetch_range('owner/data', 'a'*40, 'derived/replay/pilot', self.root/'cache',
                             '1970-01-01T00:00:00Z', '1970-01-01T00:00:01Z', 'level3', 'BTC/USD',
                             max_cache_bytes=1, reserve_bytes=1024)
+
+    def test_quiet_range_fetches_starting_book(self):
+        import copy
+        manifest = copy.deepcopy(self.manifest)
+        first = manifest['shards'][0]
+        first['exchange_max_ns'] = 0
+        later = dict(first, path='level3/000001.jsonl', exchange_min_ns=10**9, exchange_max_ns=10**9)
+        manifest['shards'].append(later)
+        selected = needed_shards(manifest, '1970-01-01T00:00:00.2Z',
+                                 '1970-01-01T00:00:00.4Z', 'level3', 'BTC/USD')
+        self.assertEqual([e['path'] for e in selected], ['level3/000000.jsonl'])
 
 
 if __name__ == '__main__':

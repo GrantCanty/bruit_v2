@@ -6,21 +6,28 @@ It neither stitches sessions nor declares a reconnect gap recovered.
 """
 import argparse
 from datetime import datetime, timezone
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
 import re
 
 STAMP = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z\Z')
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+@lru_cache(maxsize=4096)
+def whole_second_ns(value):
+    instant = datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+    delta = instant - EPOCH
+    return (delta.days * 86400 + delta.seconds) * 10**9
 
 
 def timestamp_ns(value):
     match = STAMP.fullmatch(value)
     if not match:
         raise ValueError(f'Expected UTC RFC3339 timestamp: {value!r}')
-    instant = datetime.strptime(match[1], '%Y-%m-%dT%H:%M:%S').replace(tzinfo=timezone.utc)
-    delta = instant - datetime(1970, 1, 1, tzinfo=timezone.utc)
-    return (delta.days * 86400 + delta.seconds) * 10**9 + int((match[2] or '').ljust(9, '0'))
+    return whole_second_ns(match[1]) + int((match[2] or '').ljust(9, '0'))
 
 
 def event_times(row, feed):
@@ -60,7 +67,8 @@ def index_capture(path, feed, block_bytes=8 * 1024**2, max_record_bytes=16 * 102
                     raise ValueError('Invalid connection lifecycle')
                 active = {'generation': generation, 'start_byte': offset,
                           'first_record': count + 1, 'snapshots': {},
-                          'connected_ms': row['received_ms']}
+                          'connected_ms': row['received_ms'],
+                          'exchange_min_ns': None, 'exchange_max_ns': None}
                 generations.append(active)
                 last_generation = generation
             elif active is None or generation != active['generation']:
@@ -81,6 +89,9 @@ def index_capture(path, feed, block_bytes=8 * 1024**2, max_record_bytes=16 * 102
                 low, high = block['exchange_min_ns'], block['exchange_max_ns']
                 block['exchange_min_ns'] = value if low is None else min(low, value)
                 block['exchange_max_ns'] = value if high is None else max(high, value)
+                low, high = active['exchange_min_ns'], active['exchange_max_ns']
+                active['exchange_min_ns'] = value if low is None else min(low, value)
+                active['exchange_max_ns'] = value if high is None else max(high, value)
             message = row.get('message', {})
             if feed == 'level3' and message.get('channel') == 'level3' and message.get('type') == 'snapshot':
                 for symbol, value in times:
