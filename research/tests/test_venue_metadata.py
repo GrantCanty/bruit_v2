@@ -25,7 +25,8 @@ class VenueMetadataTests(unittest.TestCase):
     def test_unavailable_missing_or_changed_rules_fail_closed(self):
         original = json.loads(FIXTURE.read_bytes(), parse_float=str)
         changes = [('status', 'cancel_only'), ('lot_multiplier', 10),
-                   ('lot_decimals', True), ('wsname', 'WRONG/USD')]
+                   ('lot_decimals', True), ('wsname', 'WRONG/USD'),
+                   ('execution_venue','unsupported')]
         for field, value in changes:
             row = copy.deepcopy(original);row['result']['XXBTZUSD'][field] = value
             with self.subTest(field=field), self.assertRaises(ValueError):

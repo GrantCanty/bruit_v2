@@ -26,6 +26,7 @@ def parse(payload, fetched_at):
         data = row['result'][pair]
         if (data.get('altname') != altname or data.get('wsname') != wsname
                 or data.get('status') != 'online' or data.get('lot') != 'unit'
+                or data.get('execution_venue') != 'international'
                 or data.get('lot_multiplier') != 1
                 or type(data.get('lot_decimals')) is not int
                 or not 0 <= data['lot_decimals'] <= 18):
