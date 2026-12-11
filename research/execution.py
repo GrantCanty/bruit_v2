@@ -1,0 +1,324 @@
+"""Deterministic single-instrument execution kernel for resolved market events.
+
+This consumes explicit queue/execution/cancellation events, NOT raw L3 deletes.
+An adapter must validate/reconcile captures before choosing those event types.
+Historical replay assumes negligible impact; uncertain intervals are censored.
+"""
+from dataclasses import dataclass
+from decimal import Decimal, localcontext
+from functools import wraps
+import heapq
+
+
+def exact(method):
+    @wraps(method)
+    def wrapped(*args, **kwargs):
+        with localcontext() as context:
+            context.prec = 80
+            return method(*args, **kwargs)
+    return wrapped
+
+
+def decimal(value):
+    if isinstance(value, float):
+        raise ValueError('Use exact strings/Decimal, not floats')
+    result = Decimal(value)
+    if not result.is_finite() or len(result.as_tuple().digits) > 29 or abs(result.as_tuple().exponent) > 28:
+        raise ValueError('Unsupported exact decimal')
+    return result
+
+
+@dataclass
+class Order:
+    id: str
+    side: str
+    price: Decimal
+    quantity: Decimal
+    remaining: Decimal
+    status: str = 'pending'
+    post_only: bool = False
+    ioc: bool = False
+    report_delay_ns: int = 0
+
+
+@dataclass
+class Resting:
+    id: str
+    quantity: Decimal
+    ours: bool = False
+
+
+class Simulator:
+    """Integer-ns scheduler, explicit fees, no leverage and cancel-new STP.
+
+    Equal-time policy: market events, order acceptance, cancellation, delivery.
+    Queue entries share historical flow; a trade's volume is consumed only once.
+    Inspect `notifications` for strategy-visible reports, never `orders`/`ledger`
+    (exchange-truth diagnostics). Market-data delivery is scheduled separately.
+    """
+    PRIORITY = {'add': 0, 'cancel_external': 0, 'trade': 0, 'gap': 0,
+                'accept': 1, 'cancel': 2, 'report': 3, 'market_delivery': 3}
+    LIVE = {'pending', 'open', 'censored'}
+
+    @exact
+    def __init__(self, cash, inventory, maker_fee_bps, taker_fee_bps,
+                 max_order_quantity, max_events=1_000_000, max_orders=10000):
+        self.cash, self.inventory = decimal(cash), decimal(inventory)
+        self.maker_fee, self.taker_fee = decimal(maker_fee_bps)/10000, decimal(taker_fee_bps)/10000
+        self.max_order_quantity = decimal(max_order_quantity)
+        if min(self.cash, self.inventory) < 0 or self.max_order_quantity <= 0:
+            raise ValueError('Invalid account/size limits')
+        if max(abs(self.maker_fee), abs(self.taker_fee)) > 1:
+            raise ValueError('Fee scenario outside supported bounds')
+        self.max_events, self.max_orders = max_events, max_orders
+        if min(max_events, max_orders) <= 0:
+            raise ValueError('Positive resource limits required')
+        self.now = 0
+        self.events = []
+        self.sequence = 0
+        self.processed = 0
+        self.orders = {}
+        self.book = {'buy': {}, 'sell': {}}
+        self.external = {}
+        self.market_ids = set()
+        self.ledger = []
+        self.notifications = []
+        self.fees = Decimal(0)
+        self.market_valid = False
+        self.strategy_fresh = True
+        self.account_certain = True
+
+    def schedule(self, at, kind, **payload):
+        if type(at) is not int or at < self.now or kind not in self.PRIORITY:
+            raise ValueError('Invalid/past simulation event')
+        if self.sequence >= self.max_events or len(self.events) >= self.max_events:
+            raise ValueError('Event budget reached')
+        self.sequence += 1
+        heapq.heappush(self.events, (at, self.PRIORITY[kind], self.sequence, kind, payload))
+
+    def _record(self, kind, **fields):
+        if len(self.ledger) >= self.max_events:
+            raise ValueError('Ledger budget reached')
+        self.ledger.append(dict(time_ns=self.now, kind=kind, **fields))
+
+    def _report(self, order, kind, **fields):
+        self.schedule(self.now+order.report_delay_ns, 'report', order_id=order.id,
+                      kind_report=kind, exchange_ns=self.now, **fields)
+
+    @exact
+    def seed_book(self, orders):
+        if any(o.status in self.LIVE for o in self.orders.values()):
+            raise ValueError('Cannot silently reset an exposed simulated account')
+        self.market_valid = False
+        self.book = {'buy': {}, 'sell': {}}
+        self.external = {}
+        for order in orders:
+            self._add_external(**order)
+        if (not self.book['buy'] or not self.book['sell']
+                or max(self.book['buy']) >= min(self.book['sell'])):
+            raise ValueError('Empty/crossed snapshot')
+        self.market_valid = True
+
+    def _add_external(self, id, side, price, quantity):
+        price, quantity = decimal(price), decimal(quantity)
+        if not isinstance(id, str) or not id or side not in self.book or min(price, quantity) <= 0 or id in self.external:
+            raise ValueError('Invalid external order')
+        if len(self.external) >= self.max_events:
+            raise ValueError('External queue budget reached')
+        self.book[side].setdefault(price, []).append(Resting(id, quantity))
+        self.external[id] = (side, price)
+
+    @exact
+    def reserved(self):
+        cash = inventory = Decimal(0)
+        rate = 1+max(Decimal(0), self.maker_fee, self.taker_fee)
+        for order in self.orders.values():
+            if order.status in self.LIVE:
+                if order.side == 'buy':
+                    cash += order.remaining*order.price*rate
+                else:
+                    inventory += order.remaining
+        return cash, inventory
+
+    @exact
+    def send_order(self, id, side, price, quantity, outbound_ns, report_ns,
+                   post_only=False, ioc=False):
+        price, quantity = decimal(price), decimal(quantity)
+        if (not isinstance(id, str) or not id or side not in self.book or min(price, quantity) <= 0 or quantity > self.max_order_quantity
+                or id in self.orders or len(self.orders) >= self.max_orders):
+            raise ValueError('Invalid/duplicate order or size budget reached')
+        if type(outbound_ns) is not int or type(report_ns) is not int or min(outbound_ns, report_ns) < 0:
+            raise ValueError('Nonnegative integer delays required')
+        if not self.strategy_fresh or not self.account_certain or not self.market_valid:
+            raise ValueError('New risk blocked by freshness/coverage/account uncertainty')
+        reserved_cash, reserved_inventory = self.reserved()
+        required = quantity*price*(1+max(Decimal(0), self.maker_fee, self.taker_fee))
+        if ((side == 'buy' and self.cash-reserved_cash < required)
+                or (side == 'sell' and self.inventory-reserved_inventory < quantity)):
+            raise ValueError('Insufficient available funds/inventory')
+        order = Order(id, side, price, quantity, quantity, post_only=post_only,
+                      ioc=ioc, report_delay_ns=report_ns)
+        self.orders[id] = order
+        self.schedule(self.now+outbound_ns, 'accept', id=id)
+        self._record('submitted', order_id=id)
+
+    def send_cancel(self, id, outbound_ns):
+        if id not in self.orders or type(outbound_ns) is not int or outbound_ns < 0:
+            raise ValueError('Invalid cancel')
+        self.schedule(self.now+outbound_ns, 'cancel', id=id)
+        self._record('cancel_submitted', order_id=id)
+
+    def _remove(self, order):
+        queue = self.book[order.side].get(order.price, [])
+        queue[:] = [entry for entry in queue if not (entry.ours and entry.id == order.id)]
+        if not queue:
+            self.book[order.side].pop(order.price, None)
+
+    def _fill(self, order, quantity, price, maker):
+        fee = quantity*price*(self.maker_fee if maker else self.taker_fee)
+        order.remaining -= quantity
+        if order.side == 'buy':
+            self.cash -= quantity*price+fee
+            self.inventory += quantity
+        else:
+            self.cash += quantity*price-fee
+            self.inventory -= quantity
+        self.fees += fee
+        if order.remaining == 0:
+            order.status = 'filled'
+        self._record('fill', order_id=order.id, quantity=str(quantity), price=str(price), fee=str(fee), maker=maker)
+        self._report(order, 'fill', quantity=str(quantity), price=str(price), fee=str(fee))
+        if min(self.cash, self.inventory) < 0:
+            raise ValueError('Accounting invariant failed')
+
+    def _accept(self, order):
+        if order.status != 'pending':
+            return
+        if not self.market_valid or not self.account_certain:
+            order.status = 'censored'
+            self.account_certain = False
+            self._report(order, 'censored')
+            return
+        opposite = 'sell' if order.side == 'buy' else 'buy'
+        prices = sorted(self.book[opposite], reverse=order.side == 'sell')
+        eligible = [p for p in prices if (p <= order.price if order.side == 'buy' else p >= order.price)]
+        if order.post_only and eligible:
+            order.status = 'rejected'
+            self._report(order, 'post_only_rejected')
+            return
+        stopped = False
+        for price in eligible:
+            queue = self.book[opposite][price]
+            while queue and order.remaining:
+                entry = queue[0]
+                if entry.ours:
+                    stopped = True  # explicit cancel-new self-trade policy
+                    break
+                amount = min(entry.quantity, order.remaining)
+                entry.quantity -= amount
+                self._fill(order, amount, price, maker=False)
+                if entry.quantity == 0:
+                    self.external.pop(entry.id)
+                    queue.pop(0)
+            if not queue:
+                self.book[opposite].pop(price)
+            if not order.remaining or stopped:
+                break
+        if order.remaining:
+            if order.ioc or stopped:
+                order.status = 'cancelled'
+            else:
+                order.status = 'open'
+                self.book[order.side].setdefault(order.price, []).append(Resting(order.id, order.remaining, True))
+        self._report(order, 'accepted', remaining=str(order.remaining), status=order.status)
+
+    def _trade(self, event_id, side, price, quantity, ambiguous=False):
+        if event_id in self.market_ids:
+            raise ValueError('Duplicate execution event; refusing reused volume')
+        self.market_ids.add(event_id)
+        if side not in ('buy', 'sell'):
+            raise ValueError('Invalid taker side')
+        price, quantity = decimal(price), decimal(quantity)
+        if min(price, quantity) <= 0:
+            raise ValueError('Invalid execution')
+        if ambiguous or not self.market_valid:
+            # Do not silently drop uncertain flow and then resume claiming exact fills.
+            self._gap('ambiguous_execution' if ambiguous else 'missing_book')
+            return
+        opposite = 'sell' if side == 'buy' else 'buy'
+        queue = self.book[opposite].get(price, [])
+        while queue and quantity:
+            entry = queue[0]
+            amount = min(quantity, entry.quantity)
+            entry.quantity -= amount
+            quantity -= amount
+            if entry.ours:
+                self._fill(self.orders[entry.id], amount, price, maker=True)
+            if entry.quantity == 0:
+                if not entry.ours:
+                    self.external.pop(entry.id)
+                queue.pop(0)
+        if not queue:
+            self.book[opposite].pop(price, None)
+        self._record('market_execution', event_id=event_id, unmodeled_qty=str(quantity))
+
+    def _cancel_external(self, id, remaining='0', renew_priority=False):
+        if id not in self.external:
+            raise ValueError('Unknown external order; reconcile executions before applying cancels')
+        remaining = decimal(remaining)
+        side, price = self.external[id]
+        queue = self.book[side][price]
+        index = next(i for i, entry in enumerate(queue) if not entry.ours and entry.id == id)
+        entry = queue[index]
+        if remaining < 0 or (remaining > entry.quantity and not renew_priority):
+            raise ValueError('Quantity increases require explicit priority renewal')
+        entry.quantity = remaining
+        if remaining == 0:
+            queue.pop(index)
+            self.external.pop(id)
+        elif renew_priority:
+            queue.append(queue.pop(index))
+        if not queue:
+            self.book[side].pop(price)
+
+    def _gap(self, reason='capture_gap'):
+        self.market_valid = False
+        for order in self.orders.values():
+            if order.status in self.LIVE:
+                order.status = 'censored'
+                self.account_certain = False
+        self._record('censored_interval', reason=reason)
+
+    @exact
+    def advance(self, until):
+        if type(until) is not int or until < self.now:
+            raise ValueError('Cannot move simulation backwards')
+        while self.events and self.events[0][0] <= until:
+            at, _, _, kind, payload = heapq.heappop(self.events)
+            self.now = at
+            self.processed += 1
+            if self.processed > self.max_events:
+                raise ValueError('Processed event budget reached')
+            if kind == 'accept':
+                self._accept(self.orders[payload['id']])
+            elif kind == 'cancel':
+                order = self.orders[payload['id']]
+                if order.status == 'open':
+                    self._remove(order)
+                    order.status = 'cancelled'
+                    self._report(order, 'cancelled', remaining=str(order.remaining))
+                else:
+                    self._report(order, 'cancel_outcome_censored' if order.status == 'censored' else 'cancel_rejected')
+            elif kind in ('report', 'market_delivery'):
+                if len(self.notifications) >= self.max_events:
+                    raise ValueError('Notification budget reached')
+                self.notifications.append(dict(received_ns=self.now, **payload))
+            elif kind == 'add':
+                self._add_external(**payload)
+            elif kind == 'cancel_external':
+                self._cancel_external(**payload)
+            elif kind == 'trade':
+                self._trade(**payload)
+            elif kind == 'gap':
+                self._gap(**payload)
+        self.now = until
