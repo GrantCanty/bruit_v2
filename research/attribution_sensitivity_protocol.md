@@ -33,3 +33,11 @@ flow, state mismatch, premature strategy observation, changed external schedules
 lost scenarios, missing end markers or budget failure. Save source snapshot,
 all configurations/schedules and conditional outputs. This acceptance does not
 validate historical fill accuracy or broader market-regime attribution.
+
+Final-source diagnostic supplement: after adding explicit applied-resolution
+journaling, instrument binding and decision expiry, rerun the same pinned range
+with idealized latency, seed 0, modes conservative/isolated/balanced and policies
+none/passive/aggressive at fraction 0.001 (nine fixed cases). Preserve applied
+frame IDs and execution IDs so offered candidates cannot be confused with
+resolutions that actually passed the whole-frame runtime gate. This is a new
+bounded software diagnostic, not a replacement for the retained 225 prior cases.

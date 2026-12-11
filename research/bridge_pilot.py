@@ -23,6 +23,8 @@ REVISION = 'bea43f1580fa6978e12bc4ebbfcf57cbb36ec278'
 PREFIX = 'derived/replay/v1/overlap-pilot-20261211T0229Z'
 START = '2026-12-10T03:00:05Z'
 END = '2026-12-10T03:00:07Z'
+POLICY_CASES = (('none','0'),('passive','0.001'),('passive','0.01'),
+                ('aggressive','0.001'),('aggressive','0.01'))
 
 
 def sha(path):
@@ -47,10 +49,19 @@ def replay_tools():
     return fetch_range, iter_range
 
 
-def run(root, binary, output, modes=('conservative',)):
+def run(root, binary, output, modes=('conservative',), *,
+        profile_keys=('idealized','colocation','custom'), seeds=(0,1,2,3,4),
+        policy_cases=POLICY_CASES):
     from research.attribution_scenarios import MODES
     if not modes or len(set(modes)) != len(modes) or any(m not in MODES for m in modes):
         raise ValueError('Unique supported attribution modes required')
+    if (not profile_keys or len(set(profile_keys)) != len(profile_keys)
+            or any(p not in ('idealized','colocation','custom') for p in profile_keys)
+            or not seeds or len(set(seeds)) != len(seeds)
+            or any(type(s) is not int or not 0 <= s <= 4 for s in seeds)
+            or not policy_cases or len(set(policy_cases)) != len(policy_cases)
+            or any(c not in POLICY_CASES for c in policy_cases)):
+        raise ValueError('Bounded subsets of the predeclared profile/seed/policy cases required')
     if not output.resolve().is_relative_to(root.resolve()):
         raise ValueError('Pilot outputs must count against the working-root budget')
     fetch_range, iter_range = replay_tools()
@@ -58,6 +69,7 @@ def run(root, binary, output, modes=('conservative',)):
     report = {'schema_version': 1, 'accepted': False, 'dataset_revision': REVISION,
               'dataset_prefix': PREFIX, 'window': [START, END], 'cases': [],
               'attribution_modes': list(modes),
+              'sampling':dict(profile_keys=list(profile_keys),seeds=list(seeds),policy_cases=list(policy_cases)),
               'protocol_sha256': sha(Path(__file__).with_name('bridge_pilot_protocol.md')),
               'binary_sha256': sha(binary), 'source_sha256': {
                   p.name: sha(p) for p in Path(__file__).parent.glob('*.py')},
@@ -111,13 +123,14 @@ def run(root, binary, output, modes=('conservative',)):
         del records
         stages = {s: Distribution() for s in STAGES}
         stages['market_data'] = Distribution(300_000, 100_000, 10_000, 1_000_000, 20_000_000)
-        profiles = [Profile.idealized(), Profile.colocation(), Profile('custom-bursty', stages)]
+        available = dict(idealized=Profile.idealized(),colocation=Profile.colocation(),
+                         custom=Profile('custom-bursty',stages))
+        profiles = [available[key] for key in profile_keys]
         schedules = {}
         import itertools
         for mode, profile in itertools.product(modes, profiles):
-            for seed in range(5):
-                for policy, fraction in [('none', '0'), ('passive', '0.001'), ('passive', '0.01'),
-                                          ('aggressive', '0.001'), ('aggressive', '0.01')]:
+            for seed in seeds:
+                for policy, fraction in policy_cases:
                     clock = Clock(profile, seed)
                     sim = Simulator('10000', '1', '0', '0', '0.0001', clock=clock)
                     trade_replay = TradeReplay(trades, clock, stream='pinned:trades')
