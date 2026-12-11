@@ -200,11 +200,29 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
     save_manifest(output, manifest)
     writers = {}
     dedup = None
+    budget = {'used': 0, 'free': 0, 'pending': 0, 'calls': 1000}
 
-    def guard(extra=0):
-        used = sum(p.stat().st_size for p in output.rglob('*') if p.is_file())
-        if used + extra + 65536 > max_output_bytes or shutil.disk_usage(output).free < reserve_bytes + extra:
+    def guard(extra=0, force=False):
+        # L3 emits only shard bytes between checkpoints: charge every byte in
+        # memory, refreshing filesystem metadata every 1000 records. Scanning
+        # all shard paths for every market message made the cloud pilot slow.
+        # Trade writes also change SQLite, so keep fresh accounting there.
+        if force or dedup is not None or budget['calls'] >= 1000:
+            for writer in writers.values():
+                if writer.handle is not None:
+                    writer.handle.flush()
+            budget['used'] = sum(p.stat().st_size for p in output.rglob('*') if p.is_file())
+            if dedup is not None:
+                # Include dirty pages, not only the current on-disk database.
+                budget['used'] += max(0, dedup.storage_bytes() - dedup.path.stat().st_size)
+            budget['free'] = shutil.disk_usage(output).free
+            budget['pending'] = 0
+            budget['calls'] = 0
+        if (budget['used'] + budget['pending'] + extra + 65536 > max_output_bytes
+                or budget['free'] - budget['pending'] < reserve_bytes + extra):
             raise ValueError('Dataset budget/headroom reached; incomplete evidence retained')
+        budget['pending'] += extra
+        budget['calls'] += 1
 
     try:
         signature = None
@@ -312,7 +330,7 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
                     if dedup is not None:
                         dedup.commit()
                     writer.close()
-                    guard()
+                    guard(force=True)
                     print(f'{feed}: selected source {source_id} generation {generation_id}', flush=True)
             writer.close()
             manifest['shards'].extend(writer.entries)
@@ -330,7 +348,7 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
                 entries = [e for e in writer.entries if e['segment'] == segment_id]
                 report = validate_segment(output, entries, binary, feed, segment_id)
                 manifest['replay'][feed].append({'segment': segment_id, 'report': report})
-                guard()
+                guard(force=True)
         for source in manifest['sources']:
             for catalog in source['catalogs'].values():
                 if sha256(Path(catalog['source'])) != catalog['sha256']:
@@ -344,7 +362,7 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
             raise ValueError('Unexpected retained shards; preserve and inspect separately')
         manifest.update(status='completed', accepted=True)
         save_manifest(output, manifest)
-        guard()
+        guard(force=True)
         return manifest
     except BaseException as error:
         for writer in writers.values():
