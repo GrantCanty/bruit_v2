@@ -7,6 +7,18 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
 
 ## Current state
 
+- **Latest recovery is active:** old session `381233825` subsequently retired; its
+  connection is 404 and refresh reports cancelled. Failed journal/log were saved
+  locally, but original scratch is unavailable. New CPU session `381369824`, exec
+  `19837`, is bootstrapping `/private/tmp/bruit_recovery_complete.py` with immutable
+  source `cdda320`, snapshot bundle SHA recorded in the plan. Log:
+  `kaggle_agent/logs/20261211T162633.141694Z_adf1cd0a_bruit_recovery_complete.log`.
+  Do not start a duplicate cell. It rebuilds only sixth source from originals,
+  using pinned five-job registry `82b24e409aeabeed3622952986402eff35844c87` and
+  a new `derived/replay/v2/archive-recovery-20261211` publication prefix.
+  Serial uploads and bounded 429 retries; 133 local tool tests pass. Read the
+  recovery protocol for new explicit budgets/deadlines. Seventh source remains open.
+
 - **Remote batch is now stopped, not running.** Read-only Jupyter inspection of
   session `381233825` confirms an accessible idle kernel. Local exec `87394` exited
   124 at 16:02 UTC, but remote journal already recorded `failed_retained` at 15:36

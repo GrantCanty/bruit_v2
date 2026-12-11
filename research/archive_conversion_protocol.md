@@ -94,3 +94,38 @@ Publish the compact report and pinned registry/source provenance; the identity
 index is local scratch evidence. This gate has local software tests only until
 the complete immutable registry exists. Cross-job L3 handoff/native range tests
 remain an independent acceptance gate.
+
+## Sixth-source recovery after rate limiting
+
+The original batch stopped on HF HTTP 429 during sixth-source publication; five
+jobs were durably accepted. Its Jupyter environment subsequently retired (404 and
+cancelled creation operation). Compact failed journal/log evidence was saved
+locally before retirement. Retrying an expired connection cannot recover its files.
+
+`recover_archive_job.py` rebuilds only `20261209T173449Z-35c5d76c` from the original
+pinned ownership catalog and seeds the new registry from immutable step-005 at
+revision `82b24e409aeabeed3622952986402eff35844c87`. It requires exactly five parent
+jobs and does not overwrite or rebuild them. The destination is a new immutable
+prefix under `derived/replay/v2/archive-recovery-20261211`.
+
+Recovery declaration: new owned CPU session/root, 16 GiB total working root,
+1 GiB free reserve, 8 GiB direct download payload, 18 GiB reserved publication
+payload (counts repeated full allowlists, not assumed-free retries), 512 MiB
+checkpoint work and 512 MiB public cache. The doubled publication allowance is
+explicitly for bounded retries in this new attempt, not a change to the failed
+attempt's accounting. SDK/HTTP overhead remains outside logical payload accounting.
+
+Processing has a 3,600-second supervisor deadline after tool setup: preparation
+at most 900 s, conversion 1,800 s, acceptance 1,500 s and evidence publication
+300 s, all bounded by that shared deadline. Bootstrap retains its separate installer/
+build timeouts; the local runner timeout is 5,400 s to include setup and cleanup.
+Only owned process groups are terminated at limits, and failed artifacts remain.
+
+Native CRC/checkpoint validation, independent source-to-derived audit and public
+object/range verification are unchanged. HF commit workers are forced to one.
+Only HTTP 429, including an explicit chained upload cause, receives one retry per
+upload call: honor a valid Retry-After up to 300 s, otherwise use 60 s; waits larger
+than the cap fail rather than retry early. Other upload failures propagate.
+Additional uploads, including conflict retries, reserve their full logical payload
+before proceeding. Save new evidence/registry/code snapshot before claiming recovery
+complete. The seventh source and whole-archive audits are separate remaining work.

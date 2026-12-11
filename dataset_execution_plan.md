@@ -365,6 +365,28 @@ and [explicit data-file configurations](https://huggingface.co/docs/hub/en/datas
 
 ## Evidence and current status
 
+### Sixth-source recovery started, 11 December
+
+- The saved Jupyter connection became inaccessible (404). Refreshing the tracked
+  creation operation returned done/cancelled with no usable URLs; retirement of
+  owned session `381233825` was confirmed. Retained sixth-source scratch could no
+  longer be retrieved. The five immutable publications and locally saved failure
+  evidence remain intact. This supersedes the earlier idle-but-accessible status.
+- New owned CPU session `381369824` is running bootstrap for a single-source
+  rebuild/republication, source `cdda320`, bundle SHA-256
+  `59278bda57f0e9a9bd6487fee9f22c6b35184359a26ba01034880841fa14208d`.
+  Working root `/kaggle/working/bruit-recovery-20261211-1625`; local exec `19837`;
+  runner log `20261211T162633.141694Z_adf1cd0a_bruit_recovery_complete.log`.
+- `recover_archive_job.py` pins the five-job parent registry and targets only
+  `20261209T173449Z-35c5d76c` at a new recovery prefix. Serial HF commit uploads,
+  one bounded HTTP 429 retry and explicit repeated-payload accounting are tested.
+  All 133 local tool tests pass. No parser/Rust book behavior was changed.
+- Resource/retry/deadline declarations are in the
+  [conversion protocol](research/archive_conversion_protocol.md#sixth-source-recovery-after-rate-limiting).
+  Same 16 GiB disk / 1 GiB reserve / 8 GiB download limits; new attempt reserves
+  up to 18 GiB publication payload for retries. Processing stops after one hour,
+  excluding separately bounded tool setup. The seventh source remains pending.
+
 ### Archive batch stopped on upload rate limiting, 11 December
 
 - The local runner ended with timeout/exit 124 at `2026-12-11T16:02:27Z` after
