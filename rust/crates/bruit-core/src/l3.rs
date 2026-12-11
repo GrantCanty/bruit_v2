@@ -103,6 +103,26 @@ impl OrderBook {
     pub fn order_count(&self) -> usize {
         if self.valid { self.index.len() } else { 0 }
     }
+    /// Full subscribed visible queues, bids best-first then asks best-first.
+    /// This read-only view is available only after native CRC acceptance.
+    pub fn visible_orders(&self) -> Result<Vec<(Side, usize, &Order)>, Error> {
+        if !self.valid {
+            return Err(Error::NeedsSnapshot);
+        }
+        Ok(self
+            .bids
+            .values()
+            .rev()
+            .map(|q| (Side::Bid, q))
+            .chain(self.asks.values().map(|q| (Side::Ask, q)))
+            .flat_map(|(side, queue)| {
+                queue
+                    .iter()
+                    .enumerate()
+                    .map(move |(rank, order)| (side, rank, order))
+            })
+            .collect())
+    }
     /// A derived snapshot of the last CRC-accepted state, never an original
     /// exchange snapshot. Numeric scales, full depth and queue order survive.
     /// Restore/re-serialize verifies all levels, beyond the top-10 CRC coverage.

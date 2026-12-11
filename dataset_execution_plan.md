@@ -36,6 +36,26 @@ declared attribution/no-impact assumption. Require hand-worked cases and a bound
 real Kaggle pilot before historical execution claims. No model search or edge
 claim is part of this software acceptance; fees/delays are explicit scenarios.
 
+Bounded native-market pilot, declared before execution:
+
+- Pin overlap dataset revision `bea43f1580fa6978e12bc4ebbfcf57cbb36ec278`.
+  BTC/USD ranges: 2026-12-10 03:00:00–03:00:30 UTC and five seconds either side
+  of source handoff 05:37:10.629565026 UTC. No model search or PnL evaluation.
+- Hypothesis: every emitted queue change reconstructs the native accepted
+  full-depth state, and delayed strategy books never receive a later frame early.
+  Reject software acceptance on any state/identity/CRC mismatch, missing validated
+  end marker, budget breach or fabricated continuity across the handoff.
+- Preserve separate replay epochs at each segment. Checkpoint availability is an
+  explicit bootstrap assumption; seeds produce no synthetic market observations.
+  Test idealized, nominal-colocation and custom heavy-tail profiles, seeds 0–4.
+- Follow-up attribution uses only the continuous 03:00 range: trades from
+  03:00:05–03:00:25, reductions from the full 30-second range, primary tolerance
+  100 us, sensitivities 0/1 ms/10 ms, and +5-second shifted controls. Future trade
+  matching is offline evidence only. Keep ambiguity and negative results.
+- CPU Kaggle working budget 4 GiB, cache at most 512 MiB and 1 GiB disk reserve;
+  at most 250,000 native input records and 256 MiB native output per segment.
+  Report software fidelity and attribution separately from hypothetical fills.
+
 Create dependent branches when their work begins, from the accepted dependency
 commit. Commit cohesive tested changes. Do not merge unverified stages into main.
 Keep this checklist current with commands, commit identities and evidence paths.
