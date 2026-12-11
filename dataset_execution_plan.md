@@ -143,11 +143,16 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
   current dataset/checkpoint/Hub tests. An audit of the real overlap artifact
   found zero missing original trade-frame availability bounds.
 - The real overlapping-run recovery passed native replay for three L3 and three
-  trade segments. Independent observation auditing and checkpoint/publication
-  are still running under a one-hour supervisor. Retained working budget is
+  trade segments and independent auditing of 12,987,905 active L3 messages and
+  37,621 unique trades. Normalized L3 observation SHA-256:
+  `528e355c74288dd372ea162d854ba96ceff1b706eeb34b161363a5336fdcc736`.
+  Checkpoint/publication are still running under a one-hour supervisor. Working budget is
   16 GiB with 1 GiB reserve; original source hashes were verified remotely.
   The earlier interrupted manifest is preserved separately. Do not equate this
   in-progress pilot with accepted whole-archive overlap removal.
+- Current-code Kaggle timing evidence is published at
+  `derived/replay/v1/final-timing-validation-20261211.json`, HF revision
+  `7779342b573f1ea0cfb4abddd6e768585e61aeac`.
 - Client account knowledge now updates only on received fill/cancel reports;
   exchange truth cannot prematurely release client funds. Commit `d469ba0` and
   the 27 research tests cover delayed and out-of-order reports. Historical native
