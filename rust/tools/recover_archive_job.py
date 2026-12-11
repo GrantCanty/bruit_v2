@@ -75,8 +75,10 @@ def worker(root,source,mode):
     budget=Budget(root,root/'recovery-budget.json',LIMITS)
     catalog=root/'catalog/catalog.json';job=root/'jobs'/RUN
     if mode=='prepare':prepare_source(catalog,RUN,budget)
-    elif mode=='convert':run_job(catalog,RUN,job,source/'rust/target/release/bruit',
-                                  source/'rust/target/release/examples/l3_checkpoints',budget)
+    elif mode=='convert':
+        job.parent.mkdir(parents=True,exist_ok=True)
+        run_job(catalog,RUN,job,source/'rust/target/release/bruit',
+                source/'rust/target/release/examples/l3_checkpoints',budget)
     elif mode=='accept':
         report,registry=accept(job,catalog,source/'rust/target/release/bruit',budget,
             serial_api(os.environ['HF_TOKEN'],budget),PREFIX,
