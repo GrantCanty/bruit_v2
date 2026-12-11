@@ -4,29 +4,31 @@ Updated: 2026-12-11. This is the working checklist and acceptance contract.
 
 ## Current implementation status
 
-Status as of implementation commit `15945d7`; later entries below retain the
+Status includes the historical-execution branch through `8d30920`; entries below retain the
 history of individual pilots. Checked items mean implemented/tested at the stated
 scope, not validated profitability or production acceptance.
 
 | Component | Implemented and verified | Remaining acceptance |
 | --- | --- | --- |
-| Dataset creation | Non-overlapping exchange-time ownership, exact JSONL shards, manifests, resume and immutable HF publication; real retained-prefix overlap audit passed | Incremental whole-archive conversion and explicit gap/coverage exclusions |
+| Dataset creation | Non-overlapping exchange-time ownership, exact JSONL shards, manifests, resume and immutable HF publication; retained-prefix overlap and bounded edge-case audits passed; seven-run archive inventory pinned | Incremental whole-archive conversion and explicit archive-wide gap/coverage exclusions |
 | Range loading/checkpoints | Native full-book checkpoints, hash-checked range fetch, stable IDs, separate reconstruction/warm-up/active masks; public round trips passed | Larger archive coverage and production-scale throughput |
-| Historical L3 playback | Native CRC-validated changes, full-depth Python mirror, queue priority and depth-exit distinctions | Historical changes still need translation into counterfactual execution inputs |
-| Strategy market observations | Separate delayed L3 view and whole-batch trade arrivals; 45 real-data profile/seed cases passed across independent epochs | Joint strategy/execution driver, freshness and boundary policies, feature warm-up |
-| Reconciliation | Exact offline matching, shifted controls, bounded candidate graphs and explicit ambiguous/excluded events; multiple small real windows tested | Predeclared broader busy/quiet evaluation and declared attribution scenarios; maker identities remain unproven |
-| Execution kernel | Passive queues, partial fills, aggressive depth consumption, cancel races, fees and separate client/exchange accounting; synthetic/golden tests passed | Native historical-data-to-execution bridge and counterfactual shadow-book policy; historical fills are not validated |
-| Instrument/fee scenarios | Exact tick/lot/size/notional checks and versioned hashed configurations | Actual venue metadata/account fee verification and scenario sensitivity |
-| Latency profiles | Seeded idealized/nominal/custom/observed-mode APIs, jitter/tails/stalls and explicit trace mapping; synthetic profiles exercised on real events | Calibrated observed clock mapping and measured deployment/server traces |
+| Historical L3 playback | CRC-validated queues feed a separate shadow book; unknown reductions/depth exits censor exposure; conditional FIFO explanations must pass an entire-frame check | Historical passive-fill accuracy and market impact remain unvalidated |
+| Strategy market observations | Joint causal driver, independently delayed L3/trades and account reports; freshness, decision expiry, warm-up and censor-at-boundary policies | Causal feature/label implementations and integrated research strategies |
+| Reconciliation | Exact bounded graphs, explicit attribution scenarios and predeclared busy/quiet/independent-source evaluation, with corrected shifted-control coverage | More independent days/instruments; maker identities remain unproven |
+| Execution kernel | Native bridge plus conservative/isolated/balanced conditional scenarios; 225 fixed remote cases passed; realized aggressive consumption is never restored | No native positive passive-fill accuracy acceptance; broader size/impact validation |
+| Instrument/fee scenarios | Exact filters, hashed scenarios and a pinned current public BTC/USD/ETH/USD rule snapshot | Actual account fee tier, regional/account eligibility and historical effective rules |
+| Latency profiles | Seeded profiles integrated with diagnostic execution; fixed strategy/size cases across three profiles and five seeds; stale computations expire despite later market refreshes | Calibrated observed clock mapping, measured deployment/server traces and actual strategy performance |
 | Research strategy workflow | Market-data and simulation building blocks available | Causal features/labels, chronological splits, prediction baselines, strategy evaluation and integrated research paper trading |
 
-The immediate next implementation is the **historical-data-to-execution bridge**,
-not rebuilding the already accepted market replay or instrument filters. No new
-Kaggle session is active. The latest recorded checks are 52 research tests, 101
-Python tool tests, Rust workspace tests and formatting/Clippy; these are prior
-validation evidence, not tests rerun for this documentation update. Implementation
-and reports are committed/pushed on the relevant branches; `main` has not received
-these research-stage changes.
+The guarded historical-data-to-execution bridge is implemented. The next dataset
+work is incremental archive conversion with explicit source ownership and gap
+audits; the pinned archive contains 47,386,155,254 raw bytes across seven runs.
+Do not stage it all on the approximately 20 GB Kaggle disk. The job plan identifies
+two runs whose naive input-plus-output staging exceeds a 16 GiB working budget.
+Broader execution accuracy, measured clocks and account fees remain separate gates.
+Latest local checks in this implementation session: 80 research tests, 106 Python
+tool tests, `make check` and `make test` passed. Remote source snapshots and exact
+case scopes are retained with each published report. `main` remains unchanged.
 
 ## Scope and branch sequence
 
@@ -51,11 +53,13 @@ raw market captures locally. Preserve original Hugging Face runs unchanged.
 6. `backtesting/instrument-rules`: exact, versioned instrument/fee scenarios.
 7. `research/execution-attribution`: explicit candidate graphs and batched trade
    observations; preserve uncertainty before any hypothetical execution bridge.
+8. `backtesting/historical-execution-bridge`: guarded native execution driver,
+   conditional attribution sensitivity, public rule snapshot and broader evaluation.
 
 ### Native adapter acceptance contract
 
-The historical-market portion below is implemented and passed its bounded pilot;
-the hypothetical-execution portion remains open. Preserve the same contract:
+The historical-market portion and guarded hypothetical-execution driver passed
+bounded software pilots; historical fill accuracy remains open. Preserve the contract:
 full visible queues, original priority timestamps, explicit changes and depth
 exits must reproduce the native CRC-accepted state. Fail closed on corruption,
 generation/source boundaries, ambiguous executions and resource exhaustion.
@@ -117,10 +121,12 @@ real overlap removal and checkpoint-backed range loading; not whole-archive cove
 - [x] Regression coverage for overlap/range selection, exact timestamps/decimals,
   lifecycle failures, quiet intervals, corruption, budgets, resume, checkpoint
   fidelity, stable identities and batched-trade availability.
-- [ ] Complete an explicit coverage audit of the original edge-case matrix,
+- [x] Complete an explicit bounded coverage audit of the original edge-case matrix,
   including equal-time source readiness, missing per-symbol snapshots and
   multi-symbol observation masks. Existing focused tests do not alone establish
-  exhaustive coverage of every matrix combination.
+  exhaustive coverage of every matrix combination. See
+  [the audit](research/dataset_coverage_audit.md): 12 dataset tests pass locally and
+  remotely, including both initial/reconnect snapshot omissions and staggered readiness.
 - [x] Run a small remote pilot on real HF data; measure actual disk/free space,
   set explicit total working budget and reserve, and retain compact report.
 - [x] Publish versioned derived pilot plus manifest only after integrity checks;
@@ -140,8 +146,11 @@ and broad market-regime generalization are not established.
   reductions/deletions without reusing executed volume or forcing attribution.
 - [x] Freeze separate pilot development/evaluation windows on pinned BTC/USD
   depth-100 data, plus a later fixed continuous-window follow-up.
-- [ ] Extend predeclared evaluation to independently selected busy/quiet regimes
-  and additional runs, with continuous-coverage and boundary exclusions.
+- [x] Extend predeclared evaluation to activity-selected busy/quiet regimes
+  and an additional original run, with coverage/boundary exclusions and separate
+  shifted-control denominators. Retain the initial unaccepted control analysis
+  and corrected independent-window non-evaluable result; the support extension
+  is a separately declared follow-up, not a replacement of those reports.
 - [x] Use exact quantities; classify reductions, increases, deletes and depth
   trimming separately. Do not identify every delete as a cancellation/execution.
 - [x] Match price, taker side, volume and exchange-time proximity. Preserve
@@ -161,25 +170,31 @@ does not validate hypothetical fills, profitability or hidden-liquidity modeling
 
 ## 3. Execution simulator
 
-Status: implemented/tested resolved-event kernel plus native historical-market
-playback; the bridge between them is not implemented or historically validated.
+Status: native historical execution bridge implemented and bounded software pilots
+passed. Positive native passive-fill accuracy and negligible impact are unvalidated.
 
 - [x] Implement separate historical/strategy-visible market books and separate
   exchange/client account knowledge in their respective modules.
-- [ ] Integrate those states through one causal strategy/execution driver, with
+- [x] Integrate those states through one causal strategy/execution driver, with
   explicit freshness, epoch-boundary and exposure-censoring policies.
 - [x] Insert hypothetical passive orders at exchange acceptance behind eligible
   visible orders; track priority, cancellations and partial fills in resolved cases.
 - [x] Implement aggressive depth consumption and one-use execution volume in the
   resolved-event kernel.
-- [ ] Validate both passive/aggressive paths against native historical inputs
-  under a declared counterfactual shadow-book/no-impact policy.
+- [x] Exercise passive/aggressive paths against native historical inputs under
+  a declared shadow-book/no-impact policy: 225 fixed cases, with zero native
+  passive fills and explicit censorship. Synthetic partial-passive cases pass;
+  this does not establish historical passive-fill accuracy.
 - [x] Model pending submit/cancel, fill-before-ack and fill-during-cancel races.
 - [x] Exact cash/quantity/fee accounting, reservations, inventory and risk limits.
 - [x] Add exact instrument acceptance filters and hashed instrument/fee scenarios.
-- [ ] Validate current venue/account inputs separately from declared scenarios.
-- [ ] Explicit small-order/no-impact assumption; size/depth and conservative,
-  central, optimistic attribution sensitivity; hidden liquidity remains unknown.
+- [x] Verify and pin current public venue tick/lot/minimum inputs separately
+  from diagnostic scenarios; see [rule provenance](research/venue_rules_20261211.md).
+- [ ] Verify actual account fees/eligibility and historical effective venue rules.
+- [x] Explicit small-order/no-impact assumption and size/depth sensitivity under
+  conservative, isolated-candidate and balanced-candidate scenarios. These are
+  named assumptions, not estimated central/optimistic truth; hidden liquidity
+  remains unknown. Actual market-impact acceptance remains open.
 - [x] Invalid books/gaps fail closed for new risk; existing orders remain exposed.
   Censor unknowable outcomes instead of manufacturing fills or freezing markets.
 - [x] Hand-worked golden cases, accounting invariants and deterministic replay.
@@ -203,8 +218,9 @@ fills or an established trading edge. No actual exchange order submission.
   uncertainty. No latency profile reconstructs missing historical market events.
 - [x] Exercise multiple predeclared seeds on real event streams: three profiles
   × five seeds × three independent epochs; retain all cases and final-state checks.
-- [ ] Evaluate strategy/execution sensitivity across those seeds after the bridge
-  exists; market replay fidelity alone does not establish PnL/fill sensitivity.
+- [x] Evaluate fixed diagnostic order/size sensitivity across three profiles and
+  five seeds through the bridge. Retain every outcome; zero-fee software cases
+  do not establish strategy PnL or native passive-fill accuracy.
 - [ ] Acquire measured server/deployment traces and explicit observed clock
   calibration; no physical latency benchmark has been performed.
 
@@ -212,6 +228,79 @@ Acceptance: deterministic scheduler tests including equal-time ordering, cancel
 races, cross-feed delays and causality; identical scenario schedules reproduce.
 
 ## Evidence and current status
+
+### Historical execution bridge and broader evaluation, 11 December
+
+- Branch `backtesting/historical-execution-bridge`, implementation beginning at
+  `b9f09e5`, with decision-expiry correction `0670754`, instrument binding
+  `82d3e1b` and final current source `8d30920`. The driver keeps native truth,
+  shadow liquidity, delayed observations and client/exchange accounts separate.
+  Feature warm-up and stale decisions block new risk; a newer book arrival cannot
+  make an old computation fresh. Epoch ends censor rather than liquidate.
+- Conservative native pilot: 75 fixed cases over one two-second BTC/USD epoch,
+  202 active frames / 9,178 native input records compacted to 206 after validation,
+  six independently observed trades per case. Three profiles × five seeds ×
+  no-order plus two passive/two aggressive size diagnostics. Thirty aggressive
+  fill records, thirty censored passive orders, no inferred passive fills.
+  Published prefix `derived/backtesting/v1/conservative-execution-bridge-20261211`,
+  revision `0c35d48aac462b973411b154956d24c98e8ecd3b`.
+- Conditional sensitivity: 150 additional cases under isolated-candidate and
+  balanced-candidate assumptions, with whole-frame FIFO checks and one-use trade
+  volume. Both modes offered six frames in this short range and produced no
+  passive fills. Exposed outcomes censor before later candidate flow. Published
+  prefix `derived/backtesting/v1/conditional-execution-sensitivity-20261211`,
+  revision `75e7681280cbb6c9db48ce146a8803177338bd61`. Hand-worked cases separately
+  verify conditional passive partial fills, subsequent shadow divergence and
+  rejection of non-FIFO explanations; these are synthetic software cases.
+- Nine final-source diagnostics add applied-frame/execution IDs, instrument
+  binding and decision expiry. In each no-order conditional case, five of six
+  offered frames passed the runtime gate, accounting for five execution events.
+  Passive cases were already censored and applied none. Aggressive cases consumed
+  shadow depth once, then blocked further risk at historical divergence. This
+  verifies guarded software behavior, not positive native passive-fill accuracy.
+- Broader predeclared reconciliation ranked three earlier ten-second trade
+  windows, freezing quiet 03:10 (7 selection trades) and busy 04:10 (199 selection
+  trades). Their later evaluation windows had only 6 and 7 trades respectively:
+  selection activity did not establish persistently busy evaluation conditions.
+  A different original run contributed 3 evaluation trades. At 100 us, all 16
+  trades / 0.29440950 BTC had balanced candidates; all covered +5 s controls had
+  zero candidate volume. Across these windows 6,630 depth exits were excluded.
+  These small samples support the declared candidate-coverage criterion only;
+  maker identity remains unproven and guaranteed passive execution stays zero.
+- The initial control analysis incorrectly scored shifted events outside native
+  support as unmatched. Its original output/source are retained as unaccepted
+  methodology evidence. The corrected original independent window had no covered
+  control trades and remains non-evaluable. A separately predeclared six-second
+  support extension, with unchanged evaluation window and thresholds, made that
+  control evaluable. All versions, inputs, graphs, denominators and exclusions
+  remain in separate subdirectories; the old result was not rewritten.
+- Final evidence, tested source snapshots, current per-module hashes, public
+  rules and nine diagnostics:
+  [HF report](https://huggingface.co/datasets/cheoso/kraken_trading/tree/4749a80710747ef747aacc58d55abd8d6401cc48/derived/backtesting/v1/bridge-final-acceptance-20261211).
+  Public compact-report roundtrip SHA-256:
+  `49cb0831cee8dcb5caf4b49fb276ada893db6ef178dff9be5d3e82b8a221a2a2`.
+  All downloaded final per-module hashes match the local source. Source hashes
+  and retained snapshots identify exactly which implementation each pilot tested.
+- Current checks: 80 research tests pass locally and remotely without skips;
+  106 Python tool tests and `make check`/`make test` passed locally. All 12 dataset
+  tests also passed with the native release CLI remotely. No Rust market-book
+  behavior changed in this stage. Current public rule inputs are pinned with raw
+  response hashes; account fees and historical effective rules remain unverified.
+- Seven original runs total 47,386,155,254 raw bytes. The immutable archive
+  inventory includes expected HF hashes and per-run input/output/checkpoint/workspace
+  estimates, not independently downloaded whole-source verification or conversion.
+  Two runs exceed naive staging under a 16 GiB working budget. See the published
+  archive job plan referenced in the next-work section. No raw captures were
+  downloaded to the Mac and original `runs/` were not changed.
+- Measured dedicated Kaggle disk capacity was 20,957,446,144 bytes; final report
+  staging used 1,897,887,065 bytes, below the 4 GiB working budget and with more
+  than 1 GiB reserve. No long live collection, physical latency benchmark,
+  whole-archive conversion, strategy/model search or actual order submission was
+  performed. The production collector was unchanged.
+- Owned CPU session `381100246` was cancelled after immutable publication and
+  public verification; endpoint retirement was confirmed by HTTP 404. Five compact
+  reports (18,575 bytes total) and receipts were retained locally under ignored
+  `rust/validation/2026-12-11-historical-execution-bridge/`; no local raw downloads.
 
 ### Native market adapter and instrument scenarios, 11 December
 
@@ -386,30 +475,29 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 
 ### Next acceptance work
 
-1. Implement the remaining historical-data-to-execution bridge. Preserve
-   group attribution uncertainty, old queue priority, depth exits, original
-   clock domains and independent strategy notification timing.
-   Native historical/arrival playback and candidate graphs now pass their pilots;
-   the remaining bridge must map those records into hypothetical execution without
-   reusing volume. Keep the historical book independent from the counterfactual
-   queue: our aggressive orders consume liquidity that still existed historically,
-   and passive fills can divert volume from historical resting orders. Later native
-   edits can therefore disagree with simulated queues. Do not force-reset exposed
-   orders or apply both a trade and its matched L3 reduction. Declare a shadow-book
-   and small-order policy, or censor the affected outcomes. Add explicit cases for
-   those divergences, unknown reductions, old-priority depth entries, partial fills
-   and fill/cancel races before any historical fill-accuracy claim.
+1. Expand fill-accuracy acceptance of the implemented guarded bridge. Its native
+   pilot censors passive orders before positive conditional fills; synthetic
+   partial-passive cases and no-order native FIFO explanations do not establish
+   historical passive-fill accuracy. Keep historical and counterfactual queues
+   separate; never replenish consumed liquidity, force-reset exposed orders or
+   apply both trade volume and its reduction. Preserve all unresolved exposure,
+   hidden-liquidity and no-impact uncertainty in broader order-policy studies.
 2. Expand the cleaned archive incrementally from the accepted real handoff pilot.
    Do not mistake retained prefixes for whole-archive overlap removal; preserve
-   discontinuities and impose explicit per-job total disk/transfer limits.
+   discontinuities and impose explicit per-job total disk/transfer limits. The
+   pinned seven-run inventory/job plan is published at revision
+   `dd17cde80dc49b2a42f5ddfdd8da7af148139a95`, prefix
+   `derived/replay/v1/archive-job-plan-20261211`. Object hashes are expected HF
+   identities, not newly independently downloaded source hashes. The two largest
+   runs require streaming/generation jobs under a 16 GiB staging budget.
 3. Use the accepted overlap/checkpoint pilots to expand checkpoint-equipped versions;
    retain explicit range/cache limits and source integrity evidence.
-4. Validate venue/account inputs and add declared attribution/order-size
-   sensitivity; broaden reconciliation windows before historical fill claims.
-   Exact declared instrument/fee scenarios are implemented; validate actual venue
-   metadata/account fees separately. Wider busy/quiet evaluation, size/no-impact
-   sensitivity and a causal feature/label pipeline remain open. Cross-boundary
-   labels/exposure must be excluded or censored, not closed at a future-known price.
+4. Verify actual account fees, regional eligibility and historical effective rules
+   separately from the pinned public rule snapshot. Fixed size/profile/attribution
+   diagnostics and a broader activity-selected reconciliation study are complete
+   at their bounded scope; more independent days/instruments, actual impact and
+   native positive passive-fill accuracy remain open. Cross-boundary labels and
+   exposure must be excluded/censored, never closed at a future-known price.
 5. Observed replay needs declared clock calibration; actual server latency traces
    have not been supplied/measured. Synthetic profiles are scenarios, not measurements.
 6. Once execution acceptance is sufficient, build causal features/labels and
