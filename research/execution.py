@@ -14,7 +14,7 @@ def exact(method):
     @wraps(method)
     def wrapped(*args, **kwargs):
         with localcontext() as context:
-            context.prec = 80
+            context.prec = 192
             return method(*args, **kwargs)
     return wrapped
 
@@ -48,6 +48,10 @@ class Resting:
     ours: bool = False
 
 
+class RiskRejection(ValueError):
+    """Expected client-side risk rejection; no exchange order was sent."""
+
+
 class Simulator:
     """Integer-ns scheduler, explicit fees, no leverage and cancel-new STP.
 
@@ -57,12 +61,13 @@ class Simulator:
     (exchange-truth diagnostics). Market-data delivery is scheduled separately.
     """
     PRIORITY = {'add': 0, 'cancel_external': 0, 'trade': 0, 'gap': 0,
-                'accept': 1, 'cancel': 2, 'report': 3, 'market_delivery': 3}
+                'accept': 1, 'cancel': 2, 'report': 3, 'market_delivery': 3,
+                'client_submit': 4, 'client_cancel': 4}
     LIVE = {'pending', 'open', 'censored'}
 
     @exact
     def __init__(self, cash, inventory, maker_fee_bps, taker_fee_bps,
-                 max_order_quantity, max_events=1_000_000, max_orders=10000):
+                 max_order_quantity, max_events=1_000_000, max_orders=10000, clock=None):
         self.cash, self.inventory = decimal(cash), decimal(inventory)
         self.maker_fee, self.taker_fee = decimal(maker_fee_bps)/10000, decimal(taker_fee_bps)/10000
         self.max_order_quantity = decimal(max_order_quantity)
@@ -87,6 +92,8 @@ class Simulator:
         self.market_valid = False
         self.strategy_fresh = True
         self.account_certain = True
+        self.clock = clock
+        self.report_counts = {}
 
     def schedule(self, at, kind, **payload):
         if type(at) is not int or at < self.now or kind not in self.PRIORITY:
@@ -102,7 +109,13 @@ class Simulator:
         self.ledger.append(dict(time_ns=self.now, kind=kind, **fields))
 
     def _report(self, order, kind, **fields):
-        self.schedule(self.now+order.report_delay_ns, 'report', order_id=order.id,
+        count = self.report_counts.get(order.id, 0)
+        self.report_counts[order.id] = count+1
+        delay = order.report_delay_ns
+        if self.clock is not None:
+            delay = self.clock.sample('fill_in' if kind == 'fill' else 'ack_in',
+                                      f'{order.id}:{kind}:{count}', self.now)
+        self.schedule(self.now+delay, 'report', order_id=order.id,
                       kind_report=kind, exchange_ns=self.now, **fields)
 
     @exact
@@ -150,12 +163,12 @@ class Simulator:
         if type(outbound_ns) is not int or type(report_ns) is not int or min(outbound_ns, report_ns) < 0:
             raise ValueError('Nonnegative integer delays required')
         if not self.strategy_fresh or not self.account_certain or not self.market_valid:
-            raise ValueError('New risk blocked by freshness/coverage/account uncertainty')
+            raise RiskRejection('New risk blocked by freshness/coverage/account uncertainty')
         reserved_cash, reserved_inventory = self.reserved()
         required = quantity*price*(1+max(Decimal(0), self.maker_fee, self.taker_fee))
         if ((side == 'buy' and self.cash-reserved_cash < required)
                 or (side == 'sell' and self.inventory-reserved_inventory < quantity)):
-            raise ValueError('Insufficient available funds/inventory')
+            raise RiskRejection('Insufficient available funds/inventory')
         order = Order(id, side, price, quantity, quantity, post_only=post_only,
                       ioc=ioc, report_delay_ns=report_ns)
         self.orders[id] = order
@@ -321,4 +334,11 @@ class Simulator:
                 self._trade(**payload)
             elif kind == 'gap':
                 self._gap(**payload)
+            elif kind == 'client_submit':
+                try:
+                    self.send_order(**payload)
+                except RiskRejection as error:
+                    self._record('client_risk_rejection', order_id=payload['id'], reason=str(error))
+            elif kind == 'client_cancel':
+                self.send_cancel(**payload)
         self.now = until

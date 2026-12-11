@@ -129,6 +129,19 @@ class ExecutionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.trade(sim, 99, '1')
 
+    def test_tiny_exact_fees_are_not_rounded_away(self):
+        from decimal import localcontext
+        sim = Simulator('1', '0', '0', '0.0000000000000000000000000001', '1')
+        sim.seed_book([dict(id='bid', side='buy', price='0.0000000000000000000000000001', quantity='1'),
+                       dict(id='ask', side='sell', price='0.0000000000000000000000000002', quantity='1')])
+        sim.send_order('ours', 'buy', '0.0000000000000000000000000002',
+                       '0.0000000000000000000000000001', 0, 0)
+        sim.advance(0)
+        self.assertEqual(sim.fees, Decimal('2e-88'))
+        with localcontext() as context:
+            context.prec = 192
+            self.assertEqual(sim.cash, Decimal(1)-Decimal('2e-56')-Decimal('2e-88'))
+
 
 if __name__ == '__main__':
     unittest.main()
