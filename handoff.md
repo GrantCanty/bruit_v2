@@ -7,6 +7,29 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
 
 ## Current state
 
+- **Latest work supersedes the older branch status below.** Main workspace branch
+  is `dataset/incremental-archive-jobs`, pushed through `f016805`. An owned CPU
+  session `381233825` is running the sequential archive controller from immutable
+  source `e54d9b0`; local exec session `87394`, runner log
+  `kaggle_agent/logs/20261211T104206.332915Z_286e44e4_bruit_archive_batch_complete.log`.
+  Poll that client/log; do not start a duplicate busy-kernel cell. First source
+  conversion is underway; no new full-source published acceptance yet.
+- Controller script `/private/tmp/bruit_archive_batch_complete.py` chains audit,
+  publication, object/range/native checks and evidence/registry commits before each
+  next source. Root `/kaggle/working/bruit-archive-20261211`, 16 GiB working cap,
+  1 GiB reserve, 18,000-second total cap. All raw data stays remote. Failed attempts
+  stop and retain evidence; only verified published task-owned scratch is released.
+- Expired session `381113833` completed its first worker, then expired before
+  publication. Never report that receipt as public acceptance. Negative evidence
+  revision `f2e87e4c5b2efce96159a94459d7e5fe2ade6094`, prefix
+  `derived/replay/v2/archive-20261211/expired-attempt-381113833`.
+- Separate worktree `/private/tmp/bruit-causal-baselines-20261211`, branch
+  `research/causal-baselines`, starts at accepted `b5396ae`. Causal features, labels
+  and simple CPU baselines pass eleven synthetic tests. Read its predeclared
+  `research/forecast_baseline_protocol.md` before any real-data fit; none performed.
+  See current plan for acceptance distinctions. Do not mix branches or overwrite
+  unrelated modifications in the nested Kaggle runner repository.
+
 - Branch `backtesting/historical-execution-bridge`, from accepted
   `research/execution-attribution`. Implementation through `8d30920`; subsequent
   commits update evidence/checklists. Main is unchanged.

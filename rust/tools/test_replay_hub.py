@@ -65,6 +65,23 @@ class HubTests(unittest.TestCase):
         self.assertEqual(calls, ['manifest.json', 'level3/000000.jsonl'])
         self.assertFalse((cache/'trades').exists())
 
+    def test_publication_retries_only_head_conflict_and_rechecks_no_overwrite(self):
+        class Conflict(Exception):response=SimpleNamespace(status_code=409)
+        class Api:
+            def __init__(self):self.calls=[]
+            def repo_info(self,**kw):return SimpleNamespace(sha=('a' if not self.calls else 'b')*40)
+            def list_repo_files(self,*args,**kw):return []
+            def upload_folder(self,**kw):
+                self.calls.append(kw['parent_commit'])
+                if len(self.calls)==1:raise Conflict()
+                return SimpleNamespace(oid='c'*40)
+        api=Api();result=publish(self.root,'owner/data','derived/replay/new',api)
+        self.assertEqual(api.calls,['a'*40,'b'*40]);self.assertEqual(result['conflict_retries'],1)
+        api=Api()
+        api.list_repo_files=lambda *a,**k: ['derived/replay/new/manifest.json'] if api.calls else []
+        with self.assertRaisesRegex(ValueError,'overwrite'):publish(self.root,'owner/data','derived/replay/new',api)
+        self.assertEqual(len(api.calls),1)
+
     def test_cache_limit_spans_versions_and_download_hook_accounts_for_metadata(self):
         maximum=(self.root/'manifest.json').stat().st_size+(self.root/'level3/000000.jsonl').stat().st_size+1
         transferred=[]

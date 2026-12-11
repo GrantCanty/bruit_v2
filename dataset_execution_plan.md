@@ -335,6 +335,28 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
   immutable evidence after each completed interval before proceeding to the next,
   retaining the expired attempt separately. No production collector or real order
   path is involved.
+- Publication robustness: local publisher now retries at most two HTTP 409 parent
+  commit conflicts, refreshing the pinned parent and repeating the immutable-prefix
+  check each time. Other failures propagate. This change is not hot-deployed into
+  the running controller's `e54d9b0` source snapshot.
+
+### Causal forecast software preparation, 11 December
+
+- Isolated branch `research/causal-baselines` starts from accepted execution bridge
+  `b5396ae`; feature implementation begins at `310024d`. No raw market data is
+  downloaded to the Mac. Native delivered-book projections and whole delivered
+  trade batches feed a bounded fixed grid, with explicit schema, independent feed
+  generations, warmup, stale/reset continuity and right-censored return/move labels.
+  Chronological splits purge overlapping label intervals.
+- Simple CPU baselines implement zero return, training-only standardized ridge,
+  empirical/binned move probabilities, proper forecast scores and temporal-block
+  diagnostics. Eleven focused synthetic tests pass. No real-data model has been
+  trained/scored; no strategy, positive passive-fill accuracy or edge is established.
+- `research/forecast_baseline_protocol.md` on that branch fixes the first accepted
+  source, earliest supported thirty-minute BTC/USD epoch, 18/6/6-minute splits,
+  100 ms / one-second / five-second horizons, fixed candidates and resource limits.
+  Real-data execution waits for immutable archive acceptance and available remote
+  resources. This preparation does not complete the forecast-evaluation gate.
 
 ### Historical execution bridge and broader evaluation, 11 December
 

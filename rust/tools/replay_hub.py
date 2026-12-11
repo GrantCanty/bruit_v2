@@ -22,7 +22,7 @@ def safe_path(name):
     return str(path)
 
 
-def publish(root, repo, prefix, api=None):
+def publish(root, repo, prefix, api=None, max_conflict_retries=2):
     root = Path(root)
     prefix = safe_path(prefix)
     if not prefix.startswith('derived/replay/'):
@@ -46,10 +46,8 @@ def publish(root, repo, prefix, api=None):
     if api is None:
         from huggingface_hub import HfApi
         api = HfApi(token=os.environ.get('HF_TOKEN'))
-    revision = api.repo_info(repo_id=repo, repo_type='dataset').sha
-    if any(path == prefix or path.startswith(prefix+'/')
-           for path in api.list_repo_files(repo, repo_type='dataset', revision=revision)):
-        raise ValueError('Refusing to overwrite an existing dataset version')
+    if type(max_conflict_retries) is not int or not 0<=max_conflict_retries<=2:
+        raise ValueError('Bounded publication conflict retry count required')
     names = ['manifest.json', 'config.toml'] + [e['path'] for e in manifest['shards']]
     names += [e['path'] for e in manifest.get('checkpoints', [])]
     names += [f'{segment["feed"]}-{i:06d}-replay.json'
@@ -57,11 +55,22 @@ def publish(root, repo, prefix, api=None):
     if (root/'README.md').exists():
         names.append('README.md')
     # One atomic commit. Exclude source archives, SQLite, logs, partials and secrets.
-    result = api.upload_folder(repo_id=repo, repo_type='dataset', folder_path=str(root),
-        path_in_repo=prefix, allow_patterns=names, parent_commit=revision,
-        commit_message=f'Publish validated replay pilot: {prefix}')
+    for attempt in range(max_conflict_retries+1):
+        revision=api.repo_info(repo_id=repo,repo_type='dataset').sha
+        if any(path==prefix or path.startswith(prefix+'/')
+               for path in api.list_repo_files(repo,repo_type='dataset',revision=revision)):
+            raise ValueError('Refusing to overwrite an existing dataset version')
+        try:
+            result=api.upload_folder(repo_id=repo,repo_type='dataset',folder_path=str(root),
+                path_in_repo=prefix,allow_patterns=names,parent_commit=revision,
+                commit_message=f'Publish validated replay pilot: {prefix}')
+            break
+        except Exception as error:
+            status=getattr(getattr(error,'response',None),'status_code',getattr(error,'code',None))
+            if status!=409 or attempt==max_conflict_retries:raise
     return {'repo': repo, 'prefix': prefix, 'parent_revision': revision,
-            'revision': result.oid, 'manifest_sha256': sha256(root/'manifest.json')}
+            'revision': result.oid, 'manifest_sha256': sha256(root/'manifest.json'),
+            'conflict_retries':attempt}
 
 
 def needed_files(manifest, start, end, feed, symbol, warmup_start=None):
