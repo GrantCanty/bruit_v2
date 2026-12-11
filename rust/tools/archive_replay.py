@@ -18,6 +18,7 @@ import tomllib
 import urllib.request
 
 from replay_catalog import timestamp_ns
+from replay_catalog import index_capture
 from replay_dataset import build
 from replay_checkpoints import attach
 from replay_hub import safe_path
@@ -72,7 +73,11 @@ class Budget:
     def charge_download(self, count):
         self.value['download_bytes']+=count;self.persist()
         if self.value['download_bytes'] > self.limits.download_bytes:
-            raise ValueError('Source-download payload budget reached')
+            raise ValueError('Download payload budget reached')
+
+    def read_remote(self, source, maximum):
+        count=min(maximum,max(1,self.limits.download_bytes-self.value['download_bytes']+1))
+        data=source.read(count);self.charge_download(len(data));return data
 
     def reserve_publication(self, count):
         if self.value['publication_payload_bytes']+count > self.limits.publication_bytes:
@@ -276,9 +281,11 @@ def run_job(catalog_path, run, output, binary, exporter, budget, *, resume=False
             manifest=existing
         else:
             if dataset.exists():allowance+=sum(p.stat().st_size for p in dataset.rglob('*') if p.is_file())
+            cache_path=inputs/'source-catalogs.json'
+            cache=json.loads(cache_path.read_text()) if cache_path.exists() else None
             manifest=build([inputs],dataset,binary,max_output_bytes=allowance,
                 reserve_bytes=budget.limits.reserve_bytes,provenance=provenance,
-                resume=resume and dataset.exists(),source_selection=selection)
+                resume=resume and dataset.exists(),source_selection=selection,source_catalogs=cache)
         report['status']='native_replay_passed';save(output/'job.json',report);budget.check()
         if not manifest.get('checkpoints'):
             if (dataset/'checkpoint-work').exists():

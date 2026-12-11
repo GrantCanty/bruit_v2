@@ -184,7 +184,7 @@ def validate_segment(root, entries, binary, feed, segment_id):
 
 def build(runs, output, binary, shard_bytes=64*1024**2,
           max_output_bytes=8*1024**3, reserve_bytes=1024**3, provenance=None, resume=False,
-          source_selection=None):
+          source_selection=None, source_catalogs=None):
     if min(shard_bytes, max_output_bytes, reserve_bytes) <= 0:
         raise ValueError('Positive resource limits required')
     runs, output, binary = [Path(p).resolve() for p in runs], Path(output), Path(binary).resolve()
@@ -252,8 +252,11 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
 
     try:
         signature = None
-        cached_sources = ({str(Path(source['run']).resolve()): source for source in previous['sources']}
-                          if resume else {})
+        cached_sources = dict(source_catalogs or {})
+        if set(cached_sources)-set(map(str,runs)):
+            raise ValueError('Cached catalog refers to an unrequested source')
+        if resume:
+            cached_sources.update({str(Path(source['run']).resolve()):source for source in previous['sources']})
         for run in runs:
             settings = tomllib.loads((run / 'config.toml').read_text())
             current = {key: settings.get(key) for key in ('symbols', 'depth', 'l3_websocket_url', 'websocket_url')}

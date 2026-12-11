@@ -81,12 +81,18 @@ def add(registry,report_bytes,manifest_bytes,*,revision,prefix,roundtrip_sha256)
         raise ValueError('Job exceeds catalog ownership')
     provenance=manifest['provenance']
     if (provenance['catalog_sha256']!=result['catalog_sha256'] or provenance['ownership']!=bounds
+            or provenance.get('run')!=report['run']
             or len(manifest['sources'])!=1 or manifest['signature']!=result['catalog']['signature']
-            or list(manifest.get('source_selection',{}).values())!=[bounds]):
+            or list(manifest.get('source_selection',{}).values())!=[bounds]
+            or manifest['sources'][0]['config_sha256']!=source['config_sha256']
+            or manifest['sources'][0].get('selection_start_ns',manifest['sources'][0]['ready_ns'])!=bounds['start_ns']
+            or manifest['sources'][0]['end_exclusive_ns']!=bounds['end_ns']):
         raise ValueError('Dataset identity/selection differs from job report')
     for relative,entry in source['objects'].items():
         verified=report['source_hashes'][relative]
+        actual_source=manifest['sources'][0]['catalogs'][relative.split('/')[1].split('.')[0]]
         if (not verified.get('full_hash_verified') or any(verified[k]!=entry[k] for k in ('bytes','sha256'))
+                or any(actual_source[k]!=entry[k] for k in ('bytes','sha256'))
                 or any(provenance['complete_source_hashes'][relative][k]!=verified[k]
                        for k in ('bytes','sha256','full_hash_verified'))):
             raise ValueError('Complete original-source hash evidence required')

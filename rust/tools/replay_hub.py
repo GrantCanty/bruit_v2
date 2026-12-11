@@ -109,7 +109,8 @@ def needed_shards(manifest, start, end, feed, symbol, warmup_start=None):
 
 
 def fetch_range(repo, revision, prefix, cache, start, end, feed, symbol,
-                max_cache_bytes=2*1024**3, reserve_bytes=512*1024**2, warmup_start=None):
+                max_cache_bytes=2*1024**3, reserve_bytes=512*1024**2, warmup_start=None,
+                read_remote=None):
     """Immutable revision + shard hashes. Range size includes required pre-roll."""
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo):
         raise ValueError('Invalid dataset repository')
@@ -120,10 +121,11 @@ def fetch_range(repo, revision, prefix, cache, start, end, feed, symbol,
     prefix = safe_path(prefix)
     base = f'https://huggingface.co/datasets/{repo}/resolve/{revision}/{prefix}'
     headers = {'Accept-Encoding': 'identity'}
+    read_remote=read_remote or (lambda source,count:source.read(count))
     def open_remote(name):
         return urllib.request.urlopen(urllib.request.Request(base+'/'+safe_path(name), headers=headers), timeout=60)
     with open_remote('manifest.json') as response:
-        raw = response.read(16*1024**2+1)
+        raw = read_remote(response,16*1024**2+1)
     if len(raw) > 16*1024**2:
         raise ValueError('Manifest exceeds metadata budget')
     manifest = json.loads(raw)
@@ -135,9 +137,10 @@ def fetch_range(repo, revision, prefix, cache, start, end, feed, symbol,
     if local.exists() and local.read_bytes() != raw:
         raise ValueError('Pinned manifest cache differs')
     expected = len(raw) + sum(e['bytes'] for e in selected)
-    used = sum(p.stat().st_size for p in root.rglob('*') if p.is_file())
+    used = sum(p.stat().st_size for p in Path(cache).rglob('*') if p.is_file())
     missing = sum(e['bytes'] for e in selected if not (root/safe_path(e['path'])).exists())
-    if expected > max_cache_bytes or used+missing > max_cache_bytes or shutil.disk_usage(root).free < reserve_bytes+missing:
+    metadata_missing=0 if local.exists() else len(raw)
+    if expected > max_cache_bytes or used+missing+metadata_missing > max_cache_bytes or shutil.disk_usage(root).free < reserve_bytes+missing+metadata_missing:
         raise ValueError('Requested range plus reconstruction exceeds cache/disk budget')
     if not local.exists():
         with local.open('xb') as output:
@@ -153,7 +156,7 @@ def fetch_range(repo, revision, prefix, cache, start, end, feed, symbol,
         count = 0
         digest = hashlib.sha256()
         with open_remote(entry['path']) as source, temporary.open('xb') as output:
-            while block := source.read(min(1024**2, entry['bytes']-count+1)):
+            while block := read_remote(source,min(1024**2, entry['bytes']-count+1)):
                 count += len(block)
                 if count > entry['bytes'] or shutil.disk_usage(root).free < reserve_bytes+len(block):
                     raise ValueError('Shard size/disk bound reached; partial retained')

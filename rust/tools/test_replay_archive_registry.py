@@ -15,6 +15,7 @@ class ArchiveRegistryTests(unittest.TestCase):
             repo='test/dataset',revision='a'*40,signature=dict(symbols=['BTC/USD'],depth=10),sources=[])
         for i in range(2):
             self.catalog['sources'].append(dict(run=f'run{i}',readiness=dict(ready_ns=i*10**9),
+                config_sha256='e'*64,
                 ownership=dict(start_ns=i*10**9,end_ns=(i+1)*10**9 if i==0 else None),
                 objects={f'raw/{f}.jsonl':dict(bytes=10,sha256='b'*64) for f in ('level3','trades')}))
         self.registry=create(encoded(self.catalog))
@@ -29,8 +30,10 @@ class ArchiveRegistryTests(unittest.TestCase):
             exchange_max_ns=support_end if support_end is not None else (bounds['end_ns'] or 2*10**9)-1)})
         manifest=dict(accepted=True,status='completed',replay=dict(level3=[{}],trades=[{}]),checkpoints=[{}],
             source_selection={'/input':bounds},signature=self.catalog['signature'],
-            provenance=dict(catalog_sha256=self.registry['catalog_sha256'],ownership=bounds,complete_source_hashes=hashes),
-            sources=[dict(catalogs={f:dict(generations=[generation]) for f in ('level3','trades')})],
+            provenance=dict(run=source['run'],catalog_sha256=self.registry['catalog_sha256'],ownership=bounds,complete_source_hashes=hashes),
+            sources=[dict(config_sha256='e'*64,ready_ns=source['readiness']['ready_ns'],
+                selection_start_ns=bounds['start_ns'],end_exclusive_ns=bounds['end_ns'],
+                catalogs={f:dict(bytes=10,sha256='b'*64,generations=[generation]) for f in ('level3','trades')})],
             boundaries=[],unavailable_intervals=[])
         body=encoded(manifest)
         report=dict(accepted=True,status='completed',run=source['run'],catalog_sha256=self.registry['catalog_sha256'],

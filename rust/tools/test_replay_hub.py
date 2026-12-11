@@ -65,6 +65,25 @@ class HubTests(unittest.TestCase):
         self.assertEqual(calls, ['manifest.json', 'level3/000000.jsonl'])
         self.assertFalse((cache/'trades').exists())
 
+    def test_cache_limit_spans_versions_and_download_hook_accounts_for_metadata(self):
+        maximum=(self.root/'manifest.json').stat().st_size+(self.root/'level3/000000.jsonl').stat().st_size+1
+        transferred=[]
+        def remote(request,timeout):
+            name=request.full_url.rsplit('/pilot/',1)[1]
+            return io.BytesIO((self.root/name).read_bytes())
+        def read(source,count):
+            data=source.read(count);transferred.append(len(data));return data
+        with patch('urllib.request.urlopen',remote):
+            fetch_range('owner/data','a'*40,'derived/replay/pilot',self.root/'cache',
+                '1970-01-01T00:00:00Z','1970-01-01T00:00:01Z','level3','BTC/USD',
+                max_cache_bytes=maximum,reserve_bytes=1024,read_remote=read)
+            with self.assertRaisesRegex(ValueError,'budget'):
+                fetch_range('owner/data','b'*40,'derived/replay/pilot',self.root/'cache',
+                    '1970-01-01T00:00:00Z','1970-01-01T00:00:01Z','level3','BTC/USD',
+                    max_cache_bytes=maximum,reserve_bytes=1024,read_remote=read)
+        self.assertEqual(sum(transferred),2*(self.root/'manifest.json').stat().st_size+
+                         (self.root/'level3/000000.jsonl').stat().st_size)
+
     def test_reject_unsafe_paths_and_cache_budget(self):
         for name in ('../secret', '/absolute', 'folder/../../secret', 'a\\b'):
             with self.assertRaises(ValueError):

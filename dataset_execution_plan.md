@@ -308,6 +308,17 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
   logical payload accounting; these are not wire-byte measurements.
   Dedicated session `381113833` measured 20,957,446,144 disk bytes. Failed attempts
   retain source partials, logs and unaccepted job reports; none are silently restarted.
+- That worker completed in 1,056 seconds: both complete original hashes verified,
+  79 shards, 118 native checkpoints and nine replay segments. Its 11,620,909,346-byte
+  working footprint stayed within budget. The environment subsequently expired
+  before independent audit/publication; HTTP 404 confirmed retirement. This is
+  **unpublished worker acceptance**, not an accepted published archive interval.
+  The compact original receipt is preserved locally; the missing remote scratch
+  cannot be treated as published or verified by public roundtrip.
+- Recovery uses a new owned CPU session and a controller that chains conversion,
+  independent original-to-derived wire audit, immutable publication, object identity
+  verification and public native range tests within one invocation. Original runs
+  remain unchanged. The expired attempt is retained as operational negative evidence.
 
 ### Historical execution bridge and broader evaluation, 11 December
 
