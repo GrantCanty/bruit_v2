@@ -142,6 +142,34 @@ class ExecutionTests(unittest.TestCase):
             context.prec = 192
             self.assertEqual(sim.cash, Decimal(1)-Decimal('2e-56')-Decimal('2e-88'))
 
+    def test_old_priority_add_can_precede_our_order(self):
+        sim = self.simulator()
+        sim.advance(10)
+        sim.send_order('ours', 'buy', '99', '1', 0, 0)
+        sim.advance(10)
+        sim.schedule(20, 'add', id='older', side='buy', price='99', quantity='1', priority_ns=5)
+        self.trade(sim, 30, '2')
+        sim.advance(30)
+        self.assertEqual(sim.orders['ours'].remaining, Decimal(1))
+
+    def test_depth_exit_is_not_a_cancellation_or_fill(self):
+        sim = self.simulator()
+        sim.send_order('ours', 'buy', '99', '1', 0, 0)
+        sim.advance(0)
+        sim.schedule(10, 'scope_exit', side='buy', price='99')
+        sim.advance(10)
+        self.assertEqual(sim.orders['ours'].status, 'censored')
+        self.assertEqual(sim.inventory, Decimal(10))
+
+    def test_counterfactual_crossing_add_is_censored(self):
+        sim = self.simulator()
+        sim.send_order('ours', 'buy', '100', '1', 0, 0)
+        sim.advance(0)
+        sim.schedule(10, 'add', id='historical-ask', side='sell', price='100', quantity='1')
+        sim.advance(10)
+        self.assertEqual(sim.orders['ours'].status, 'censored')
+        self.assertEqual(sim.inventory, Decimal(10))
+
 
 if __name__ == '__main__':
     unittest.main()

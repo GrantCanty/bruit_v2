@@ -27,10 +27,11 @@ The kernel implements:
   Missing/ambiguous market history censors exposed outcomes and blocks new risk;
   it does not invent fills, cancel orders at the exchange or freeze the market.
 
-External seed queues must already be ordered. The current external-add event
-appends at its price: a native adapter must handle an old order entering subscribed
-depth rather than mistakenly treating it as a new back-of-queue order. Depth exits
-are scope loss, not cancellations. Until that adapter and its native cases pass,
+External seed queues must already be ordered. External adds can carry an explicit
+priority time, allowing old orders entering subscribed depth to precede our order.
+Priority renewals move to the back. A depth-exit event is scope loss, not a
+cancellation; exposed own orders leaving coverage are censored. The native adapter
+must translate those events and clock domains correctly. Until it and native cases pass,
 the kernel cannot be presented as complete Kraken L3 replay.
 
 Additional required acceptance includes exchange tick/lot/minimum-size filters,

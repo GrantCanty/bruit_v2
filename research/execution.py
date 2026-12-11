@@ -46,6 +46,7 @@ class Resting:
     id: str
     quantity: Decimal
     ours: bool = False
+    priority_ns: int = 0
 
 
 class RiskRejection(ValueError):
@@ -60,7 +61,7 @@ class Simulator:
     Inspect `notifications` for strategy-visible reports, never `orders`/`ledger`
     (exchange-truth diagnostics). Market-data delivery is scheduled separately.
     """
-    PRIORITY = {'add': 0, 'cancel_external': 0, 'trade': 0, 'gap': 0,
+    PRIORITY = {'add': 0, 'cancel_external': 0, 'scope_exit': 0, 'trade': 0, 'gap': 0,
                 'accept': 1, 'cancel': 2, 'report': 3, 'market_delivery': 3,
                 'client_submit': 4, 'client_cancel': 4}
     LIVE = {'pending', 'open', 'censored'}
@@ -132,13 +133,30 @@ class Simulator:
             raise ValueError('Empty/crossed snapshot')
         self.market_valid = True
 
-    def _add_external(self, id, side, price, quantity):
+    def _add_external(self, id, side, price, quantity, priority_ns=None):
         price, quantity = decimal(price), decimal(quantity)
         if not isinstance(id, str) or not id or side not in self.book or min(price, quantity) <= 0 or id in self.external:
             raise ValueError('Invalid external order')
         if len(self.external) >= self.max_events:
             raise ValueError('External queue budget reached')
-        self.book[side].setdefault(price, []).append(Resting(id, quantity))
+        opposite = 'sell' if side == 'buy' else 'buy'
+        crossing = [entry for level, queue in self.book[opposite].items()
+                    if (level <= price if side == 'buy' else level >= price) for entry in queue]
+        if crossing:
+            if any(not entry.ours for entry in crossing):
+                raise ValueError('Resolved external event crosses historical resting liquidity')
+            # The historical resting add would have interacted with our order,
+            # which was absent historically. Do not invent a counterfactual fill.
+            self._gap('counterfactual_crossing_external_add')
+            return
+        priority = self.now if priority_ns is None else priority_ns
+        if type(priority) is not int or priority < 0 or priority > self.now:
+            raise ValueError('Queue priority must use declared simulation-clock time')
+        queue = self.book[side].setdefault(price, [])
+        index = 0
+        while index < len(queue) and queue[index].priority_ns <= priority:
+            index += 1
+        queue.insert(index, Resting(id, quantity, priority_ns=priority))
         self.external[id] = (side, price)
 
     @exact
@@ -242,7 +260,8 @@ class Simulator:
                 order.status = 'cancelled'
             else:
                 order.status = 'open'
-                self.book[order.side].setdefault(order.price, []).append(Resting(order.id, order.remaining, True))
+                self.book[order.side].setdefault(order.price, []).append(
+                    Resting(order.id, order.remaining, True, self.now))
         self._report(order, 'accepted', remaining=str(order.remaining), status=order.status)
 
     def _trade(self, event_id, side, price, quantity, ambiguous=False):
@@ -290,6 +309,7 @@ class Simulator:
             queue.pop(index)
             self.external.pop(id)
         elif renew_priority:
+            entry.priority_ns = self.now
             queue.append(queue.pop(index))
         if not queue:
             self.book[side].pop(price)
@@ -301,6 +321,18 @@ class Simulator:
                 order.status = 'censored'
                 self.account_certain = False
         self._record('censored_interval', reason=reason)
+
+    def _scope_exit(self, side, price):
+        price = decimal(price)
+        if side not in self.book:
+            raise ValueError('Invalid depth-exit side')
+        queue = self.book[side].pop(price, [])
+        for entry in queue:
+            if not entry.ours:
+                self.external.pop(entry.id)
+        if any(entry.ours for entry in queue):
+            self._gap('own_order_outside_observed_depth')
+        self._record('depth_scope_exit', side=side, price=str(price))
 
     @exact
     def advance(self, until):
@@ -330,6 +362,8 @@ class Simulator:
                 self._add_external(**payload)
             elif kind == 'cancel_external':
                 self._cancel_external(**payload)
+            elif kind == 'scope_exit':
+                self._scope_exit(**payload)
             elif kind == 'trade':
                 self._trade(**payload)
             elif kind == 'gap':
