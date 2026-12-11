@@ -1007,6 +1007,34 @@ It fetches earlier generation input for reconstruction, so late queries can requ
 substantial pre-roll until derived checkpoint export is implemented. This initial
 API reads a local dataset directory; remote fetching/publication is separate work.
 
+`tools/replay_hub.py` publishes an accepted dataset under a new
+`derived/replay/...` prefix with one atomic HF commit. It verifies shard hashes
+and replay evidence, refuses overwriting a version, and never uploads raw source
+archives, SQLite indexes or logs. Set `HF_TOKEN` in the process environment:
+
+```sh
+python3 rust/tools/replay_hub.py /path/to/accepted-dataset \
+  --repo cheoso/kraken_trading --prefix derived/replay/v1/new-version
+```
+
+Public range downloads pin an immutable HF commit, fetch the manifest and only
+the required shards, include generation pre-roll, enforce a cache budget and
+verify every downloaded shard hash:
+
+```python
+from replay_hub import fetch_range
+
+cached = fetch_range('cheoso/kraken_trading', '<40-character-HF-commit>',
+                     'derived/replay/v1/new-version', '/path/to/cache',
+                     '2026-12-10T12:15:00Z', '2026-12-10T12:45:00Z',
+                     'level3', 'BTC/USD', max_cache_bytes=2*1024**3)
+# Pass cached to iter_range as above. Fetch trades separately when needed.
+```
+
+This downloader currently supports public repositories. It does not forward HF
+credentials across CDN redirects. Interrupted download partials are retained and
+require inspection; this is separate from the builder's verified-prefix resume.
+
 Budgets cover output shards, manifests, reports and trade indexes; actual free-space
 checks account for the occupied input/build disk by requiring a reserve. Set the
 analysis job's total disk limit separately. Shards may exceed the size target by
