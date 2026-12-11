@@ -34,7 +34,7 @@ class HistoricalBook:
     def projection(self, orders=None):
         orders = self.orders if orders is None else orders
         return [list(row) for row in sorted(orders.values(), key=lambda o: (o[0] != 'buy',
-                -Decimal(o[2]) if o[0] == 'buy' else Decimal(o[2]), o[5]))]
+                Decimal(o[2]).copy_negate() if o[0] == 'buy' else Decimal(o[2]), o[5]))]
 
     def apply(self, frame):
         try:

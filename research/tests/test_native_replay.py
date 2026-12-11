@@ -12,6 +12,17 @@ ROOT = Path(__file__).resolve().parents[2]
 BINARY = Path(os.environ.get('BRUIT_FRAMES_BINARY', ROOT/'rust/target/debug/examples/l3_frames'))
 
 
+class ProjectionTests(unittest.TestCase):
+    def test_price_ordering_keeps_29_digit_precision_and_returns_copies(self):
+        book = HistoricalBook()
+        book.orders = {'low': ['buy', 'low', '1.0000000000000000000000000001', '1', 0, 0],
+                       'high': ['buy', 'high', '1.0000000000000000000000000002', '1', 0, 0]}
+        projection = book.projection()
+        self.assertEqual([o[1] for o in projection], ['high', 'low'])
+        projection[0][3] = '999'
+        self.assertEqual(book.orders['high'][3], '1')
+
+
 def capture(messages):
     rows = [b'{"kind":"connected","generation":1,"received_ms":100}\n']
     rows += [(f'{{"kind":"message","generation":1,"received_ms":{101+i},"received_offset_ns":{i},"message":'+m+'}\n').encode()

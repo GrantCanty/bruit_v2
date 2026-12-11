@@ -79,6 +79,8 @@ class MarketReplay:
             book.apply(frame)
             if kind == 'delivery' and (item['active_data_indices'] or item['warmup_data_indices']):
                 notification = {'event_id': item['event_id'], 'received_ns': at,
+                                'kind': frame['kind'], 'generation': frame['generation'],
+                                'reset': frame['kind'] == 'snapshot',
                                 'exchange_ns': frame['exchange_ns'], 'role': item['role'],
                                 'active_data_indices': list(item['active_data_indices']),
                                 'warmup_data_indices': list(item['warmup_data_indices']),
