@@ -4,7 +4,8 @@ Updated: 2026-12-11. This is the working checklist and acceptance contract.
 
 ## Scope and branch sequence
 
-The user authorized Git branches/commits and Kaggle validation for this work.
+The user reauthorized Git branches/commits on 11 December after the repository's
+standing no-Git instruction. Kaggle validation remains authorized for this work.
 Do not submit real orders or modify the production collector. Do not download
 raw market captures locally. Preserve original Hugging Face runs unchanged.
 
@@ -116,13 +117,50 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 
 ## Evidence and current status
 
+### Checkpoint and timing acceptance, 11 December
+
+- Native checkpoint export and range loading are now integrated. Checkpoints
+  restore and reserialize the complete visible book, including levels beyond the
+  CRC's top ten. Resume positions address concatenated immutable segment shards;
+  an exchange-time high-water mark prevents using a future-containing checkpoint.
+- `856dddb` on `backtesting/latency-profiles` and `2045b08` on
+  `dataset/native-checkpoints` contain the integration. The dataset branch is
+  advanced to that implementation; reconciliation has merged the dataset changes.
+- Published checkpoint-aware pilot:
+  `derived/replay/v1/checkpoint-pilot-20261211T0320Z`, HF revision
+  `a2f07bc217f590054da11a4cf86accc57a728362`. The tested ten-second late range
+  with one-second warm-up needs 25,223,741 bytes instead of 109,049,005 bytes.
+  All 1,961 selected observations and their stable event identities match the
+  original dataset, including after public HF download. Evidence:
+  `derived/replay/v1/checkpoint-aware-validation-20261211.json`, revision
+  `fc2411879c7502ab7448d77262c4002485da4279`.
+- Reconstruction state, feature warm-up and active observations are separate.
+  Event IDs and wire positions remain stable when checkpoint pre-roll changes.
+  Trade availability preserves the original batch's latest execution timestamp
+  when filtering constituents; this is a lower bound, not measured network delay.
+- Final local checks passed: 101 Python tool tests, 27 research tests,
+  `make check`, and `make test`. An isolated Kaggle kernel passed 18 focused
+  current dataset/checkpoint/Hub tests. An audit of the real overlap artifact
+  found zero missing original trade-frame availability bounds.
+- The real overlapping-run recovery passed native replay for three L3 and three
+  trade segments. Independent observation auditing and checkpoint/publication
+  are still running under a one-hour supervisor. Retained working budget is
+  16 GiB with 1 GiB reserve; original source hashes were verified remotely.
+  The earlier interrupted manifest is preserved separately. Do not equate this
+  in-progress pilot with accepted whole-archive overlap removal.
+- Client account knowledge now updates only on received fill/cancel reports;
+  exchange truth cannot prematurely release client funds. Commit `d469ba0` and
+  the 27 research tests cover delayed and out-of-order reports. Historical native
+  hypothetical-fill acceptance and the dataset-to-execution adapter remain open.
+
 ### Dataset implementation, 11 December
 
 - `22c9703` adds `replay_dataset.py`: exchange-time source ownership, bounded
   shards, native per-segment replay through pipes, hash-checked range loading,
   original generation pre-roll and verified-prefix resume. `588db03` adds immutable
-  HF publication and bounded public range fetching. Derived checkpoint export is
-  not implemented; late requests can still need substantial generation pre-roll.
+  HF publication and bounded public range fetching. This initial stage used
+  original generation pre-roll; the later checkpoint acceptance above supersedes
+  that limitation for checkpoint-equipped versions.
 - Real-data Kaggle pilot passed: 299,890 book messages and 1,128 executions,
   18 shards, two feed segments. Inputs were bounded prefixes of the pinned run
   below, with explicitly synthetic closes; not full-source hash verification.
@@ -182,8 +220,8 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 2. Verify exchange-time source handoffs on real overlapping runs, then expand
    the cleaned archive incrementally. Do not mistake the published single-run
    prefix pilot for whole-archive overlap removal.
-3. Add validated derived checkpoints/streaming source processing so late ranges
-   and large runs avoid copying full generations onto the analysis disk.
+3. Expand checkpoint-equipped versions after the real overlap pilot passes;
+   retain explicit range/cache limits and source integrity evidence.
 4. Add instrument acceptance filters and declared attribution/order-size
    sensitivity; broaden reconciliation windows before historical fill claims.
 5. Observed replay needs declared clock calibration; actual server latency traces
