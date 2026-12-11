@@ -81,3 +81,12 @@ class ArchiveAcceptanceTests(unittest.TestCase):
             self.assertEqual([r['raw'] for r in actual],[r['raw'] for r in expected])
             self.assertEqual([r['source_event_id'] for r in actual],[r['event_id'] for r in expected])
             self.assertTrue(all(str(r['segment']).startswith('archive:') for r in actual))
+            from archive_batch import release_published
+            with self.assertRaisesRegex(ValueError,'Unpublished'):
+                release_published(self.root,job,dict(report,publication_accepted=False),registry)
+            receipt=release_published(self.root,job,report,registry,release_inputs=True)
+            self.assertTrue(receipt['original_HF_runs_unchanged'])
+            self.assertFalse((dataset/'level3').exists())
+            self.assertFalse((self.root/'inputs/run/raw').exists())
+            self.assertTrue((dataset/'manifest.json').exists())
+            self.assertTrue((original/'raw/level3.jsonl').exists())

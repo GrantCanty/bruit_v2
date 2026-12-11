@@ -138,3 +138,23 @@ def accept(job,catalog_path,binary,budget,api,prefix,*,registry=None):
         public_roundtrip_sha256=sha256(evidence/'public-roundtrip.json'),publication_accepted=True,storage=budget.check())
     save(job/'published-job.json',report)
     return report,registry
+
+
+if __name__=='__main__':
+    import argparse
+    import os
+    from archive_replay import Budget,Limits
+    parser=argparse.ArgumentParser(description=__doc__)
+    for name in ('working-root','budget-state','job','catalog','binary'):
+        parser.add_argument('--'+name,type=Path,required=True)
+    parser.add_argument('--prefix',required=True)
+    parser.add_argument('--registry',type=Path,required=True)
+    args=parser.parse_args()
+    from huggingface_hub import HfApi
+    if not os.environ.get('HF_TOKEN'):raise ValueError('HF_TOKEN must be supplied through the remote process environment')
+    prior=json.loads(args.registry.read_text()) if args.registry.exists() else None
+    report,registry=accept(args.job,args.catalog,args.binary,Budget(args.working_root,args.budget_state,Limits()),
+        HfApi(token=os.environ['HF_TOKEN']),args.prefix,registry=prior)
+    save(args.registry,registry)
+    print(json.dumps(dict(publication_accepted=report['publication_accepted'],
+        publication=report['publication'],registry_jobs=len(registry['jobs']))),flush=True)

@@ -143,8 +143,9 @@ def plan_range(registry,start,end,feed,symbol,*,warmup_start=None):
         for support_low,support_high in job['observation_support'].get(feed,{}).get(symbol,[]):
             c,d=max(a,support_low),min(b,support_high)
             if c<d:observed.append([c,d])
-        parts.append(dict(job=job,start_ns=a,end_ns=b,warmup_start_ns=max(warm,bounds['start_ns']),
-            excluded_cross_job_warmup_ns=[warm,bounds['start_ns']] if warm<bounds['start_ns'] else None,
+        parts.append(dict(job=job,start_ns=a,end_ns=b,
+            warmup_start_ns=max(warm,bounds['start_ns']) if warmup_start is not None else a,
+            excluded_cross_job_warmup_ns=[warm,bounds['start_ns']] if warmup_start is not None and warm<bounds['start_ns'] else None,
             epoch_policy='Independent job/generation epoch; no synthetic boundary continuity'))
     return dict(schema_version=1,feed=feed,symbol=symbol,start_ns=low,end_ns=high,parts=parts,
         unconverted_intervals_ns=_missing(low,high,converted),

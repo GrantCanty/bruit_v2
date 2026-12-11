@@ -58,6 +58,8 @@ class ArchiveRegistryTests(unittest.TestCase):
         plan=plan_range(registry,'1970-01-01T00:00:01Z','1970-01-01T00:00:03Z','trades','BTC/USD')
         self.assertEqual(plan['unconverted_intervals_ns'],[])
         self.assertEqual(plan['outside_recorded_support_ns'],[[2*10**9,3*10**9]])
+        across=plan_range(registry,'1970-01-01T00:00:00Z','1970-01-01T00:00:02Z','level3','BTC/USD')
+        self.assertTrue(all(p['excluded_cross_job_warmup_ns'] is None for p in across['parts']))
 
     def test_overlapping_job_or_corrupt_hash_cannot_be_registered(self):
         registry=self.register(self.registry,end=500_000_000)
