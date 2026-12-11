@@ -21,6 +21,8 @@ enum SocketFault {
     PeerClose,
     HandshakeRejected,
     TcpReset,
+    DelayedEof,
+    UnansweredApplication,
 }
 fn snapshot(old: bool) -> String {
     let ms = market::now_ms().saturating_sub(if old { 10_000 } else { 0 });
@@ -75,6 +77,14 @@ async fn case_with_fault(
         snapshot_timeout_ms: 2000,
         latency_probe_interval_ms: 100,
         latency_trace_capacity: 1000,
+        l3_application_ping_interval_ms: if matches!(
+            fault,
+            Some(SocketFault::DelayedEof | SocketFault::UnansweredApplication)
+        ) {
+            1000
+        } else {
+            0
+        },
         ..Config::default()
     };
     let book_task = tokio::spawn(async move {
@@ -88,7 +98,7 @@ async fn case_with_fault(
                 // Server-controlled body and headers must not enter diagnostics.
                 let mut request = vec![0; 16384];
                 let _ = stream.read(&mut request).await.unwrap();
-                stream.write_all(format!("HTTP/1.1 403 Forbidden\r\nX-Private: {TOKEN}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{TOKEN}", TOKEN.len()).as_bytes()).await.unwrap();
+                stream.write_all(format!("HTTP/1.1 403 Forbidden\r\nCF-Ray: {CF_RAY}\r\nRetry-After: 17\r\nX-Private: {TOKEN}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{TOKEN}", TOKEN.len()).as_bytes()).await.unwrap();
                 continue;
             }
             let mut socket = accept_hdr_async(stream, |_: &tokio_tungstenite::tungstenite::handshake::server::Request, mut response: tokio_tungstenite::tungstenite::handshake::server::Response| {
@@ -102,6 +112,9 @@ async fn case_with_fault(
             assert_eq!(value["params"]["channel"], "level3");
             assert_eq!(value["params"]["token"], TOKEN);
             assert_eq!(value["params"]["depth"], 100);
+            socket.send(Message::Text(serde_json::json!({"channel":"status","type":"update","data":[{
+                "connection_id":88888+i,"system":"online","version":"2.0.10","api_version":"v2","token":TOKEN,
+                "upcoming_maintenance":[{"event_id":12,"title":TOKEN}]}]}).to_string().into())).await.unwrap();
             // Deliberately echo the token to verify authenticated control redaction.
             socket.send(Message::Text(serde_json::json!({"method":"subscribe","success":true,"result":{"channel":"level3","symbol":"BTC/USD","token":TOKEN}}).to_string().into())).await.unwrap();
             let raw = if corrupt_first && i == 0 {
@@ -131,7 +144,12 @@ async fn case_with_fault(
                     _ => {}
                 }
             }
-            while let Some(Ok(frame)) = socket.next().await {
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(2300);
+            loop {
+                let frame = tokio::select! {
+                    _=tokio::time::sleep_until(deadline),if i==0 && matches!(fault,Some(SocketFault::DelayedEof|SocketFault::UnansweredApplication))=>break,
+                    frame=socket.next()=>match frame {Some(Ok(frame))=>frame,_=>break},
+                };
                 match frame {
                     Message::Ping(p) => {
                         if socket.send(Message::Pong(p)).await.is_err() {
@@ -139,6 +157,21 @@ async fn case_with_fault(
                         }
                     }
                     Message::Close(_) => break,
+                    Message::Text(text) => {
+                        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+                        assert_eq!(value["method"], "ping");
+                        if !matches!(fault, Some(SocketFault::UnansweredApplication)) {
+                            let reply = serde_json::json!({"method":"pong","success":true,"req_id":value["req_id"],
+                                "time_in":"2026-12-10T12:00:00Z","time_out":"2026-12-10T12:00:00.001Z","token":TOKEN});
+                            if socket
+                                .send(Message::Text(reply.to_string().into()))
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -171,6 +204,11 @@ async fn case_with_fault(
                     }
                 }
                 Message::Close(_) => break,
+                Message::Text(text) => {
+                    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+                    assert_eq!(value["method"], "ping");
+                    if socket.send(Message::Text(serde_json::json!({"method":"pong","success":true,"req_id":value["req_id"]}).to_string().into())).await.is_err(){break;}
+                }
                 _ => {}
             }
         }
@@ -185,7 +223,17 @@ async fn case_with_fault(
     let stop = CancellationToken::new();
     let timer_stop = stop.clone();
     let timer = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(1200)).await;
+        tokio::time::sleep(Duration::from_millis(
+            if matches!(
+                fault,
+                Some(SocketFault::DelayedEof | SocketFault::UnansweredApplication)
+            ) {
+                3800
+            } else {
+                1200
+            },
+        ))
+        .await;
         timer_stop.cancel();
     });
     let report = tokio::time::timeout(
@@ -327,6 +375,17 @@ async fn abrupt_disconnect_diagnostics_preserve_phase_activity_and_recovery() {
     assert!(failure.local_port.is_some());
     assert_eq!(failure.close_code, None);
     assert_eq!(failure.cf_ray.as_deref(), Some(CF_RAY));
+    assert_eq!(failure.server_status_history[0].connection_id, Some(88888));
+    assert_eq!(
+        failure.server_status_history[0].upcoming_maintenance_ids,
+        vec![12]
+    );
+    assert_eq!(
+        failure.local_addr.unwrap().port(),
+        failure.local_port.unwrap()
+    );
+    assert_eq!(failure.recent_context.len(), 1);
+    assert!(failure.recent_context[0].recording.is_some());
     assert!(failure.upgrade_received_ms.is_some());
     assert!(failure.tcp_at_connect.is_some() && failure.tcp_at_failure.is_some());
     #[cfg(target_os = "linux")]
@@ -364,6 +423,57 @@ async fn abrupt_disconnect_diagnostics_preserve_phase_activity_and_recovery() {
 }
 
 #[tokio::test]
+async fn rolling_context_and_application_pong_survive_transport_failure_without_token_echo() {
+    let (report, root, config) = case_with_fault(false, false, Some(SocketFault::DelayedEof)).await;
+    let failure = &report.level3.failure_details[0];
+    assert_eq!(failure.failure_reason, "transport_error");
+    assert!(failure.recent_context.len() >= 3);
+    assert!(
+        failure
+            .recent_context
+            .iter()
+            .any(|entry| entry.diagnostic_tick_lateness_ms.is_some())
+    );
+    assert!(
+        failure
+            .recent_context
+            .last()
+            .unwrap()
+            .diagnostic_tick_lateness_ms
+            .is_none()
+    );
+    assert_eq!(failure.application_ping_sent, 2);
+    assert_eq!(failure.application_ping_timeouts, 0);
+    let pong = failure.last_application_pong.as_ref().unwrap();
+    assert_eq!(pong.req_id, 1_000_000_002);
+    assert_eq!(pong.server_time_in.as_deref(), Some("2026-12-10T12:00:00Z"));
+    assert!(!serde_json::to_string(&report).unwrap().contains(TOKEN));
+    assert_eq!(
+        l3::replay(&config, &root.join("level3.jsonl"), true)
+            .await
+            .unwrap()
+            .events,
+        2
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn missing_application_pong_is_diagnostic_and_does_not_trigger_reconnect() {
+    let (report, root, _) =
+        case_with_fault(false, false, Some(SocketFault::UnansweredApplication)).await;
+    let failure = &report.level3.failure_details[0];
+    assert_eq!(failure.operation, "read_frame");
+    assert_eq!(failure.failure_reason, "transport_error");
+    assert_eq!(failure.application_ping_timeouts, 1);
+    assert!(failure.pending_application_ping_age_ms.is_some());
+    assert_eq!(failure.ping_timeouts, 0);
+    assert!(failure.last_application_pong.is_none());
+    assert_eq!(report.level3.metrics.reconnects, 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn peer_close_retains_numeric_code_without_reason_text() {
     let (report, root, _) = case_with_fault(false, false, Some(SocketFault::PeerClose)).await;
     let failure = &report.level3.failure_details[0];
@@ -391,7 +501,10 @@ async fn failed_handshake_reports_setup_phase_and_http_status_without_private_da
     assert_eq!(failure.frames_received, 0);
     assert_eq!(failure.last_frame_age_ms, None);
     assert_eq!(failure.peer_addr, None);
-    assert_eq!(failure.cf_ray, None);
+    assert_eq!(failure.cf_ray.as_deref(), Some(CF_RAY));
+    assert!(failure.handshake_response_received_ms.is_some());
+    assert!(failure.upgrade_received_ms.is_none());
+    assert_eq!(failure.http_retry_after_seconds, Some(17));
     assert!(failure.tcp_at_connect.is_none() && failure.tcp_at_failure.is_none());
     assert!(!serde_json::to_string(&report).unwrap().contains(TOKEN));
     assert_eq!(report.level3.metrics.reconnects, 1);

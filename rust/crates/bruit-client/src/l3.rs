@@ -1,5 +1,6 @@
 //! Read-only L3 + public trades collection, separate connection lifecycles and captures.
 //! No order submission, no inferred cancellation/fill labels, no historical reordering.
+pub use crate::connection_diagnostics::{ServerStatus, TlsSession};
 pub use crate::tcp_diagnostics::TcpSample;
 use crate::{
     config::Config,
@@ -14,7 +15,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
     sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
@@ -55,10 +56,43 @@ pub struct FeedReport {
 }
 
 const MAX_FAILURE_DETAILS: usize = 64;
+const MAX_RECENT_CONTEXT: usize = 64;
 
-/// Failure-only context. All strings are local fixed categories; peer-provided
-/// text, close reasons, URLs, arbitrary headers, payloads and authentication are
-/// excluded. The only retained header value is a strictly validated CF-Ray ID.
+#[derive(Clone, Debug, Serialize)]
+pub struct RecentContext {
+    pub received_ms: u64,
+    pub session_elapsed_ms: u64,
+    pub tcp: TcpSample,
+    /// Delay beyond the scheduled diagnostic timer wake; not pure CPU scheduling time.
+    pub diagnostic_tick_lateness_ms: Option<u64>,
+    pub frames_received: u64,
+    pub data_frames_received: u64,
+    pub recorded: u64,
+    pub last_data_age_ms: Option<u64>,
+    pub last_matched_pong_age_ms: Option<u64>,
+    pub pending_ping_age_ms: Option<u64>,
+    pub last_control_ping_rtt_ns: Option<u64>,
+    pub control_ping_timeouts: u64,
+    pub application_ping_timeouts: u64,
+    pub last_application_pong: Option<ApplicationPong>,
+    /// Since the preceding observation; includes decode, enqueue and book apply/CRC.
+    pub max_text_processing_ns: u64,
+    pub recording: Option<crate::recording::RecordingPressure>,
+    pub process_resources: Option<crate::resources::ProcessResources>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ApplicationPong {
+    pub req_id: u64,
+    pub received_ms: u64,
+    pub rtt_ns: u64,
+    pub server_time_in: Option<String>,
+    pub server_time_out: Option<String>,
+}
+
+/// Failure-only context with fixed categories and narrowly validated server
+/// identifiers/version/timestamps. Arbitrary peer text, close reasons, URLs,
+/// headers, payloads and authentication remain excluded.
 #[derive(Debug, Serialize)]
 pub struct SessionFailure {
     pub generation: u64,
@@ -71,7 +105,20 @@ pub struct SessionFailure {
     pub peer_addr: Option<std::net::SocketAddr>,
     pub local_port: Option<u16>,
     pub upgrade_received_ms: Option<u64>,
+    pub handshake_response_received_ms: Option<u64>,
+    pub http_retry_after_seconds: Option<u64>,
     pub cf_ray: Option<String>,
+    pub local_addr: Option<std::net::SocketAddr>,
+    pub tls_session: Option<TlsSession>,
+    pub server_status_history: Vec<ServerStatus>,
+    pub server_status_omitted: u64,
+    pub recent_context: Vec<RecentContext>,
+    pub recent_context_evicted: u64,
+    pub in_progress_text_age_ms: Option<u64>,
+    pub application_ping_sent: u64,
+    pub application_ping_timeouts: u64,
+    pub pending_application_ping_age_ms: Option<u64>,
+    pub last_application_pong: Option<ApplicationPong>,
     pub tcp_at_connect: Option<TcpSample>,
     pub tcp_latest_sample: Option<TcpSample>,
     pub tcp_at_failure: Option<TcpSample>,
@@ -104,7 +151,21 @@ struct SessionDiagnostics {
     peer_addr: Option<std::net::SocketAddr>,
     local_port: Option<u16>,
     upgrade_received_ms: Option<u64>,
+    handshake_response_received_ms: Option<u64>,
+    http_retry_after_seconds: Option<u64>,
     cf_ray: Option<String>,
+    local_addr: Option<std::net::SocketAddr>,
+    tls_session: Option<TlsSession>,
+    server_status_history: VecDeque<ServerStatus>,
+    server_status_omitted: u64,
+    recent_context: VecDeque<RecentContext>,
+    recent_context_evicted: u64,
+    text_started: Option<Instant>,
+    max_text_processing_ns: u64,
+    application_ping_sent: u64,
+    application_ping_timeouts: u64,
+    pending_application_ping: Option<(u64, Instant)>,
+    last_application_pong: Option<ApplicationPong>,
     tcp_at_connect: Option<TcpSample>,
     tcp_latest_sample: Option<TcpSample>,
     tcp_at_failure: Option<TcpSample>,
@@ -136,7 +197,21 @@ impl SessionDiagnostics {
             peer_addr: None,
             local_port: None,
             upgrade_received_ms: None,
+            handshake_response_received_ms: None,
+            http_retry_after_seconds: None,
             cf_ray: None,
+            local_addr: None,
+            tls_session: None,
+            server_status_history: VecDeque::new(),
+            server_status_omitted: 0,
+            recent_context: VecDeque::new(),
+            recent_context_evicted: 0,
+            text_started: None,
+            max_text_processing_ns: 0,
+            application_ping_sent: 0,
+            application_ping_timeouts: 0,
+            pending_application_ping: None,
+            last_application_pong: None,
             tcp_at_connect: None,
             tcp_latest_sample: None,
             tcp_at_failure: None,
@@ -192,11 +267,60 @@ impl SessionDiagnostics {
             .as_ref()
             .or(self.tcp_at_connect.as_ref())
             .map_or(0, |sample| sample.session_elapsed_ms);
-        if elapsed.saturating_sub(previous) < 5000 {
+        if elapsed.saturating_sub(previous) < 500 {
             return false;
         }
         self.tcp_latest_sample = Some(crate::tcp_diagnostics::sample(stream, elapsed));
         true
+    }
+
+    fn observe_context(
+        &mut self,
+        tcp: TcpSample,
+        lateness_ms: Option<u64>,
+        recorder: Option<&Recorder>,
+        metrics: &Metrics,
+    ) {
+        let now = Instant::now();
+        let age = |then: Option<Instant>| {
+            then.map(|value| elapsed_ms(now.saturating_duration_since(value)))
+        };
+        let elapsed = tcp.session_elapsed_ms;
+        while self.recent_context.front().is_some_and(|sample| {
+            elapsed.saturating_sub(sample.session_elapsed_ms) > 60_000
+                || self.recent_context.len() >= MAX_RECENT_CONTEXT
+        }) {
+            self.recent_context.pop_front();
+            self.recent_context_evicted += 1;
+        }
+        self.recent_context.push_back(RecentContext {
+            received_ms: market::now_ms(),
+            session_elapsed_ms: elapsed,
+            tcp,
+            diagnostic_tick_lateness_ms: lateness_ms,
+            frames_received: self.frames,
+            data_frames_received: self.data_frames,
+            recorded: metrics.recorded.load(Ordering::Relaxed),
+            last_data_age_ms: age(self.last_data),
+            last_matched_pong_age_ms: age(self.last_matching_pong),
+            pending_ping_age_ms: age(self.pending_ping.map(|entry| entry.1)),
+            last_control_ping_rtt_ns: self.last_ping_rtt_ns,
+            control_ping_timeouts: self.ping_timeouts,
+            application_ping_timeouts: self.application_ping_timeouts,
+            last_application_pong: self.last_application_pong.clone(),
+            max_text_processing_ns: std::mem::take(&mut self.max_text_processing_ns),
+            recording: recorder.map(Recorder::pressure),
+            process_resources: crate::resources::snapshot(),
+        });
+    }
+
+    fn observe_status(&mut self, value: &serde_json::Value, received_ms: u64) {
+        if self.server_status_history.len() >= 16 {
+            self.server_status_history.pop_front();
+            self.server_status_omitted += 1;
+        }
+        self.server_status_history
+            .push_back(ServerStatus::from_value(value, received_ms));
     }
 
     fn failure(
@@ -220,7 +344,22 @@ impl SessionDiagnostics {
             peer_addr: self.peer_addr,
             local_port: self.local_port,
             upgrade_received_ms: self.upgrade_received_ms,
+            handshake_response_received_ms: self.handshake_response_received_ms,
+            http_retry_after_seconds: self.http_retry_after_seconds,
             cf_ray: self.cf_ray.clone(),
+            local_addr: self.local_addr,
+            tls_session: self.tls_session.clone(),
+            server_status_history: self.server_status_history.iter().cloned().collect(),
+            server_status_omitted: self.server_status_omitted,
+            recent_context: self.recent_context.iter().cloned().collect(),
+            recent_context_evicted: self.recent_context_evicted,
+            in_progress_text_age_ms: age(self.text_started),
+            application_ping_sent: self.application_ping_sent,
+            application_ping_timeouts: self.application_ping_timeouts,
+            pending_application_ping_age_ms: age(self
+                .pending_application_ping
+                .map(|entry| entry.1)),
+            last_application_pong: self.last_application_pong.clone(),
             tcp_at_connect: self.tcp_at_connect.clone(),
             tcp_latest_sample: self.tcp_latest_sample.clone(),
             tcp_at_failure: self.tcp_at_failure.clone(),
@@ -274,6 +413,9 @@ fn retain_failure(details: &mut Vec<SessionFailure>, omitted: &mut u64, failure:
 }
 #[derive(Serialize)]
 pub struct Report {
+    pub diagnostic_schema_version: u32,
+    pub process_id: u32,
+    pub client_version: &'static str,
     pub mode: &'static str,
     pub level3: FeedReport,
     pub trades: FeedReport,
@@ -459,6 +601,13 @@ impl Processor {
 
 pub fn validate(config: &Config) -> Result<()> {
     config.validate()?;
+    if config.l3_application_ping_interval_ms != 0
+        && !(1000..=60000).contains(&config.l3_application_ping_interval_ms)
+    {
+        return Err(Error::Config(
+            "L3 application ping interval must be zero or 1000..=60000 ms".into(),
+        ));
+    }
     if ![10, 100, 1000].contains(&config.depth) {
         return Err(Error::Config("L3 depth must be 10, 100 or 1000".into()));
     }
@@ -517,6 +666,9 @@ pub async fn run_with_rest(
     let level3 = book_result.map_err(|_| Error::Task("L3 collector task failed".into()))??;
     let trades = trade_result.map_err(|_| Error::Task("trade collector task failed".into()))??;
     Ok(Report {
+        diagnostic_schema_version: 2,
+        process_id: std::process::id(),
+        client_version: env!("CARGO_PKG_VERSION"),
         mode: "collect-l3",
         level3,
         trades,
@@ -613,6 +765,14 @@ async fn feed(
                     websocket_established=failure.websocket_established,session_became_ready=failure.session_became_ready,
                     peer_addr=?failure.peer_addr,local_port=failure.local_port,
                     upgrade_received_ms=failure.upgrade_received_ms,cf_ray=failure.cf_ray.as_deref(),
+                    handshake_response_received_ms=failure.handshake_response_received_ms,http_retry_after_seconds=failure.http_retry_after_seconds,
+                    local_addr=?failure.local_addr,server_status_history=?failure.server_status_history,
+                    tls_session=?failure.tls_session,
+                    server_status_omitted=failure.server_status_omitted,
+                    recent_context=?failure.recent_context,recent_context_evicted=failure.recent_context_evicted,
+                    in_progress_text_age_ms=failure.in_progress_text_age_ms,
+                    application_ping_sent=failure.application_ping_sent,application_ping_timeouts=failure.application_ping_timeouts,
+                    pending_application_ping_age_ms=failure.pending_application_ping_age_ms,last_application_pong=?failure.last_application_pong,
                     tcp_at_connect=?failure.tcp_at_connect,tcp_latest_sample=?failure.tcp_latest_sample,tcp_at_failure=?failure.tcp_at_failure,
                     frames_received=failure.frames_received,data_frames_received=failure.data_frames_received,
                     text_frames_received=failure.text_frames_received,text_bytes_received=failure.text_bytes_received,
@@ -699,8 +859,33 @@ async fn connected(
         Some(WebSocketConfig::default().max_message_size(Some(64 * 1024 * 1024))),
         config.tcp_nodelay,
     );
-    let (mut socket, response) = tokio::select! {_=stop.cancelled()=>return Ok(()),r=timeout(Duration::from_millis(config.idle_timeout_ms),dial)=>r.map_err(|_|Error::from(MarketFailure::ConnectTimeout))??};
+    let response = tokio::select! {_=stop.cancelled()=>return Ok(()),r=timeout(Duration::from_millis(config.idle_timeout_ms),dial)=>r.map_err(|_|Error::from(MarketFailure::ConnectTimeout))?};
+    let (mut socket, response) = match response {
+        Ok(value) => value,
+        Err(error) => {
+            if let tokio_tungstenite::tungstenite::Error::Http(response) = &error {
+                diagnostics.handshake_response_received_ms = Some(market::now_ms());
+                diagnostics.cf_ray = response
+                    .headers()
+                    .get("cf-ray")
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(validated_cf_ray);
+                diagnostics.http_retry_after_seconds = response
+                    .headers()
+                    .get("retry-after")
+                    .and_then(|value| value.to_str().ok())
+                    .filter(|value| {
+                        value.len() <= 5 && value.bytes().all(|byte| byte.is_ascii_digit())
+                    })
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .filter(|value| *value <= 86400);
+            }
+            return Err(error.into());
+        }
+    };
     diagnostics.websocket_established = true;
+    diagnostics.local_addr = socket.get_ref().get_ref().local_addr().ok();
+    diagnostics.tls_session = crate::connection_diagnostics::tls_session(socket.get_ref());
     diagnostics.peer_addr = socket.get_ref().get_ref().peer_addr().ok();
     diagnostics.local_port = socket
         .get_ref()
@@ -709,6 +894,7 @@ async fn connected(
         .ok()
         .map(|addr| addr.port());
     diagnostics.upgrade_received_ms = Some(market::now_ms());
+    diagnostics.handshake_response_received_ms = diagnostics.upgrade_received_ms;
     diagnostics.cf_ray = response
         .headers()
         .get("cf-ray")
@@ -743,6 +929,10 @@ async fn connected(
     let mut ready = false;
     let mut acknowledgements = std::collections::HashSet::new();
     let mut log = tokio::time::interval(Duration::from_secs(config.metrics_interval_secs));
+    let mut diagnostic_tick=tokio::time::interval_at(tokio::time::Instant::now()+Duration::from_secs(1),Duration::from_secs(1));
+    diagnostic_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let app_period=Duration::from_millis(config.l3_application_ping_interval_ms.max(1000));
+    let mut app_deadline=tokio::time::Instant::now()+app_period;
     let period = Duration::from_millis(config.latency_probe_interval_ms.max(1));
     let mut probe = tokio::time::Instant::now() + period;
     let mut sequence = 0u64;
@@ -760,7 +950,25 @@ async fn connected(
                 if let Some((sequence,_,_))=outstanding.take(){metrics.latency_trace.push(crate::latency::Sample::PingCancelled{generation,sequence,offset_ns:crate::latency::ns(started.elapsed()),wall_ms:market::now_ms()})?;}
                 let _=timeout(Duration::from_secs(1),socket.close(None)).await;return Ok(())
             },
-            _=log.tick()=>{diagnostics.sample_tcp_if_due(socket.get_ref().get_ref());tracing::info!(feed=kind.name(),messages=metrics.messages.load(Ordering::Relaxed),events=processor.events,stale_events=metrics.stale_events.load(Ordering::Relaxed),stale_exchange_events=metrics.stale_exchange_events.load(Ordering::Relaxed),stale_local_events=metrics.stale_local_events.load(Ordering::Relaxed),stale_generation_events=metrics.stale_generation_events.load(Ordering::Relaxed),reconnects=metrics.reconnects.load(Ordering::Relaxed),queue_overflows=metrics.queue_overflows.load(Ordering::Relaxed),peak_rss_bytes=crate::resources::snapshot().map_or(0,|r|r.peak_rss_bytes),"L3 capture progress");continue;},
+            due=diagnostic_tick.tick()=>{
+                if diagnostics.sample_tcp_if_due(socket.get_ref().get_ref()) {
+                    let tcp=diagnostics.tcp_latest_sample.clone().unwrap();
+                    diagnostics.observe_context(tcp,Some(elapsed_ms(tokio::time::Instant::now().saturating_duration_since(due))),recorder,metrics);
+                }
+                continue;
+            },
+            _=async {if config.l3_application_ping_interval_ms==0 {std::future::pending::<()>().await;}else{tokio::time::sleep_until(app_deadline).await;}}=>{
+                diagnostics.operation="send_application_ping";
+                if diagnostics.pending_application_ping.take().is_some(){diagnostics.application_ping_timeouts+=1;}
+                diagnostics.application_ping_sent+=1;
+                let id=1_000_000_000u64.saturating_add(diagnostics.application_ping_sent);
+                let sent=Instant::now();
+                timeout(Duration::from_secs(2),socket.send(Message::Text(json!({"method":"ping","req_id":id}).to_string().into())))
+                    .await.map_err(|_|Error::from(MarketFailure::WriteTimeout))??;
+                diagnostics.pending_application_ping=Some((id,sent));
+                app_deadline=tokio::time::Instant::now()+app_period;continue;
+            },
+            _=log.tick()=>{tracing::info!(feed=kind.name(),messages=metrics.messages.load(Ordering::Relaxed),events=processor.events,stale_events=metrics.stale_events.load(Ordering::Relaxed),stale_exchange_events=metrics.stale_exchange_events.load(Ordering::Relaxed),stale_local_events=metrics.stale_local_events.load(Ordering::Relaxed),stale_generation_events=metrics.stale_generation_events.load(Ordering::Relaxed),reconnects=metrics.reconnects.load(Ordering::Relaxed),queue_overflows=metrics.queue_overflows.load(Ordering::Relaxed),peak_rss_bytes=crate::resources::snapshot().map_or(0,|r|r.peak_rss_bytes),"L3 capture progress");continue;},
             _=async {if config.latency_probe_interval_ms==0 {std::future::pending::<()>().await;}else{tokio::time::sleep_until(probe).await;}}=>{
                 diagnostics.operation="ping_trace";
                 if let Some((seq,_,_))=outstanding.take(){diagnostics.ping_timeouts+=1;diagnostics.pending_ping=None;metrics.latency_trace.push(crate::latency::Sample::PingTimeout{generation,sequence:seq,offset_ns:crate::latency::ns(started.elapsed()),wall_ms:market::now_ms()})?;}
@@ -782,6 +990,7 @@ async fn connected(
         match frame {
             Message::Text(text) => {
                 let received = Instant::now();
+                diagnostics.text_started=Some(received);
                 let received_ms = market::now_ms();
                 diagnostics.operation = "decode_header";
                 let header: Header = serde_json::from_str(&text)?;
@@ -795,7 +1004,8 @@ async fn connected(
                 let raw = if data {
                     compact_json(&text)
                 } else {
-                    json!({"channel":header.channel,"method":header.method,"success":header.success}).to_string()
+                    let value:serde_json::Value=serde_json::from_str(&text)?;
+                    crate::connection_diagnostics::control(&value,&config.symbols,generation,received_ms).to_string()
                 };
                 if let Some(r) = recorder {
                     diagnostics.operation = "record_frame";
@@ -831,11 +1041,23 @@ async fn connected(
                     {
                         acknowledgements.insert(symbol.to_owned());
                     }
+                } else if header.method.as_deref()==Some("pong") && config.l3_application_ping_interval_ms>0 {
+                    let value:serde_json::Value=serde_json::from_str(&text)?;
+                    if let Some((id,sent))=diagnostics.pending_application_ping
+                        && value["req_id"].as_u64()==Some(id) {
+                        diagnostics.pending_application_ping=None;
+                        diagnostics.last_application_pong=Some(ApplicationPong {req_id:id,received_ms,
+                            rtt_ns:crate::latency::ns(sent.elapsed()),server_time_in:crate::connection_diagnostics::timestamp(&value["time_in"]),
+                            server_time_out:crate::connection_diagnostics::timestamp(&value["time_out"])});
+                    }
                 } else if !matches!(header.channel.as_deref(), Some("status" | "heartbeat")) {
                     return Err(Error::Protocol("unexpected L3 collection channel".into()));
                 }
                 if header.channel.as_deref() == Some("status") {
                     diagnostics.operation = "decode_control";
+                    let value:serde_json::Value=serde_json::from_str(&text)?;
+                    diagnostics.observe_status(&value,received_ms);
+                    tracing::info!(feed=kind.name(),generation,status=?diagnostics.server_status_history.back(),"L3 server status");
                     market::decode(text.as_bytes())?;
                 }
                 if !ready
@@ -852,7 +1074,10 @@ async fn connected(
                     metrics.market_ready.store(true, Ordering::Relaxed);
                     tracing::info!(feed = kind.name(), generation, "L3 capture feed ready");
                 }
-                metrics.observe(received.elapsed().as_nanos().min(u64::MAX as u128) as u64);
+                let elapsed=crate::latency::ns(received.elapsed());
+                diagnostics.max_text_processing_ns=diagnostics.max_text_processing_ns.max(elapsed);
+                diagnostics.text_started=None;
+                metrics.observe(elapsed);
             }
             Message::Pong(payload) => {
                 if outstanding
@@ -894,6 +1119,12 @@ async fn connected(
             socket.get_ref().get_ref(),
             elapsed_ms(diagnostics.started.elapsed()),
         ));
+        diagnostics.observe_context(
+            diagnostics.tcp_at_failure.clone().unwrap(),
+            None,
+            recorder,
+            metrics,
+        );
     }
     result
 }
@@ -992,6 +1223,52 @@ pub async fn replay(config: &Config, path: &Path, book: bool) -> Result<FeedRepo
 #[cfg(test)]
 mod diagnostic_tests {
     use super::*;
+
+    #[test]
+    fn rolling_context_evicts_old_samples_and_resets_window_maxima() {
+        let mut diagnostics = SessionDiagnostics::new(Instant::now());
+        let metrics = Metrics::default();
+        for index in 0..200 {
+            diagnostics.max_text_processing_ns = 42;
+            diagnostics.observe_context(
+                TcpSample {
+                    session_elapsed_ms: index * 1000,
+                    info: None,
+                    unavailable_reason: Some("unsupported_platform"),
+                    os_error: None,
+                    kernel_receive_queue_bytes: None,
+                    receive_queue_os_error: None,
+                },
+                Some(7),
+                None,
+                &metrics,
+            );
+            assert_eq!(diagnostics.max_text_processing_ns, 0);
+        }
+        assert!(diagnostics.recent_context.len() <= MAX_RECENT_CONTEXT);
+        assert_eq!(
+            diagnostics
+                .recent_context
+                .front()
+                .unwrap()
+                .session_elapsed_ms,
+            139000
+        );
+        assert_eq!(
+            diagnostics
+                .recent_context
+                .back()
+                .unwrap()
+                .max_text_processing_ns,
+            42
+        );
+        assert!(diagnostics.recent_context_evicted > 0);
+        for _ in 0..100 {
+            diagnostics.observe_status(&json!({"data":[{"connection_id":42}]}), 0);
+        }
+        assert_eq!(diagnostics.server_status_history.len(), 16);
+        assert_eq!(diagnostics.server_status_omitted, 84);
+    }
 
     #[test]
     fn correlation_header_is_a_narrow_allow_list() {

@@ -5,7 +5,11 @@ use crate::{
 use std::{
     io::Write,
     path::Path,
-    sync::{Arc, atomic::Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::Instant,
 };
 use tokio::{
     fs::OpenOptions,
@@ -18,8 +22,42 @@ pub use bruit_core::capture::{Record, parse, parse_with_format};
 #[derive(Clone)]
 pub struct Recorder {
     sender: mpsc::Sender<Record>,
+    stats: Arc<WriterStats>,
+}
+#[derive(Default)]
+struct WriterStats {
+    in_flight: AtomicBool,
+    bytes: AtomicU64,
+    last_write_ns: AtomicU64,
+    max_write_ns: AtomicU64,
+}
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct RecordingPressure {
+    pub queued_records: usize,
+    pub capacity: usize,
+    pub writer_closed: bool,
+    pub writer_in_flight: bool,
+    /// Bytes accepted by BufWriter, not a durability or fsync acknowledgment.
+    pub buffered_write_bytes: u64,
+    pub last_buffered_write_ns: u64,
+    pub max_buffered_write_ns: u64,
 }
 impl Recorder {
+    pub fn pressure(&self) -> RecordingPressure {
+        RecordingPressure {
+            queued_records: self
+                .sender
+                .max_capacity()
+                .saturating_sub(self.sender.capacity()),
+            capacity: self.sender.max_capacity(),
+            writer_closed: self.sender.is_closed(),
+            writer_in_flight: !self.sender.is_closed()
+                && self.stats.in_flight.load(Ordering::Relaxed),
+            buffered_write_bytes: self.stats.bytes.load(Ordering::Relaxed),
+            last_buffered_write_ns: self.stats.last_write_ns.load(Ordering::Relaxed),
+            max_buffered_write_ns: self.stats.max_write_ns.load(Ordering::Relaxed),
+        }
+    }
     pub async fn start(
         path: &Path,
         capacity: usize,
@@ -33,16 +71,18 @@ impl Recorder {
             .await?;
         let file = file.into_std().await;
         let (sender, receiver) = mpsc::channel::<Record>(capacity);
+        let stats = Arc::new(WriterStats::default());
+        let writer_stats = stats.clone();
         // Serialization is CPU work too. Keep it and blocking filesystem work
         // off the market executor so a recorder wake-up cannot precede/delay
         // the consumer of the same book update.
         let task = tokio::task::spawn_blocking(move || {
             let mut writer = std::io::BufWriter::new(file);
-            drain(receiver, &mut writer, &metrics)?;
+            drain(receiver, &mut writer, &metrics, &writer_stats)?;
             writer.get_ref().sync_all()?;
             Ok(())
         });
-        Ok((Self { sender }, task))
+        Ok((Self { sender, stats }, task))
     }
     /// A full recorder is fatal: a replay with silent gaps would be misleading.
     pub fn push(&self, record: Record) -> Result<()> {
@@ -55,14 +95,23 @@ fn drain(
     mut receiver: mpsc::Receiver<Record>,
     writer: &mut impl Write,
     metrics: &Metrics,
+    stats: &WriterStats,
 ) -> Result<()> {
     let mut bytes = Vec::new();
     while let Some(record) = receiver.blocking_recv() {
+        stats.in_flight.store(true, Ordering::Relaxed);
         bytes.clear();
         serde_json::to_writer(&mut bytes, &record)?;
         bytes.push(b'\n');
-        writer.write_all(&bytes)?;
+        let started = Instant::now();
+        let written = writer.write_all(&bytes);
+        let elapsed = started.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+        stats.last_write_ns.store(elapsed, Ordering::Relaxed);
+        stats.max_write_ns.fetch_max(elapsed, Ordering::Relaxed);
+        written?;
+        stats.bytes.fetch_add(bytes.len() as u64, Ordering::Relaxed);
         metrics.recorded.fetch_add(1, Ordering::Relaxed);
+        stats.in_flight.store(false, Ordering::Relaxed);
     }
     writer.flush()?;
     Ok(())
@@ -97,7 +146,11 @@ mod tests {
     async fn stalled_storage_fails_bounded_publication_then_drains_all_accepted_records() {
         let metrics = Arc::new(Metrics::default());
         let (sender, receiver) = mpsc::channel(2);
-        let recorder = Recorder { sender };
+        let stats = Arc::new(WriterStats::default());
+        let recorder = Recorder {
+            sender,
+            stats: stats.clone(),
+        };
         let bytes = Arc::new(std::sync::Mutex::new(Vec::new()));
         let (entered, wait) = std::sync::mpsc::channel();
         let (release, blocked) = std::sync::mpsc::channel();
@@ -107,8 +160,9 @@ mod tests {
             bytes: bytes.clone(),
         };
         let writer_metrics = metrics.clone();
-        let task =
-            tokio::task::spawn_blocking(move || drain(receiver, &mut writer, &writer_metrics));
+        let task = tokio::task::spawn_blocking(move || {
+            drain(receiver, &mut writer, &writer_metrics, &stats)
+        });
         let record = || Record::Connected {
             generation: 1,
             received_ms: 1,
@@ -118,6 +172,8 @@ mod tests {
             .unwrap();
         recorder.push(record()).unwrap();
         recorder.push(record()).unwrap();
+        assert_eq!(recorder.pressure().queued_records, 2);
+        assert_eq!(recorder.pressure().capacity, 2);
         assert!(recorder.push(record()).is_err());
         assert_eq!(metrics.recorded.load(Ordering::Relaxed), 0);
         drop(recorder);
