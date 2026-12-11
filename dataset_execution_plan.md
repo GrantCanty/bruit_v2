@@ -365,6 +365,32 @@ and [explicit data-file configurations](https://huggingface.co/docs/hub/en/datas
 
 ## Evidence and current status
 
+### Corrected recovery worker and automatic outcome capture, 11 December
+
+- The first recovery failed at conversion setup after preparation; local client
+  ended 16:40:26 UTC with exit 1. Its source had omitted creation of the `jobs/`
+  parent before `run_job` created its output. The exact worker was reproduced
+  locally with `FileNotFoundError` before conversion. This was a recovery-controller
+  defect, not an accepted sixth publication. The remote failure log was not
+  retrievable at inspection because session `381369824` had subsequently retired
+  (404; cancelled operation), so no claim is made of inspecting its detailed trace.
+- Fix `02607d6` creates only the parent, retaining `run_job`'s refusal to overwrite
+  an existing job. A new test exercises the actual worker with real native replay
+  and checkpoint tools: it fails on old code and passes with the fix. All 134 tool
+  tests pass. The original source-acceptance and rate-limit checks are unchanged.
+- New owned CPU session `381392374` runs the corrected snapshot, bundle SHA-256
+  `45a3059cd477b549933c56076f13161ca321354c7057957f03d3acda4d5ec5a2`,
+  root `/kaggle/working/bruit-recovery-20261211-1724`, script
+  `/private/tmp/bruit_recovery_corrected.py`. Same single-source scope, retry
+  policy and declared one-hour processing/16 GiB disk limits; five publications
+  remain accepted, sixth recovery and seventh conversion remain open.
+- A local wrapper `/private/tmp/bruit_watch_corrected_recovery.py` now collects
+  bounded metadata receipts and phase logs immediately when the runner exits,
+  using the contents API without queuing a new cell. Outcome evidence goes to
+  ignored `rust/validation/2026-12-11-recovery-corrected/`; it makes no publication,
+  retry or shutdown decision and does not download raw market data. This prevents
+  relying on a later user message to retrieve the final receipt before idle expiry.
+
 ### Sixth-source recovery started, 11 December
 
 - The saved Jupyter connection became inaccessible (404). Refreshing the tracked

@@ -7,6 +7,17 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
 
 ## Current state
 
+- **Latest corrected recovery:** first recovery stopped during conversion setup
+  (missing `jobs/` parent), and its environment later retired. Fix `02607d6` adds
+  the parent and a real native worker regression; 134 local tool tests pass.
+  New owned session `381392374`, root `bruit-recovery-20261211-1724`, script
+  `/private/tmp/bruit_recovery_corrected.py`, bundle SHA in plan. Local client now
+  runs through `/private/tmp/bruit_watch_corrected_recovery.py`, which automatically
+  snapshots bounded final receipts/logs to
+  `rust/validation/2026-12-11-recovery-corrected/` when it exits. No raw-data local
+  download. Do not start a duplicate cell; original five publications remain safe.
+  Same retry/resource limits as the previous attempt. Sixth/seventh not accepted yet.
+
 - **Latest recovery is active:** old session `381233825` subsequently retired; its
   connection is 404 and refresh reports cancelled. Failed journal/log were saved
   locally, but original scratch is unavailable. New CPU session `381369824`, exec
