@@ -335,6 +335,24 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
   immutable evidence after each completed interval before proceeding to the next,
   retaining the expired attempt separately. No production collector or real order
   path is involved.
+- **First full-source published acceptance complete:** run
+  `20261210T053441Z-09d4ef6a`, all 5,535,210,208 original bytes independently
+  hash-verified; 79 shards, 118 native checkpoints, nine replay segments. Independent
+  owned-observation audit matched 4,917,157 BTC/USD and 5,729,570 ETH/USD L3 messages
+  and 38,020 unique trades. The whole archive remains incomplete (one accepted job).
+  Dataset revision `ad5495344574b27c688ad669cfdf7c948e67dada`, prefix
+  `derived/replay/v2/archive-20261211/run-20261210T053441Z-09d4ef6a`, manifest SHA
+  `aeef0f1faf8025ec65fb9dff34b5b8d7eb30ec8e4059da07112a1d0c05cc91f1`.
+  Evidence revision `10309124c3f4a146d40339215fd74341e5a7baec`, sibling prefix
+  `evidence-20261210T053441Z-09d4ef6a`. Every published object size/identity verified;
+  twelve fixed public queries yielded six active L3 and two active trade native
+  checks, with four trade queries explicitly excluded for no reconstructable input.
+  These exclusions are not continuous trade coverage. Final acceptance footprint
+  was 11,810,716,073 bytes, below the declared cap.
+  Registry snapshot revision `1a030a5e135a4fee00629d0e732f5ddc450d0540`, prefix
+  `derived/replay/v2/archive-20261211/registry-step-001`. The controller continues
+  to the next source automatically after verified scratch release. Compact evidence
+  was independently fetched locally; no raw market data was downloaded to the Mac.
 - Publication robustness: local publisher now retries at most two HTTP 409 parent
   commit conflicts, refreshing the pinned parent and repeating the immutable-prefix
   check each time. Other failures propagate. This change is not hot-deployed into

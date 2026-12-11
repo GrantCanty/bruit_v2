@@ -35,9 +35,16 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
   bounded public-derived global trade-ID/ownership audit, with three local tests.
   It has not run on the archive. Follow the new final-audit resource protocol;
   no second remote cell while the controller is busy.
-- First source conversion has now completed and entered acceptance. Latest
-  controller progress shows independent audit/publication phase, working storage
-  about 11.62 GB. No full-source publication acceptance has been reported yet.
+- First source publication is now accepted: dataset revision
+  `ad5495344574b27c688ad669cfdf7c948e67dada`, evidence revision
+  `10309124c3f4a146d40339215fd74341e5a7baec`, registry-step-001 revision
+  `1a030a5e135a4fee00629d0e732f5ddc450d0540`. Prefixes and hashes are in the plan.
+  79 shards / 118 checkpoints / 9 segments; 10,646,727 selected L3 messages and
+  38,020 unique selected trades match originals independently. All public object
+  identities pass. Twelve public queries: eight active native checks, four trade
+  exclusions (no reconstructable input); do not claim all queries had coverage.
+  Controller continues after verified scratch release; do not interrupt it.
+  Compact receipts in ignored `rust/validation/2026-12-11-incremental-archive/`.
   All 126 tool tests pass locally. Causal feature book observations are now
   explicitly bound to their native instrument; wrong-symbol observations fail closed.
 
