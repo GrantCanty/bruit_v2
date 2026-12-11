@@ -10,6 +10,7 @@ import shutil
 import urllib.request
 
 from replay_catalog import timestamp_ns
+from replay_dataset import range_prefix_index, segment_support_max
 from stitch_l3 import sha256
 
 
@@ -83,11 +84,9 @@ def needed_shards(manifest, start, end, feed, symbol):
         if a >= b:
             continue
         entries = [e for e in manifest['shards'] if e['segment'] == segment_id]
-        candidates = [i for i, entry in enumerate(entries)
-                      if entry['exchange_min_ns'] is not None and entry['exchange_min_ns'] < b
-                      and entry['exchange_max_ns'] >= a]
-        if candidates:
-            selected.extend(entries[:max(candidates)+1])
+        prefix_end = range_prefix_index(entries, a, b, feed, segment_support_max(manifest, segment))
+        if prefix_end is not None:
+            selected.extend(entries[:prefix_end+1])
     return selected
 
 
