@@ -7,6 +7,15 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
 
 ## Current state
 
+- New consumer-release preparation on `main`: `rust/tools/replay_release_plan.py`
+  and `research/replay_release_contract.md`. Offline metadata-only CLI, no upload
+  APIs or market-data reads. All 130 tool tests pass. Real pinned step-004 partial
+  preview inventories 893 objects / 22,176,333,251 bytes using 1,900,944 local
+  metadata bytes. Ignored draft at
+  `rust/validation/2026-12-11-release-plan-preview/draft/README.md`.
+  Read milestone 5a for pending migration/loader/publication gates. No new HF repo
+  has been created and no simdjson/parser changes were made.
+
 - **Latest work supersedes the older branch status below.** Archive implementation
   through `207c5f6` and causal forecast preparation through `dfcfb4d` are
   consolidated into `main` via `integration/consolidate-main-20261211`.

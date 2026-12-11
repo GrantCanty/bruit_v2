@@ -274,12 +274,19 @@ created). The existing `cheoso/kraken_trading` remains the raw collection archiv
 and provenance source. Its existing derived artifacts/evidence remain available
 at their pinned revisions so prior reports and experiments keep working.
 
-- [ ] Define the dataset card and release contract before copying data. Explain
+- [x] Define a draft dataset card and release contract before copying data. Explain
   raw captures, replay shards, checkpoints, coverage catalogs and validation reports
   in plain language. Provide a UTC coverage table by instrument/feed, depth,
   source ownership, unavailable intervals and acceptance state; partial archives
   must be visibly partial. Define the release/schema versions and licensing/source
   information from actual provenance, without inventing rights or completeness.
+  The draft explicitly leaves licensing/source review pending before publication.
+  See [the release contract](research/replay_release_contract.md).
+- [x] Implement an offline metadata-only release planner. Rebuild accepted registry
+  references from pinned job/manifest/roundtrip evidence, verify config/native report
+  identities, inventory safe destination paths and logical copy payload, and generate
+  a clearly unpublished card. Partial drafts require explicit opt-in; no plan is
+  marked ready to publish. Data bytes and destination acceptance remain separate gates.
 - [ ] Publish accepted replay artifacts in a dedicated repository with one obvious
   entry point: root README and release index; immutable `releases/<version>/`
   containing an archive catalog and `parts/<part-id>/` datasets with manifests,
@@ -302,14 +309,14 @@ at their pinned revisions so prior reports and experiments keep working.
   the release as available only after every referenced part/object is verified.
   Provide a runnable minimal example selecting instrument and UTC start/end with
   explicit cache/download bounds, and a release-pinned reproducibility example.
-- [ ] Document two different access modes. Deterministic market replay uses the
+- [x] Document two different access modes. Deterministic market replay uses the
   checkpoint-aware loader, reconstructs all required earlier updates, and preserves
   separate feed generations, availability clocks and gaps. Generic Hugging Face
   row streaming does not provide those guarantees automatically. Optional later
   feature/label tables may use an explicitly versioned Parquet schema and configured
   HF subsets for tabular streaming; they are a separate derived product, not a
   replacement for exact L3 replay. No format rewrite is required for this cleanup.
-- [ ] Explain the acceptance samples explicitly: `range-0/1/2` are short public
+- [x] Explain the acceptance samples explicitly: `range-0/1/2` are short public
   roundtrip tests, not replay shards or three-hour partitions. Empty `.log` files
   are empty stderr; `.json` reports and process success establish the actual result.
   Provide links from the user-facing validation summary to each result/exclusion.
@@ -357,6 +364,30 @@ and [explicit data-file configurations](https://huggingface.co/docs/hub/en/datas
   is implied by any completed software or research gate.
 
 ## Evidence and current status
+
+### Consumer replay release preparation, 11 December
+
+- `rust/tools/replay_release_plan.py` is an offline planner, not an uploader or a
+  new dataset. It preserves artifact identities and generates `release-plan.json`
+  plus an unpublished card. No parser changes, raw-market downloads to the Mac,
+  repository creation or changes to the running Kaggle controller were made.
+- Real metadata-only preview used pinned registry-step-004 at revision
+  `c27d0e0feb44f71e6fdfdc2a4f498903d413c16e`, exact registry SHA-256
+  `4214aa7dd03c019eef4b2eb71e4e05c3d4e4a8dd46d66a8e6bb4434e3ea0802d`,
+  and ownership catalog revision `dca9fece294d14bfcc3a9e224af62dc0ebcd3c11`.
+  Four accepted parts yielded 893 required objects: 22,176,333,251 source-read bytes
+  and the same destination-write payload if copied. Only 1,900,944 metadata bytes
+  were fetched locally. This is a fixed partial preview, not current full coverage
+  or a migration. Additional release metadata/verification/wire overhead is excluded.
+- All 130 tool tests pass, including four release planner tests for explicit partial
+  drafts, changed evidence/config/reports, fabricated support, unsafe object paths,
+  registry pins and in-place destinations. The real preview also passes registry
+  reconstruction and CLI checks. No new Rust/research behavior changed; workspace
+  checks from main consolidation remain prior evidence rather than newly rerun tests.
+- Local ignored preview: `rust/validation/2026-12-11-release-plan-preview/draft/`.
+  Migration, license/source review, published code/evidence links, destination
+  catalogs/loaders and fresh-consumer native acceptance are still open. Preparation
+  does not alter current source publication destinations or expose a new release.
 
 ### Main branch consolidation, 11 December
 
