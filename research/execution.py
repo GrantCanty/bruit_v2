@@ -20,7 +20,7 @@ def exact(method):
 
 
 def decimal(value):
-    if isinstance(value, float):
+    if isinstance(value, (float, bool)):
         raise ValueError('Use exact strings/Decimal, not floats')
     result = Decimal(value)
     if not result.is_finite() or len(result.as_tuple().digits) > 29 or abs(result.as_tuple().exponent) > 28:
@@ -68,7 +68,8 @@ class Simulator:
 
     @exact
     def __init__(self, cash, inventory, maker_fee_bps, taker_fee_bps,
-                 max_order_quantity, max_events=1_000_000, max_orders=10000, clock=None):
+                 max_order_quantity, max_events=1_000_000, max_orders=10000, clock=None,
+                 instrument_rules=None, fee_scenario=None):
         self.cash, self.inventory = decimal(cash), decimal(inventory)
         self.client_cash, self.client_inventory = self.cash, self.inventory
         self.maker_fee, self.taker_fee = decimal(maker_fee_bps)/10000, decimal(taker_fee_bps)/10000
@@ -77,6 +78,18 @@ class Simulator:
             raise ValueError('Invalid account/size limits')
         if max(abs(self.maker_fee), abs(self.taker_fee)) > 1:
             raise ValueError('Fee scenario outside supported bounds')
+        # Import lazily: scenario definitions share this module's exact parser.
+        from research.instruments import InstrumentRules, FeeScenario
+        if instrument_rules is not None and not isinstance(instrument_rules, InstrumentRules):
+            raise ValueError('Validated instrument rules scenario required')
+        if fee_scenario is not None:
+            if (not isinstance(fee_scenario, FeeScenario)
+                    or decimal(fee_scenario.maker_bps) != decimal(maker_fee_bps)
+                    or decimal(fee_scenario.taker_bps) != decimal(taker_fee_bps)):
+                raise ValueError('Fee scenario differs from execution accounting')
+            if instrument_rules is not None and (instrument_rules.venue, instrument_rules.symbol) != (fee_scenario.venue, fee_scenario.symbol):
+                raise ValueError('Instrument and fee scenario identity mismatch')
+        self.instrument_rules, self.fee_scenario = instrument_rules, fee_scenario
         self.max_events, self.max_orders = max_events, max_orders
         if min(max_events, max_orders) <= 0:
             raise ValueError('Positive resource limits required')
@@ -201,6 +214,12 @@ class Simulator:
             raise ValueError('Invalid/duplicate order or size budget reached')
         if type(outbound_ns) is not int or type(report_ns) is not int or min(outbound_ns, report_ns) < 0:
             raise ValueError('Nonnegative integer delays required')
+        if self.instrument_rules is not None:
+            from research.instruments import RuleViolation
+            try:
+                self.instrument_rules.validate(price, quantity)
+            except RuleViolation as error:
+                raise RiskRejection(str(error)) from error
         if not self.strategy_fresh or not self.account_certain or not self.market_valid:
             raise RiskRejection('New risk blocked by freshness/coverage/account uncertainty')
         reserved_cash, reserved_inventory = self.client_reserved()
@@ -214,6 +233,16 @@ class Simulator:
         self.client_orders[id] = {'filled': Decimal(0), 'cancelled': Decimal(0)}
         self.schedule(self.now+outbound_ns, 'accept', id=id)
         self._record('submitted', order_id=id)
+
+    @exact
+    def configuration(self):
+        return {'schema_version': 1,
+                'instrument_rules': self.instrument_rules.manifest() if self.instrument_rules else None,
+                'fee_scenario': self.fee_scenario.manifest() if self.fee_scenario else None,
+                'maker_fee_bps': str(self.maker_fee*10000),
+                'taker_fee_bps': str(self.taker_fee*10000),
+                'max_order_quantity': str(self.max_order_quantity),
+                'acceptance_scope': 'declared_rule_scenario' if self.instrument_rules else 'unfiltered_synthetic_kernel'}
 
     def send_cancel(self, id, outbound_ns):
         if id not in self.orders or type(outbound_ns) is not int or outbound_ns < 0:

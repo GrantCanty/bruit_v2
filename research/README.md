@@ -116,3 +116,67 @@ python3 -m unittest discover -s research/tests -p 'test_*.py'
 The real-data dataset/reconciliation evidence is in
 [reconciliation_pilot.md](../reconciliation_pilot.md); the persistent acceptance
 checklist is [dataset_execution_plan.md](../dataset_execution_plan.md).
+
+## Native historical queues and causal market playback
+
+Build the CRC-validating offline adapter from the repository root:
+
+```sh
+cargo build --locked --release --manifest-path rust/Cargo.toml \
+  -p bruit-core --example l3_frames
+python3 -m unittest discover -s research/tests -p 'test_*.py'
+```
+
+Set `BRUIT_FRAMES_BINARY` when tests should use the release executable. The native
+exporter accepts depth, total visible-order limit, input-record limit and total
+output-byte limit. It emits one schema-versioned response per input record and a
+final `validated_end` marker. An open range prefix is explicitly reported; this
+marker does not manufacture a disconnect or prove capture continuity.
+
+`native_replay.validated_history` pipes `replay_dataset.iter_range` records through
+that executable, one independent source/generation segment at a time. Every book
+frame passes native exchange CRC before publication. Python reconstructs full
+visible queues and checks a canonical all-depth projection CRC, including exact
+price/quantity strings, queue ranks and original priority timestamps. This
+projection checksum detects adapter divergence; it is separate from source
+SHA-256 integrity and the exchange's top-ten CRC. Corruption invalidates the mirror.
+
+Removed orders distinguish explicit reduction/deletion of unknown cause from
+local depth exits. Repeated edits within a message remain identified. This layer
+produces historical book changes, **not execution/cancellation labels**. The
+Kraken [L3 specification](https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/level3)
+excludes hidden iceberg quantity and in-flight orders. The
+[trade specification](https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/trade)
+does not identify resting makers; a batch need not share a taker order.
+
+`market_replay.MarketReplay` separately advances historical truth and the delayed
+strategy-visible book. Callbacks receive only the delivered projection and its
+metadata, with explicit snapshot reset flags. Reconstruction frames are not
+strategy notifications. Ordinary frames use stable raw event identities and
+per-stream delivery ordering. Derived checkpoint images require an explicit
+`bootstrap_received_ns` availability assumption and produce no synthetic market
+notification or random draw. Supply sufficient warm-up before evaluating a
+strategy; a checkpoint cannot recreate its prehistory. Observed mode requires an
+explicit receipt-to-simulation clock mapping. Independent segments must use
+separate replay epochs; disconnects require an explicit boundary policy.
+
+The full native market-to-hypothetical-execution bridge remains open: trade
+matching, uncertain reductions, small-order counterfactuals and depth exits must
+be resolved or censored before calling the execution kernel. A mirrored book or
+reproducible delayed playback does not validate historical hypothetical fills.
+
+## Instrument and fee scenarios
+
+`instruments.InstrumentRules` declares exact price/quantity increments, minimum
+quantity/notional and optional maximum quantity, with venue/symbol, UTC date and
+provenance. `FeeScenario` similarly versions maker/taker basis-point assumptions.
+Both expose hashed manifests and checked round trips. These are supplied scenarios;
+there is no automatic fetch of current Kraken rules, account fees or tradability.
+
+Pass `instrument_rules=...` and `fee_scenario=...` to `Simulator`. Off-tick,
+off-lot and size/notional failures reject client submission before reserving funds
+or creating an exchange order. Nothing is rounded implicitly. Fee metadata must
+agree with the accounting values and instrument identity. `configuration()`
+retains both manifests and identifies unfiltered synthetic use when rules are
+absent. Production acceptance checks and actual account fee validation are
+separate requirements.
