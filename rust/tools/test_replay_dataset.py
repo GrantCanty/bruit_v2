@@ -50,6 +50,110 @@ class DatasetTests(unittest.TestCase):
         earlier = filter_trades(line, 0, 10**9)
         self.assertEqual(json.loads(earlier)['source_frame_exchange_ns'], 10**9)
 
+    def test_equal_source_readiness_is_rejected_without_selecting_a_winner(self):
+        old, new = self.run_folder('equal-old', 0), self.run_folder('equal-new', 0)
+        output = self.root/'equal-dataset'
+        with self.assertRaisesRegex(ValueError, 'equal source readiness'):
+            build([new, old], output, BINARY, max_output_bytes=10**7, reserve_bytes=1024)
+        manifest = json.loads((output/'manifest.json').read_text())
+        self.assertFalse(manifest['accepted'])
+        self.assertEqual(manifest['segments'], [])
+
+    def test_missing_initial_symbol_snapshot_fails_closed(self):
+        run = self.run_folder('missing-symbol', 0)
+        (run/'config.toml').write_text('symbols = ["BTC/USD", "ETH/USD"]\ndepth = 10\n')
+        output = self.root/'missing-dataset'
+        with self.assertRaisesRegex(ValueError, 'Missing initial L3 snapshot'):
+            build([run], output, BINARY, max_output_bytes=10**7, reserve_bytes=1024)
+        self.assertFalse(json.loads((output/'manifest.json').read_text())['accepted'])
+
+    def test_selected_reconnect_missing_symbol_snapshot_fails_closed(self):
+        import copy
+        run = self.run_folder('missing-reconnect-symbol', 0)
+        (run/'config.toml').write_text('symbols = ["BTC/USD", "ETH/USD"]\ndepth = 10\n')
+        path = run/'raw/level3.jsonl'
+        records = [json.loads(line) for line in path.read_text().splitlines()]
+        eth = copy.deepcopy(records[1]);eth['message']['data'][0]['symbol'] = 'ETH/USD'
+        records.insert(2, eth)
+        records.append(dict(kind='connected', generation=2, received_ms=105))
+        later = copy.deepcopy(records[1]);later.update(generation=2, received_ms=106)
+        later['message']['data'][0]['timestamp'] = '2026-12-10T12:00:05Z'
+        records.extend([later, dict(kind='disconnected', generation=2, received_ms=107)])
+        path.write_text(''.join(json.dumps(row)+'\n' for row in records))
+        output = self.root/'missing-reconnect-dataset'
+        with self.assertRaisesRegex(ValueError, 'Selected generation lacks configured snapshots'):
+            build([run], output, BINARY, max_output_bytes=10**7, reserve_bytes=1024)
+        manifest = json.loads((output/'manifest.json').read_text())
+        self.assertFalse(manifest['accepted'])
+
+    @unittest.skipUnless(BINARY.exists(), 'build bruit first')
+    def test_source_ready_waits_for_latest_configured_symbol_snapshot(self):
+        import copy
+        run = self.run_folder('staggered-ready', 0)
+        (run/'config.toml').write_text('symbols = ["BTC/USD", "ETH/USD"]\ndepth = 10\n')
+        path = run/'raw/level3.jsonl'
+        records = [json.loads(line) for line in path.read_text().splitlines()]
+        eth = copy.deepcopy(records[2]);eth['message']['data'][0]['symbol'] = 'ETH/USD'
+        records.insert(2, eth)
+        path.write_text(''.join(json.dumps(row)+'\n' for row in records))
+        output = self.root/'staggered-dataset'
+        manifest = build([run], output, BINARY, max_output_bytes=10**7, reserve_bytes=1024)
+        ready = timestamp_ns('2026-12-10T12:00:01Z')
+        self.assertEqual(manifest['sources'][0]['ready_ns'], ready)
+        for symbol in ('BTC/USD', 'ETH/USD'):
+            observations = list(iter_range(output, '2026-12-10T12:00:00Z',
+                                '2026-12-10T12:00:03Z', 'level3', symbol))
+            for item in observations:
+                row = json.loads(item['raw'])
+                for index in item['active_data_indices']:
+                    self.assertGreaterEqual(timestamp_ns(row['message']['data'][index]['timestamp']), ready)
+
+    @unittest.skipUnless(BINARY.exists(), 'build bruit first')
+    def test_multi_symbol_masks_preserve_whole_envelopes_and_separate_warmup(self):
+        import copy
+        run = self.run_folder('multi-symbol', 0)
+        (run/'config.toml').write_text('symbols = ["BTC/USD", "ETH/USD"]\ndepth = 10\n')
+        for feed in ('level3', 'trades'):
+            path = run/f'raw/{feed}.jsonl'
+            records = [json.loads(line) for line in path.read_text().splitlines()]
+            messages = []
+            for record in records[1:-1]:
+                original = record['message']['data'][0]
+                extra = copy.deepcopy(original);extra['symbol'] = 'ETH/USD'
+                if feed == 'level3':
+                    # Kraken L3 requires one symbol per native envelope.
+                    other = copy.deepcopy(record);other['message']['data'] = [extra]
+                    messages.extend([record, other])
+                else:
+                    record['message']['data'].append(extra)
+                    messages.append(record)
+            records = [records[0]]+messages+[records[-1]]
+            path.write_text(''.join(json.dumps(row)+'\n' for row in records))
+        output = self.root/'multi-dataset'
+        manifest = build([run], output, BINARY, max_output_bytes=10**7, reserve_bytes=1024)
+        self.assertTrue(manifest['accepted'])
+        for feed in ('level3', 'trades'):
+            selected = {}
+            for symbol, index in (('BTC/USD', 0), ('ETH/USD', 0 if feed == 'level3' else 1)):
+                items = list(iter_range(output, '2026-12-10T12:00:01Z',
+                    '2026-12-10T12:00:02Z', feed, symbol, warmup_start='2026-12-10T12:00:00Z'))
+                active = [r for r in items if r['active_data_indices']]
+                warmup = [r for r in items if r['warmup_data_indices']]
+                self.assertEqual(len(active), 1)
+                self.assertEqual(len(warmup), 1)
+                self.assertEqual(active[0]['active_data_indices'], [index])
+                self.assertEqual(warmup[0]['warmup_data_indices'], [index])
+                self.assertFalse(active[0]['warmup_data_indices'])
+                self.assertFalse(warmup[0]['active_data_indices'])
+                self.assertEqual(len(json.loads(active[0]['raw'])['message']['data']),
+                                 1 if feed == 'level3' else 2)
+                selected[symbol] = active[0]
+            if feed == 'trades':
+                self.assertEqual(selected['BTC/USD']['raw'], selected['ETH/USD']['raw'])
+                self.assertEqual(selected['BTC/USD']['event_id'], selected['ETH/USD']['event_id'])
+            else:
+                self.assertNotEqual(selected['BTC/USD']['event_id'], selected['ETH/USD']['event_id'])
+
     @unittest.skipUnless(BINARY.exists(), 'build bruit first')
     def test_trade_batch_delivery_is_not_before_its_latest_execution(self):
         run = self.run_folder('batch', 0)
