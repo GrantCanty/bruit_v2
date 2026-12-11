@@ -169,6 +169,18 @@ class HistoricalExecutionTests(unittest.TestCase):
         self.assertFalse(sim.market_ids)
         self.assertEqual(driver.replay.truth.orders['ask'][3], '10')
 
+    def test_strategy_mutation_cannot_rewrite_delivered_history(self):
+        driver, sim = self.driver(history([BASE, BASE]))
+        def strategy(state):
+            state['market']['active_data_indices'].clear()
+            state['market']['exchange_ns'] = 999999
+            state['book'][0][3] = '999'
+        driver.run(strategy)
+        self.assertEqual([n['active_data_indices'] for n in driver.replay.notifications], [[0], [0]])
+        self.assertEqual([n['exchange_ns'] for n in driver.replay.notifications], [10, 20])
+        self.assertEqual(driver.last_market['exchange_ns'], 20)
+        self.assertEqual(driver.replay.view.orders['bid'][3], '10')
+
     def test_native_roundtrip_uses_captured_priority_regression(self):
         from test_native_replay import BINARY, ROOT, capture
         from research.native_replay import validated_history
