@@ -180,3 +180,11 @@ agree with the accounting values and instrument identity. `configuration()`
 retains both manifests and identifies unfiltered synthetic use when rules are
 absent. Production acceptance checks and actual account fee validation are
 separate requirements.
+
+For repeated book-only scenarios, `market_replay.compact_reconstruction` can
+collapse a fully validated reconstruction-only prefix into ephemeral initial
+state. It refuses to discard active or feature-warmup observations. It preserves
+all subsequent raw event identities, but does not reconstruct outstanding delayed
+arrivals or earlier feature history. Declare bootstrap availability explicitly;
+this is not a new exchange snapshot or a persisted native checkpoint. Validate
+raw pre-roll once before using this optimization across profile/seed scenarios.

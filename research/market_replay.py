@@ -97,3 +97,48 @@ class MarketReplay:
         if self.events:
             self.advance(max(event[0] for event in self.events), on_market)
         return self.notifications
+
+
+def compact_reconstruction(history, lower_bound_ns):
+    """Collapse verified reconstruction-only prefix for repeated book scenarios.
+
+    This is ephemeral book initialization, not a persisted dataset checkpoint or
+    a market frame. It cannot restore prehistory for features or outstanding
+    delayed arrivals. MarketReplay still requires caller-declared bootstrap
+    availability. No active or feature-warmup observations may be discarded.
+    """
+    if type(lower_bound_ns) is not int or lower_bound_ns < 0:
+        raise ValueError('Nonnegative reconstruction boundary required')
+    history = list(history)
+    if len({r['segment'] for r in history}) != 1 or not history or history[-1]['native']['kind'] != 'validated_end':
+        raise ValueError('One accepted native segment required for compaction')
+    book = HistoricalBook();last = None;cut = 0;high_water = 0
+    for index, item in enumerate(history):
+        frame = item['native'];kind = frame['kind']
+        if kind in ('snapshot', 'update'):
+            if max(high_water, frame['exchange_ns']) >= lower_bound_ns:
+                break
+            if item['active_data_indices'] or item['warmup_data_indices']:
+                raise ValueError('Cannot discard active or feature-warmup history')
+            book.apply(frame);high_water = max(high_water, frame['exchange_ns'])
+            if book.fingerprint() != item['state_sha256']:
+                raise ValueError('Reconstruction source state changed')
+            last = item
+        elif kind in ('connected', 'control'):
+            book.apply(frame)
+        else:
+            break
+        cut = index+1
+    if last is None:
+        return history
+    import json
+    import zlib
+    projection = book.projection()
+    snapshot = dict(last['native'], kind='snapshot', exchange_ns=high_water,
+                    upserts=projection, removed=[], edits=[], visible_orders=len(projection),
+                    state_crc32=zlib.crc32(json.dumps(projection, ensure_ascii=False, separators=(',', ':')).encode()),
+                    derived_from_validated_reconstruction=True)
+    seed = dict(last, raw=None, native=snapshot, changes=[], historical_orders=projection,
+                derived_checkpoint=True, event_id=None, wire_index=None, role='reconstruction',
+                active_data_indices=[], warmup_data_indices=[])
+    return [seed]+history[cut:]

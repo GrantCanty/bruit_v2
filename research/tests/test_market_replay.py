@@ -2,7 +2,7 @@ from pathlib import Path
 import unittest
 
 from research.latency import Clock, Profile, Distribution, STAGES
-from research.market_replay import MarketReplay
+from research.market_replay import MarketReplay, compact_reconstruction
 from research.native_replay import validated_history
 from test_native_replay import BINARY, ROOT, capture
 
@@ -61,6 +61,18 @@ class MarketReplayTests(unittest.TestCase):
         self.assertEqual(a.run(), b.run())
         with self.assertRaisesRegex(ValueError, 'receipt clock mapping'):
             MarketReplay(rows, Clock(Profile('observed', market_mode='observed'), 1), stream='fixture:g1')
+
+    def test_book_only_compaction_preserves_selected_observations(self):
+        rows = self.history();initial=rows[1]['native']['exchange_ns']
+        cut=rows[2]['native']['exchange_ns']
+        compact=compact_reconstruction(rows,cut)
+        self.assertTrue(compact[0]['derived_checkpoint'])
+        self.assertIsNone(compact[0]['raw'])
+        whole=MarketReplay(rows,self.clock(),stream='fixture:g1')
+        short=MarketReplay(compact,self.clock(),stream='fixture:g1',bootstrap_received_ns=initial+100_000_000)
+        self.assertEqual(whole.run(),short.run())
+        with self.assertRaisesRegex(ValueError,'Cannot discard'):
+            compact_reconstruction(rows,cut+1)
 
 
 if __name__ == '__main__':unittest.main()
