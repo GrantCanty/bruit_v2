@@ -37,9 +37,23 @@ def guard(root):
     return dict(working_bytes=used, free_bytes=free, total_bytes=shutil.disk_usage(root).total)
 
 
+def replay_tools():
+    # Existing tools are also standalone CLIs and use sibling module imports.
+    import sys
+    directory = str(Path(__file__).resolve().parents[1]/'rust/tools')
+    if directory not in sys.path:sys.path.insert(0, directory)
+    from replay_hub import fetch_range
+    from replay_dataset import iter_range
+    return fetch_range, iter_range
+
+
 def run(root, binary, output, modes=('conservative',)):
-    from rust.tools.replay_hub import fetch_range
-    from rust.tools.replay_dataset import iter_range
+    from research.attribution_scenarios import MODES
+    if not modes or len(set(modes)) != len(modes) or any(m not in MODES for m in modes):
+        raise ValueError('Unique supported attribution modes required')
+    if not output.resolve().is_relative_to(root.resolve()):
+        raise ValueError('Pilot outputs must count against the working-root budget')
+    fetch_range, iter_range = replay_tools()
     output.mkdir(exist_ok=False)
     report = {'schema_version': 1, 'accepted': False, 'dataset_revision': REVISION,
               'dataset_prefix': PREFIX, 'window': [START, END], 'cases': [],
@@ -82,8 +96,7 @@ def run(root, binary, output, modes=('conservative',)):
         if len(tsegments) != 1 or manifest['segments'][next(iter(segments))]['source'] != manifest['segments'][next(iter(tsegments))]['source']:
             raise ValueError('Require explicit same-source feed coverage')
         report['segments'] = {'level3': next(iter(segments)), 'trades': next(iter(tsegments))}
-        from research.attribution_scenarios import native_reductions, frame_scenarios, MODES
-        if not modes or any(m not in MODES for m in modes):raise ValueError('Supported attribution modes required')
+        from research.attribution_scenarios import native_reductions, frame_scenarios
         reductions = native_reductions(records, epoch='pinned-coverage')
         exact_trades = []
         for item in trades:
@@ -176,7 +189,10 @@ if __name__ == '__main__':
     parser.add_argument('--working-root', required=True, type=Path)
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--attribution-mode', action='append',
+                        choices=('conservative','isolated_candidate','balanced_candidate'))
     args = parser.parse_args()
-    result = run(args.working_root, args.binary, args.output)
+    result = run(args.working_root, args.binary, args.output,
+                 tuple(args.attribution_mode or ['conservative']))
     print(json.dumps({'accepted': result['accepted'], 'cases': len(result['cases']),
                       'storage': result['storage']}))

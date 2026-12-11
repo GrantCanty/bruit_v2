@@ -6,7 +6,7 @@ from pathlib import Path
 
 from research.attribution import candidate_components
 from research.attribution_scenarios import native_reductions
-from research.bridge_pilot import REVISION, PREFIX, guard, sha
+from research.bridge_pilot import REVISION, PREFIX, guard, sha, replay_tools
 from research.execution import exact
 from research.native_replay import validated_history
 from rust.tools.replay_catalog import timestamp_ns
@@ -51,8 +51,9 @@ def metrics(reductions, trades, graph):
 
 
 def run(root, binary, output):
-    from rust.tools.replay_hub import fetch_range
-    from rust.tools.replay_dataset import iter_range
+    if not output.resolve().is_relative_to(root.resolve()):
+        raise ValueError('Evaluation outputs must count against the working-root budget')
+    fetch_range, iter_range = replay_tools()
     output.mkdir(exist_ok=False)
     report = dict(schema_version=1, completed=False, selection=[], cases=[],
         protocol_sha256=sha(Path(__file__).with_name('reconciliation_evaluation_protocol.md')),
@@ -134,3 +135,14 @@ def run(root, binary, output):
         return report
     except Exception as error:
         report['failure']={'type':type(error).__name__,'message':str(error)};save();raise
+
+
+if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--working-root', required=True, type=Path)
+    parser.add_argument('--binary', required=True, type=Path)
+    parser.add_argument('--output', required=True, type=Path)
+    args = parser.parse_args()
+    result = run(args.working_root,args.binary,args.output)
+    print(json.dumps({'completed':result['completed'], 'cases':len(result['cases'])}))
