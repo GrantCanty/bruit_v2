@@ -1,7 +1,7 @@
 import unittest
 
 from research.attribution import candidate_components
-from research.reconciliation_evaluation import metrics, utc
+from research.reconciliation_evaluation import metrics, utc, shifted_controls
 from rust.tools.replay_catalog import timestamp_ns
 
 
@@ -25,6 +25,14 @@ class ReconciliationEvaluationTests(unittest.TestCase):
     def test_utc_range_construction_keeps_nanos(self):
         original = '2026-12-10T11:37:14.644157632Z'
         self.assertEqual(utc(timestamp_ns(original)), original)
+
+    def test_shifted_control_excludes_outside_support_with_full_tolerance_margin(self):
+        trades=[dict(id=str(n),exchange_ns=n,available_ns=n+5) for n in (39,60,139,140)]
+        kept,excluded=shifted_controls(trades,100,200,10,shift=50)
+        self.assertEqual([t['exchange_ns'] for t in kept],[110,189])
+        self.assertEqual([t['available_ns'] for t in kept],[115,194])
+        self.assertEqual([t['id'] for t in excluded],['39','140'])
+        self.assertEqual(trades[0]['exchange_ns'],39)
 
 
 if __name__ == '__main__':unittest.main()

@@ -31,6 +31,17 @@ def trades_from(items, epoch, low, high):
     return result
 
 
+def shifted_controls(trades, low, high, tolerance, shift=5*10**9):
+    if (any(type(n) is not int or n < 0 for n in (low,high,tolerance,shift)) or low >= high):
+        raise ValueError('Explicit nonnegative shifted-control support required')
+    kept, excluded = [], []
+    for event in trades:
+        shifted = dict(event,exchange_ns=event['exchange_ns']+shift,
+                       available_ns=event['available_ns']+shift)
+        (kept if low+tolerance <= shifted['exchange_ns'] < high-tolerance else excluded).append(shifted)
+    return kept, excluded
+
+
 @exact
 def metrics(reductions, trades, graph):
     total = sum((Decimal(t['quantity']) for t in trades), Decimal(0))
@@ -113,14 +124,16 @@ def run(root, binary, output):
                     feed_segments={'level3':ls,'trades':ts}, sensitivities=[])
                 for tolerance in (0,100_000,1_000_000,10_000_000):
                     graph=candidate_components(reductions,trades,tolerance)
-                    shifted=[dict(t,exchange_ns=t['exchange_ns']+5*10**9,available_ns=t['available_ns']+5*10**9) for t in trades]
-                    outside=[t for t in shifted if not low+tolerance <= t['exchange_ns'] < high-tolerance]
-                    shifted=[t for t in shifted if low+tolerance <= t['exchange_ns'] < high-tolerance]
+                    shifted,outside=shifted_controls(trades,low,high,tolerance)
+                    reset_controls=[t for t in shifted if any(abs(t['exchange_ns']-s)<=10_000_000 for s in resets)]
+                    reset_ids={t['id'] for t in reset_controls};shifted=[t for t in shifted if t['id'] not in reset_ids]
                     control=candidate_components(reductions,shifted,tolerance)
                     entry['sensitivities'].append(dict(tolerance_ns=tolerance,
                         unshifted=metrics(reductions,trades,graph),shifted_plus_5s=metrics(reductions,shifted,control),
                         shifted_excluded_outside_support=dict(trades=len(outside),
-                            quantity=str(sum((Decimal(t['quantity']) for t in outside),Decimal(0))))))
+                            quantity=str(sum((Decimal(t['quantity']) for t in outside),Decimal(0)))),
+                        shifted_excluded_snapshot_reset=dict(trades=len(reset_controls),
+                            quantity=str(sum((Decimal(t['quantity']) for t in reset_controls),Decimal(0))))))
                     if tolerance==100_000:
                         (output/f'graph-{name}.json').write_text(json.dumps(graph,indent=2))
                 primary=entry['sensitivities'][1]
