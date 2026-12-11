@@ -282,7 +282,11 @@ def run_job(catalog_path, run, output, binary, exporter, budget, *, resume=False
         else:
             if dataset.exists():allowance+=sum(p.stat().st_size for p in dataset.rglob('*') if p.is_file())
             cache_path=inputs/'source-catalogs.json'
-            cache=json.loads(cache_path.read_text()) if cache_path.exists() else None
+            if not cache_path.exists():
+                cache={str(inputs.resolve()):dict(run=str(inputs.resolve()),config_sha256=source['config_sha256'],
+                    catalogs={feed:index_capture(inputs/f'raw/{feed}.jsonl',feed) for feed in ('level3','trades')})}
+                save(cache_path,cache)
+            cache=json.loads(cache_path.read_text())
             manifest=build([inputs],dataset,binary,max_output_bytes=allowance,
                 reserve_bytes=budget.limits.reserve_bytes,provenance=provenance,
                 resume=resume and dataset.exists(),source_selection=selection,source_catalogs=cache)
@@ -311,6 +315,32 @@ def run_job(catalog_path, run, output, binary, exporter, budget, *, resume=False
         save(output/'job.json',report);raise
 
 
+def prepare_source(catalog_path,run,budget):
+    """Download/hash/index once so resource-safe generation jobs can be planned."""
+    spec=json.loads(Path(catalog_path).read_text())
+    if not spec.get('accepted') or spec.get('kind')!='immutable_source_ownership_catalog':raise ValueError('Accepted ownership catalog required')
+    sources=[s for s in spec['sources'] if s['run']==run]
+    if len(sources)!=1:raise ValueError('Unique catalog source required')
+    source=sources[0];inputs=budget.root/'inputs'/run;(inputs/'raw').mkdir(parents=True,exist_ok=True)
+    config=(Path(catalog_path).parent/source['config_path']).read_bytes()
+    if hashlib.sha256(config).hexdigest()!=source['config_sha256']:raise ValueError('Original source config changed')
+    (inputs/'config.toml').write_bytes(config)
+    receipts={relative:download(url(spec['revision'],e['path']),e,inputs/relative,budget) for relative,e in source['objects'].items()}
+    cache_path=inputs/'source-catalogs.json'
+    if not cache_path.exists():
+        cache={str(inputs.resolve()):dict(run=str(inputs.resolve()),config_sha256=source['config_sha256'],
+            catalogs={feed:index_capture(inputs/f'raw/{feed}.jsonl',feed) for feed in ('level3','trades')})}
+        save(cache_path,cache)
+    cached=json.loads(cache_path.read_text())[str(inputs.resolve())]
+    for feed,index in cached['catalogs'].items():
+        if any(index[k]!=source['objects'][f'raw/{feed}.jsonl'][k] for k in ('bytes','sha256')):
+            raise ValueError('Prepared source catalog identity mismatch')
+    result=dict(run=run,source_hashes=receipts,catalog_sha256=sha256(catalog_path),ownership=source['ownership'],
+                source_catalogs_path=str(cache_path),storage=budget.check(),status='prepared_not_native_validated')
+    save(inputs/'prepared.json',result)
+    return result
+
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--working-root',type=Path,required=True)
@@ -324,10 +354,13 @@ if __name__=='__main__':
     j.add_argument('--output',type=Path,required=True);j.add_argument('--binary',type=Path,required=True)
     j.add_argument('--exporter',type=Path,required=True);j.add_argument('--resume',action='store_true')
     j.add_argument('--start-ns',type=int);j.add_argument('--end-ns',type=int)
+    p=sub.add_parser('prepare');p.add_argument('--catalog',type=Path,required=True);p.add_argument('--run',required=True)
     args=parser.parse_args()
     limits=Limits(disk_bytes=args.disk_gib*1024**3,download_bytes=args.download_gib*1024**3)
     budget=Budget(args.working_root,args.budget_state,limits)
     if args.command=='catalog':result=catalog(json.loads(args.inventory.read_text()),args.working_root,args.output,args.binary,budget)
+    elif args.command=='prepare':
+        result=prepare_source(args.catalog,args.run,budget);result['accepted']=False
     else:result=run_job(args.catalog,args.run,args.output,args.binary,args.exporter,budget,
                        resume=args.resume,selection_start_ns=args.start_ns,selection_end_ns=args.end_ns)
     print(json.dumps(dict(accepted=result['accepted'],command=args.command)),flush=True)

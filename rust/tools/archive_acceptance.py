@@ -123,6 +123,9 @@ def accept(job,catalog_path,binary,budget,api,prefix,*,registry=None):
                 receipt=dict(start=a,end=b,feed=feed,symbol=symbol)
                 items=checked_items(iter_range(dataset,a,b,feed,symbol),iter_range(cache,a,b,feed,symbol),receipt)
                 receipt['native']=native_range(items,binary,dataset/'config.toml',folder,feed)
+                receipt['status']=('excluded_no_reconstructable_input' if not receipt['native'] else
+                    'active_observations_verified' if any(r['input']['active'] for r in receipt['native']) else
+                    'reconstruction_only_verified')
                 roundtrip['ranges'].append(receipt);save(evidence/'public-roundtrip.json',roundtrip);budget.check()
                 print(json.dumps(dict(phase='public_roundtrip',position=number,feed=feed,symbol=symbol,
                                       records=receipt.get('records'))),flush=True)

@@ -6,7 +6,8 @@ alone does not make a long single generation fit; those cases fail explicitly.
 
 
 def estimate(catalogs,low,high):
-    total=catalogs['trades']['bytes']+100*catalogs['trades']['records']+65536
+    # Charge dataset metadata/SQLite as well as physically retained feed bytes.
+    total=catalogs['trades']['bytes']+100*catalogs['trades']['records']+64*1024**2
     l3=catalogs['level3']
     for generation in l3['generations']:
         if (generation['exchange_max_ns'] is None or generation['exchange_max_ns']<low
