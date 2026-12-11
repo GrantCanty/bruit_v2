@@ -24,6 +24,14 @@ Additional independent source: published retained-prefix pilot revision
 at each end. This is a different original source/run; retained-prefix/synthetic
 close limitations remain. No assertion of whole-source validation is added.
 
+Control-coverage correction, declared during the initial run and before using its
+conclusions: a shifted trade must remain inside native support with a full
+tolerance margin. Exclude out-of-support shifted trades and report their counts
+and quantities separately, using the remaining shifted sample's own denominator.
+No shifted support is scored as an unmatched trade. A zero-trade control is
+non-evaluable. The initial output is retained as unaccepted methodology evidence;
+the corrected evaluation uses a new output directory and the same frozen windows.
+
 Require one continuous source/generation segment per feed and the same original
 source across feeds, without equating generation numbers. Exclude trades within
 10 ms of an actual native snapshot reset; derive checkpoints are explicit seeds,

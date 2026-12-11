@@ -114,16 +114,23 @@ def run(root, binary, output):
                 for tolerance in (0,100_000,1_000_000,10_000_000):
                     graph=candidate_components(reductions,trades,tolerance)
                     shifted=[dict(t,exchange_ns=t['exchange_ns']+5*10**9,available_ns=t['available_ns']+5*10**9) for t in trades]
+                    outside=[t for t in shifted if not low+tolerance <= t['exchange_ns'] < high-tolerance]
+                    shifted=[t for t in shifted if low+tolerance <= t['exchange_ns'] < high-tolerance]
                     control=candidate_components(reductions,shifted,tolerance)
                     entry['sensitivities'].append(dict(tolerance_ns=tolerance,
-                        unshifted=metrics(reductions,trades,graph),shifted_plus_5s=metrics(reductions,shifted,control)))
+                        unshifted=metrics(reductions,trades,graph),shifted_plus_5s=metrics(reductions,shifted,control),
+                        shifted_excluded_outside_support=dict(trades=len(outside),
+                            quantity=str(sum((Decimal(t['quantity']) for t in outside),Decimal(0))))))
                     if tolerance==100_000:
                         (output/f'graph-{name}.json').write_text(json.dumps(graph,indent=2))
                 primary=entry['sensitivities'][1]
                 fraction=primary['unshifted']['candidate_fraction'];control=primary['shifted_plus_5s']['candidate_fraction']
                 entry['hypothesis']=('non_evaluable_zero_trades' if fraction is None else
+                    'non_evaluable_shifted_coverage' if control is None else
                     'supported_in_this_window' if Decimal(fraction)>=Decimal('0.9') and Decimal(control)<Decimal('0.1') else 'rejected')
                 entry['status']='completed'
+                (output/f'inputs-{name}.json').write_text(json.dumps(dict(
+                    reductions=reductions,trades=trades,support_ns=[low,high]),indent=2))
                 guard(root)
             except Exception as error:
                 entry.update(status='failed_retained',failure={'type':type(error).__name__,'message':str(error)})
