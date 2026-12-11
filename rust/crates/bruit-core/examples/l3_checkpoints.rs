@@ -11,12 +11,18 @@ use std::{
 struct Checkpoint {
     kind: &'static str,
     schema_version: u32,
+    #[serde(flatten)]
+    position: Position,
+    snapshot: Box<serde_json::value::RawValue>,
+}
+#[derive(Clone, Copy, Serialize)]
+struct Position {
     generation: u64,
     source_record: u64,
     source_end_byte: u64,
     received_ms: u64,
     received_offset_ns: Option<u64>,
-    snapshot: Box<serde_json::value::RawValue>,
+    exchange_high_water_ns: i64,
 }
 
 struct Artifact<W: Write> {
@@ -40,11 +46,7 @@ impl<W: Write> Artifact<W> {
 fn emit(
     output: &mut Artifact<impl Write>,
     books: &BTreeMap<String, l3::OrderBook>,
-    generation: u64,
-    record: u64,
-    position: u64,
-    received_ms: u64,
-    offset: Option<u64>,
+    position: Position,
 ) -> Result<(), Box<dyn std::error::Error>> {
     for book in books.values() {
         let image = book.checkpoint_json()?;
@@ -54,11 +56,7 @@ fn emit(
         let checkpoint = Checkpoint {
             kind: "derived_checkpoint",
             schema_version: 1,
-            generation,
-            source_record: record,
-            source_end_byte: position,
-            received_ms,
-            received_offset_ns: offset,
+            position,
             snapshot: serde_json::value::RawValue::from_string(image)?,
         };
         output.json(&checkpoint)?;
@@ -102,6 +100,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut last_ms = 0;
     let mut last_offset = None;
     let mut emitted = None;
+    let mut emitted_record = 0;
+    let mut high_water = None;
     let mut had_book = false;
     #[derive(Deserialize)]
     struct Header {
@@ -141,6 +141,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 books.clear();
                 last_offset = None;
                 emitted = None;
+                emitted_record = record + 1;
+                high_water = None;
             }
             Record::Disconnected { generation, .. } => {
                 if active != Some(generation) {
@@ -150,11 +152,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     emit(
                         &mut output,
                         &books,
-                        generation,
-                        record,
-                        begin,
-                        last_ms,
-                        last_offset,
+                        Position {
+                            generation,
+                            source_record: record,
+                            source_end_byte: begin,
+                            received_ms: last_ms,
+                            received_offset_ns: last_offset,
+                            exchange_high_water_ns: high_water
+                                .ok_or("missing checkpoint event clock")?,
+                        },
                     )?;
                 }
                 active = None;
@@ -183,25 +189,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let decoded = l3::decode(message.get().as_bytes())?;
                     let snapshot = decoded.kind == Kind::Snapshot;
                     let symbol = decoded.data[0].symbol.clone();
+                    let exchange_ns = decoded.data[0]
+                        .timestamp
+                        .timestamp_nanos_opt()
+                        .ok_or("exchange timestamp out of range")?;
                     if !books.contains_key(&symbol) {
                         books.insert(symbol.clone(), l3::OrderBook::new(&symbol, depth)?);
                     }
                     books.get_mut(&symbol).unwrap().apply(decoded)?;
+                    high_water = Some(
+                        high_water.map_or(exchange_ns, |previous: i64| previous.max(exchange_ns)),
+                    );
                     had_book = true;
                     if books.values().map(|b| b.order_count()).sum::<usize>() > max_orders {
                         return Err("visible order budget reached".into());
                     }
-                    if snapshot || (record + 1).is_multiple_of(interval) {
+                    if snapshot || record + 1 - emitted_record >= interval {
                         emit(
                             &mut output,
                             &books,
-                            generation,
-                            record + 1,
-                            position,
-                            received_ms,
-                            last_offset,
+                            Position {
+                                generation,
+                                source_record: record + 1,
+                                source_end_byte: position,
+                                received_ms,
+                                received_offset_ns: last_offset,
+                                exchange_high_water_ns: high_water.unwrap(),
+                            },
                         )?;
                         emitted = Some(position);
+                        emitted_record = record + 1;
                     }
                 }
             }
