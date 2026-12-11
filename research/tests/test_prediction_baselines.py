@@ -42,5 +42,13 @@ class PredictionBaselineTests(unittest.TestCase):
         data[0]['labels']['10']['valid']=False
         with self.assertRaises(ValueError):fit_return(data,10)
 
+    def test_nonfinite_targets_and_unordered_training_fail_closed(self):
+        data=rows()
+        with self.assertRaises(ValueError):fit_return(list(reversed(data)),10)
+        data[0]['labels']['10']['log_return']=float('nan')
+        with self.assertRaises(ValueError):return_scores(data,[0.0]*len(data),10)
+        with self.assertRaises(ValueError):block_improvement(data,[0.0]*len(data),[0.0]*len(data),10,
+            step_ns=10,block_ns=30)
+
 
 if __name__=='__main__':unittest.main()

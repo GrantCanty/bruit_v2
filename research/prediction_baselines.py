@@ -15,12 +15,17 @@ CLASSES=('down','neutral','up')
 
 def _training(rows,horizon):
     if type(horizon) is not int or horizon<=0 or len(rows)<2:raise ValueError('Positive horizon and at least two training rows required')
-    seen=set()
+    seen=set();previous=None
     for row in rows:
         if (row['id'] in seen or not row['eligible'] or not row['labels'][str(horizon)]['valid']
                 or len(row['features'])!=len(FEATURES) or not all(math.isfinite(x) for x in row['features'])
                 or not math.isfinite(row['labels'][str(horizon)]['log_return'])):
             raise ValueError('Training rows must be unique, finite and uncensored')
+        at=row['decision_ns'];end=row['labels'][str(horizon)]['end_ns']
+        if (type(at) is not int or at<0 or type(end) is not int or end!=at+horizon
+                or previous is not None and at<=previous):
+            raise ValueError('Training observations and label endpoints must be chronological')
+        previous=at
         seen.add(row['id'])
     return dict(train_rows=len(rows),train_start_ns=min(r['decision_ns'] for r in rows),
         train_last_decision_ns=max(r['decision_ns'] for r in rows),
@@ -99,7 +104,8 @@ def predict_moves(model,features):
 def return_scores(rows,predictions,horizon):
     if not rows or len(rows)!=len(predictions) or not all(math.isfinite(p) for p in predictions):raise ValueError('Nonempty finite aligned evaluation required')
     target=[r['labels'][str(horizon)]['log_return'] for r in rows]
-    if any(not r['labels'][str(horizon)]['valid'] for r in rows):raise ValueError('Censored evaluation labels')
+    if any(not r['eligible'] or not r['labels'][str(horizon)]['valid'] for r in rows) or not all(math.isfinite(y) for y in target):
+        raise ValueError('Censored or nonfinite evaluation labels')
     mse=fmean((y-p)**2 for y,p in zip(target,predictions));zero=fmean(y*y for y in target)
     return dict(n=len(rows),mse=mse,mae=fmean(abs(y-p) for y,p in zip(target,predictions)),
                 bias=fmean(p-y for y,p in zip(target,predictions)),skill_vs_zero=1-mse/zero if zero else None)
@@ -110,7 +116,7 @@ def move_scores(rows,probabilities,horizon):
     brier=[];logloss=[];correct=0;counts={c:0 for c in CLASSES};predicted={c:0 for c in CLASSES};hits={c:0 for c in CLASSES}
     for row,ps in zip(rows,probabilities):
         label=row['labels'][str(horizon)]
-        if not label['valid'] or len(ps)!=3 or any(not math.isfinite(p) or p<=0 or p>=1 for p in ps) or abs(sum(ps)-1)>1e-12:
+        if not row['eligible'] or not label['valid'] or len(ps)!=3 or any(not math.isfinite(p) or p<=0 or p>=1 for p in ps) or abs(sum(ps)-1)>1e-12:
             raise ValueError('Uncensored labels and proper strictly positive probabilities required')
         index=CLASSES.index(label['move']);winner=max(range(3),key=lambda i:ps[i])
         brier.append(sum((p-(i==index))**2 for i,p in enumerate(ps)));logloss.append(-math.log(ps[index]))
@@ -129,7 +135,8 @@ def block_improvement(rows,baseline,candidate,horizon,*,step_ns,block_ns,repetit
     groups={};expected=block_ns//step_ns
     for row,b,c in zip(rows,baseline,candidate):
         target=row['labels'][str(horizon)]
-        if not target['valid'] or not all(math.isfinite(p) for p in (b,c)):raise ValueError('Finite uncensored block comparisons required')
+        if not row['eligible'] or not target['valid'] or not all(math.isfinite(p) for p in (b,c,target['log_return'])):
+            raise ValueError('Finite uncensored block comparisons required')
         y=target['log_return'];key=(row['epoch'],row['continuity_id'],row['decision_ns']//block_ns)
         groups.setdefault(key,[]).append((row['decision_ns'],(y-b)**2-(y-c)**2))
     blocks=[]
