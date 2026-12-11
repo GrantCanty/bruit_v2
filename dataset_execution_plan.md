@@ -146,10 +146,24 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
   trade segments and independent auditing of 12,987,905 active L3 messages and
   37,621 unique trades. Normalized L3 observation SHA-256:
   `528e355c74288dd372ea162d854ba96ceff1b706eeb34b161363a5336fdcc736`.
-  Checkpoint/publication are still running under a one-hour supervisor. Working budget is
-  16 GiB with 1 GiB reserve; original source hashes were verified remotely.
+  Publication completed successfully under the one-hour supervisor. Working budget
+  was 16 GiB with 1 GiB reserve; final working usage was 13,961,951,764 bytes.
+  Original source hashes were verified remotely.
   The earlier interrupted manifest is preserved separately. Do not equate this
-  in-progress pilot with accepted whole-archive overlap removal.
+  retained-prefix pilot with accepted whole-archive overlap removal.
+- Published overlap version: `derived/replay/v1/overlap-pilot-20261211T0229Z`,
+  revision `bea43f1580fa6978e12bc4ebbfcf57cbb36ec278`, manifest SHA-256
+  `12c04573b426235c2b5e57ba084d7cea2451216e1e9ed7a63f2e7ccf4bc3d143`.
+  It has 92 raw shards and 138 native checkpoint groups. Source handoff is
+  `2026-12-10T05:37:10.629565026Z`. Independent audit and preserved interruption
+  evidence: `derived/replay/v1/overlap-validation-20261211`, revision
+  `5f8290a8308724043c0a1b5c2435e38e6d5dcbb5`.
+- Public range roundtrip across five seconds on either side of that handoff
+  matched local selected bytes, stable identities and frame availability for
+  both feeds: 3,429 BTC/USD L3 observations across both source segments and one
+  trade in that short window. Evidence: `public-roundtrip.json` under the overlap
+  validation prefix, revision `e68240128a3aadad733785787d0d048ee281d86e`.
+  This verifies range delivery, not seamless feature continuity or gap repair.
 - Current-code Kaggle timing evidence is published at
   `derived/replay/v1/final-timing-validation-20261211.json`, HF revision
   `7779342b573f1ea0cfb4abddd6e768585e61aeac`.
@@ -222,9 +236,9 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 1. Implement a native validated dataset-to-resolved-event adapter. Preserve
    group attribution uncertainty, old queue priority, depth exits, original
    clock domains and independent strategy notification timing.
-2. Verify exchange-time source handoffs on real overlapping runs, then expand
-   the cleaned archive incrementally. Do not mistake the published single-run
-   prefix pilot for whole-archive overlap removal.
+2. Expand the cleaned archive incrementally from the accepted real handoff pilot.
+   Do not mistake retained prefixes for whole-archive overlap removal; preserve
+   discontinuities and impose explicit per-job total disk/transfer limits.
 3. Expand checkpoint-equipped versions after the real overlap pilot passes;
    retain explicit range/cache limits and source integrity evidence.
 4. Add instrument acceptance filters and declared attribution/order-size
