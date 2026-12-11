@@ -207,13 +207,18 @@ class Simulator:
 
     @exact
     def send_order(self, id, side, price, quantity, outbound_ns, report_ns,
-                   post_only=False, ioc=False):
+                   post_only=False, ioc=False, decision_valid_until_ns=None):
         price, quantity = decimal(price), decimal(quantity)
         if (not isinstance(id, str) or not id or side not in self.book or min(price, quantity) <= 0 or quantity > self.max_order_quantity
                 or id in self.orders or len(self.orders) >= self.max_orders):
             raise ValueError('Invalid/duplicate order or size budget reached')
         if type(outbound_ns) is not int or type(report_ns) is not int or min(outbound_ns, report_ns) < 0:
             raise ValueError('Nonnegative integer delays required')
+        if decision_valid_until_ns is not None:
+            if type(decision_valid_until_ns) is not int or decision_valid_until_ns < 0:
+                raise ValueError('Explicit nonnegative decision expiry required')
+            if self.now > decision_valid_until_ns:
+                raise RiskRejection('Decision expired before client submission')
         if self.instrument_rules is not None:
             from research.instruments import RuleViolation
             try:

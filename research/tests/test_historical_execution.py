@@ -101,6 +101,22 @@ class HistoricalExecutionTests(unittest.TestCase):
         self.assertFalse(sim.orders)
         self.assertTrue(any(r['kind'] == 'client_risk_rejection' for r in sim.ledger))
 
+    def test_new_market_arrival_does_not_make_old_computation_fresh(self):
+        stages = {s: Distribution() for s in STAGES};stages['compute'] = Distribution(6)
+        driver, sim = self.driver(history([BASE,BASE],times=[10,14]),stages=stages,freshness_ns=5)
+        driver.run(self.once())
+        self.assertFalse(sim.orders)
+        rejections=[r for r in sim.notifications if r['kind_report']=='client_risk_rejection']
+        self.assertEqual(len(rejections),1)
+        self.assertIn('expired',rejections[0]['reason'])
+
+    def test_warmup_decision_cannot_wait_until_ready_and_then_send(self):
+        stages = {s: Distribution() for s in STAGES};stages['compute'] = Distribution(20)
+        driver, sim = self.driver(history([BASE,BASE]),stages=stages,warmup_ns=10)
+        driver.run(self.once())
+        self.assertFalse(sim.orders)
+        self.assertTrue(any(r.get('reason')=='freshness_or_warmup' for r in sim.notifications))
+
     def test_warmup_and_delayed_market_do_not_expose_truth(self):
         changed = copy.deepcopy(BASE);changed[0][3] = '9'
         stages = {s: Distribution() for s in STAGES};stages['market_data'] = Distribution(5)

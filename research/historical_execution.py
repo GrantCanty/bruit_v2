@@ -214,6 +214,11 @@ class HistoricalExecution:
             if action['kind'] == 'cancel':
                 self.clock.enqueue_cancel(self.sim, action['id'])
             elif action['kind'] == 'submit':
+                if not self.sim.strategy_fresh:
+                    self.sim._record('strategy_risk_rejection',order_id=action['id'],reason='freshness_or_warmup')
+                    self.sim._notify({'order_id':action['id'],'kind_report':'client_risk_rejection',
+                                      'exchange_ns':None,'reason':'freshness_or_warmup'})
+                    continue
                 # Size gate uses delivered liquidity only; acceptance risk is rechecked.
                 side = action['side'];price = decimal(action['price'])
                 relevant = [decimal(r[3]) for r in projection
@@ -222,7 +227,11 @@ class HistoricalExecution:
                                                 else decimal(r[2]) >= price))]
                 if decimal(action['quantity']) > sum(relevant)*self.fraction:
                     raise ValueError('Declared small-order depth fraction exceeded')
-                self.clock.enqueue_order(self.sim, **{k:v for k,v in action.items() if k != 'kind'})
+                if 'decision_valid_until_ns' in action:
+                    raise ValueError('Decision expiry is set by the causal driver')
+                self.clock.enqueue_order(self.sim,
+                    decision_valid_until_ns=min(self.end_ns-1,self.last_observation+self.freshness_ns),
+                    **{k:v for k,v in action.items() if k != 'kind'})
             else:raise ValueError('Unknown strategy action')
 
     def advance(self, until, strategy=None):
