@@ -183,14 +183,34 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
   volume. It does not emit resolved execution events or causal model features.
 - Current local research suite: 52 passing tests; 101 Python tool tests,
   workspace Rust tests and formatting/Clippy checks passed for the native API and
-  exporter. Kaggle passed 43 tests at the compact-pilot source snapshot. Real-data
-  market and trade/graph pilots are running in owned CPU session `381089607`.
+  exporter. Kaggle passed 43 tests at the compact-pilot snapshot and 52 at the
+  trade/attribution snapshot. Both real-data pilots completed and published.
+- Native market pilot: 45 fixed profile/seed cases over three separate epochs,
+  10,155 active BTC/USD frames (6,726 continuous, 3,429 around the handoff).
+  All final historical and delivered-book fingerprints matched. Published report:
+  `derived/backtesting/v1/native-market-compact-pilot-20261211/native-market-pilot.json`,
+  HF revision `5c94682892832cbf909772e78f2d000a0042b399`. Final working disk usage
+  was 1,190,495,375 bytes, within the 4 GiB budget; no local raw downloads.
+- Real trade playback verified 79 selected executions in 43 observed frames in
+  the 30-second range. The central 20-second attribution window had 43 trades /
+  0.10539560 BTC: 25 isolated equal candidates and seven balanced ambiguous
+  components containing the other 18 trades. All volume had candidates at 100 us;
+  the +5-second control had none. Isolated volume was only 26.3846%; this does not
+  establish maker identity or hypothetical fills. Excluded 2,709 depth exits from
+  execution matching. L3 source generation 2 and trade generation 1 were paired
+  under an explicit same-source coverage epoch rather than equated by number.
+- Trade playback, full graph and retained timeout evidence are published under
+  `derived/backtesting/v1/attribution-trades-pilot-20261211`, HF revision
+  `78e870b5d82d4a91be1b258bd4e8830723265bc4`.
 - The first uncompressed 600-second pilot timed out (exit 124) after its
   continuous-window cases; it has no final accepted report. This is retained as
   an operational/performance limitation, not relabelled as a CRC failure. The
   separate compacted pilot has its own acceptance outcome and source snapshot.
 - This Python full-state mirror is a correctness oracle; no production replay
   throughput or deployment latency claim has been established.
+- Owned CPU session `381089607` was cancelled after both reports were published;
+  endpoint retirement was confirmed by HTTP 404. The production collector and
+  original HF runs were left unchanged. No actual exchange orders were submitted.
 
 ### Checkpoint and timing acceptance, 11 December
 
@@ -314,6 +334,16 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 1. Implement a native validated dataset-to-resolved-event adapter. Preserve
    group attribution uncertainty, old queue priority, depth exits, original
    clock domains and independent strategy notification timing.
+   Native historical/arrival playback and candidate graphs now pass their pilots;
+   the remaining bridge must map those records into hypothetical execution without
+   reusing volume. Keep the historical book independent from the counterfactual
+   queue: our aggressive orders consume liquidity that still existed historically,
+   and passive fills can divert volume from historical resting orders. Later native
+   edits can therefore disagree with simulated queues. Do not force-reset exposed
+   orders or apply both a trade and its matched L3 reduction. Declare a shadow-book
+   and small-order policy, or censor the affected outcomes. Add explicit cases for
+   those divergences, unknown reductions, old-priority depth entries, partial fills
+   and fill/cancel races before any historical fill-accuracy claim.
 2. Expand the cleaned archive incrementally from the accepted real handoff pilot.
    Do not mistake retained prefixes for whole-archive overlap removal; preserve
    discontinuities and impose explicit per-job total disk/transfer limits.
@@ -321,6 +351,10 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
    retain explicit range/cache limits and source integrity evidence.
 4. Add instrument acceptance filters and declared attribution/order-size
    sensitivity; broaden reconciliation windows before historical fill claims.
+   Exact declared instrument/fee scenarios are implemented; validate actual venue
+   metadata/account fees separately. Wider busy/quiet evaluation, size/no-impact
+   sensitivity and a causal feature/label pipeline remain open. Cross-boundary
+   labels/exposure must be excluded or censored, not closed at a future-known price.
 5. Observed replay needs declared clock calibration; actual server latency traces
    have not been supplied/measured. Synthetic profiles are scenarios, not measurements.
 
