@@ -2,6 +2,32 @@
 
 Updated: 2026-12-11. This is the working checklist and acceptance contract.
 
+## Current implementation status
+
+Status as of implementation commit `15945d7`; later entries below retain the
+history of individual pilots. Checked items mean implemented/tested at the stated
+scope, not validated profitability or production acceptance.
+
+| Component | Implemented and verified | Remaining acceptance |
+| --- | --- | --- |
+| Dataset creation | Non-overlapping exchange-time ownership, exact JSONL shards, manifests, resume and immutable HF publication; real retained-prefix overlap audit passed | Incremental whole-archive conversion and explicit gap/coverage exclusions |
+| Range loading/checkpoints | Native full-book checkpoints, hash-checked range fetch, stable IDs, separate reconstruction/warm-up/active masks; public round trips passed | Larger archive coverage and production-scale throughput |
+| Historical L3 playback | Native CRC-validated changes, full-depth Python mirror, queue priority and depth-exit distinctions | Historical changes still need translation into counterfactual execution inputs |
+| Strategy market observations | Separate delayed L3 view and whole-batch trade arrivals; 45 real-data profile/seed cases passed across independent epochs | Joint strategy/execution driver, freshness and boundary policies, feature warm-up |
+| Reconciliation | Exact offline matching, shifted controls, bounded candidate graphs and explicit ambiguous/excluded events; multiple small real windows tested | Predeclared broader busy/quiet evaluation and declared attribution scenarios; maker identities remain unproven |
+| Execution kernel | Passive queues, partial fills, aggressive depth consumption, cancel races, fees and separate client/exchange accounting; synthetic/golden tests passed | Native historical-data-to-execution bridge and counterfactual shadow-book policy; historical fills are not validated |
+| Instrument/fee scenarios | Exact tick/lot/size/notional checks and versioned hashed configurations | Actual venue metadata/account fee verification and scenario sensitivity |
+| Latency profiles | Seeded idealized/nominal/custom/observed-mode APIs, jitter/tails/stalls and explicit trace mapping; synthetic profiles exercised on real events | Calibrated observed clock mapping and measured deployment/server traces |
+| Research strategy workflow | Market-data and simulation building blocks available | Causal features/labels, chronological splits, prediction baselines, strategy evaluation and integrated research paper trading |
+
+The immediate next implementation is the **historical-data-to-execution bridge**,
+not rebuilding the already accepted market replay or instrument filters. No new
+Kaggle session is active. The latest recorded checks are 52 research tests, 101
+Python tool tests, Rust workspace tests and formatting/Clippy; these are prior
+validation evidence, not tests rerun for this documentation update. Implementation
+and reports are committed/pushed on the relevant branches; `main` has not received
+these research-stage changes.
+
 ## Scope and branch sequence
 
 Standing authorization, reaffirmed 11 December 2026: work autonomously on this
@@ -26,9 +52,10 @@ raw market captures locally. Preserve original Hugging Face runs unchanged.
 7. `research/execution-attribution`: explicit candidate graphs and batched trade
    observations; preserve uncertainty before any hypothetical execution bridge.
 
-### Native adapter acceptance contract (next implementation)
+### Native adapter acceptance contract
 
-First establish native reconstruction-to-event fidelity without simulated orders:
+The historical-market portion below is implemented and passed its bounded pilot;
+the hypothetical-execution portion remains open. Preserve the same contract:
 full visible queues, original priority timestamps, explicit changes and depth
 exits must reproduce the native CRC-accepted state. Fail closed on corruption,
 generation/source boundaries, ambiguous executions and resource exhaustion.
@@ -39,7 +66,7 @@ declared attribution/no-impact assumption. Require hand-worked cases and a bound
 real Kaggle pilot before historical execution claims. No model search or edge
 claim is part of this software acceptance; fees/delays are explicit scenarios.
 
-Bounded native-market pilot, declared before execution:
+Completed native-market pilot protocol (declared before execution):
 
 - Pin overlap dataset revision `bea43f1580fa6978e12bc4ebbfcf57cbb36ec278`.
   BTC/USD ranges: 2026-12-10 03:00:00–03:00:30 UTC and five seconds either side
@@ -65,6 +92,9 @@ Keep this checklist current with commands, commit identities and evidence paths.
 
 ## 1. Dataset pilot
 
+Status: implemented and accepted for published retained-prefix pilots, including
+real overlap removal and checkpoint-backed range loading; not whole-archive coverage.
+
 - [x] Inspect existing stitcher, capture envelopes, Rust reconstruction and HF
   manifests before defining the new contract.
 - [x] Pin HF repository revision, source paths/hashes, symbols and depth 100.
@@ -78,15 +108,19 @@ Keep this checklist current with commands, commit identities and evidence paths.
   temporary storage; interrupted output must remain explicitly incomplete.
 - [x] Range API defaults to exchange-time [start,end), with explicit earlier
   reconstruction input distinct from active observations and feature warm-up.
-- [x] Use original snapshots initially if derived checkpoints cannot yet be
-  exported and verified by the Rust book implementation. Never label an arbitrary
-  delta shard independently replayable.
+- [x] Export/verify native full-book checkpoints and resume from a complete
+  earlier checkpoint, with original-snapshot fallback. Delta-only shards are
+  never labelled independently replayable.
 - [x] Validate retained streams using existing strict Rust CRC replay; reconnect
   snapshots recover state, not missing events. Preserve uncertainty in cross-feed
   ordering. Source switches must not manufacture continuity.
-- [ ] Focused regression tests: overlap, equal timestamps, boundary inclusion,
-  missing snapshots, reconnects, multi-symbol messages, exact decimals, corruption,
-  budget exhaustion, restart and deterministic output.
+- [x] Regression coverage for overlap/range selection, exact timestamps/decimals,
+  lifecycle failures, quiet intervals, corruption, budgets, resume, checkpoint
+  fidelity, stable identities and batched-trade availability.
+- [ ] Complete an explicit coverage audit of the original edge-case matrix,
+  including equal-time source readiness, missing per-symbol snapshots and
+  multi-symbol observation masks. Existing focused tests do not alone establish
+  exhaustive coverage of every matrix combination.
 - [x] Run a small remote pilot on real HF data; measure actual disk/free space,
   set explicit total working budget and reserve, and retain compact report.
 - [x] Publish versioned derived pilot plus manifest only after integrity checks;
@@ -99,10 +133,15 @@ not verify its entire original source. No full-archive conversion before pilot.
 
 ## 2. L3/trade reconciliation experiment
 
+Status: implemented and exercised on small real windows. Exact maker attribution
+and broad market-regime generalization are not established.
+
 - [x] Predeclare hypothesis: trades explain a measurable subset of visible L3
   reductions/deletions without reusing executed volume or forcing attribution.
-- [ ] Freeze development and separate evaluation windows, including busy periods,
-  on pinned BTC/USD depth-100 data with valid continuous coverage.
+- [x] Freeze separate pilot development/evaluation windows on pinned BTC/USD
+  depth-100 data, plus a later fixed continuous-window follow-up.
+- [ ] Extend predeclared evaluation to independently selected busy/quiet regimes
+  and additional runs, with continuous-coverage and boundary exclusions.
 - [x] Use exact quantities; classify reductions, increases, deletes and depth
   trimming separately. Do not identify every delete as a cancellation/execution.
 - [x] Match price, taker side, volume and exchange-time proximity. Preserve
@@ -112,6 +151,9 @@ not verify its entire original source. No full-archive conversion before pilot.
 - [x] Compare against time-shifted matching as an accidental-match control.
 - [x] Run on Kaggle without local raw downloads; retain negative results and
   bounded auditable examples. Set thresholds before held-out evaluation.
+- [x] Preserve isolated/balanced/unbalanced candidate components, excluded depth
+  exits, explicit coverage epochs and trade-frame availability; emit no guaranteed
+  executions or causal features from the offline graph.
 
 Acceptance: reproducible held-out report with denominators and ambiguity bounds.
 Reject exact-fill attribution if evidence does not support it; this experiment
@@ -119,14 +161,23 @@ does not validate hypothetical fills, profitability or hidden-liquidity modeling
 
 ## 3. Execution simulator
 
-Status: tested resolved-event kernel, not a complete native replay adapter.
+Status: implemented/tested resolved-event kernel plus native historical-market
+playback; the bridge between them is not implemented or historically validated.
 
-- [ ] Separate exchange truth, strategy-visible state and simulated account.
-- [ ] Insert hypothetical passive orders at exchange acceptance time behind
-  eligible visible orders; track priority, cancellations and partial fills.
-- [ ] Implement aggressive depth consumption and no double spending of liquidity.
+- [x] Implement separate historical/strategy-visible market books and separate
+  exchange/client account knowledge in their respective modules.
+- [ ] Integrate those states through one causal strategy/execution driver, with
+  explicit freshness, epoch-boundary and exposure-censoring policies.
+- [x] Insert hypothetical passive orders at exchange acceptance behind eligible
+  visible orders; track priority, cancellations and partial fills in resolved cases.
+- [x] Implement aggressive depth consumption and one-use execution volume in the
+  resolved-event kernel.
+- [ ] Validate both passive/aggressive paths against native historical inputs
+  under a declared counterfactual shadow-book/no-impact policy.
 - [x] Model pending submit/cancel, fill-before-ack and fill-during-cancel races.
 - [x] Exact cash/quantity/fee accounting, reservations, inventory and risk limits.
+- [x] Add exact instrument acceptance filters and hashed instrument/fee scenarios.
+- [ ] Validate current venue/account inputs separately from declared scenarios.
 - [ ] Explicit small-order/no-impact assumption; size/depth and conservative,
   central, optimistic attribution sensitivity; hidden liquidity remains unknown.
 - [x] Invalid books/gaps fail closed for new risk; existing orders remain exposed.
@@ -150,8 +201,12 @@ fills or an established trading edge. No actual exchange order submission.
   different strategies receive comparable external delays despite different actions.
 - [x] Avoid double counting captured delays; declare exchange/receipt clock
   uncertainty. No latency profile reconstructs missing historical market events.
-- [ ] Compare multiple predeclared seeds and measured-server profiles, reporting
-  sensitivity instead of selecting the luckiest seed.
+- [x] Exercise multiple predeclared seeds on real event streams: three profiles
+  × five seeds × three independent epochs; retain all cases and final-state checks.
+- [ ] Evaluate strategy/execution sensitivity across those seeds after the bridge
+  exists; market replay fidelity alone does not establish PnL/fill sensitivity.
+- [ ] Acquire measured server/deployment traces and explicit observed clock
+  calibration; no physical latency benchmark has been performed.
 
 Acceptance: deterministic scheduler tests including equal-time ordering, cancel
 races, cross-feed delays and causality; identical scenario schedules reproduce.
@@ -233,7 +288,7 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
   Event IDs and wire positions remain stable when checkpoint pre-roll changes.
   Trade availability preserves the original batch's latest execution timestamp
   when filtering constituents; this is a lower bound, not measured network delay.
-- Final local checks passed: 101 Python tool tests, 27 research tests,
+- At this checkpoint-integration stage, local checks passed: 101 Python tool tests, 27 research tests,
   `make check`, and `make test`. An isolated Kaggle kernel passed 18 focused
   current dataset/checkpoint/Hub tests. An audit of the real overlap artifact
   found zero missing original trade-frame availability bounds.
@@ -270,7 +325,7 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
   the 27 research tests cover delayed and out-of-order reports. Historical native
   hypothetical-fill acceptance and the dataset-to-execution adapter remain open.
 
-### Dataset implementation, 11 December
+### Initial dataset implementation evidence (superseded by later acceptance)
 
 - `22c9703` adds `replay_dataset.py`: exchange-time source ownership, bounded
   shards, native per-segment replay through pipes, hash-checked range loading,
@@ -292,9 +347,9 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 - Final sharder rerun passed native replay in 47.23 seconds. Fourteen focused
   dataset/index/reconciliation tests passed on Kaggle at that stage, including
   nonempty-prefix resume. This elapsed time is not a controlled benchmark.
-- Synthetic overlap/source-switch tests pass native replay. A new real overlap
-  pilot is still required for this exchange-time policy; the older stitcher's
-  real receipt-time overlap validation does not establish that result.
+- At this initial stage, synthetic source-switch tests passed and the real
+  exchange-time overlap pilot remained pending. That pilot subsequently passed;
+  use the later overlap/checkpoint evidence above for current acceptance.
 - Published immutable pilot: `derived/replay/v1/pilot-20261211T0203Z`, HF revision
   `e95b49bd058c90252032357c22fdb8eb4a5e6269`, manifest SHA-256
   `989cdd62c823070afc472f6f663165b240a39416cd3060b9133aaa4bfd1dde8a`.
@@ -305,7 +360,7 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
   400. Credential contents were loaded only into the remote process environment,
   never source snapshots, outputs or published files. No further user action needed.
 
-### Reconciliation and execution/latency branches
+### Initial reconciliation and execution/latency evidence
 
 - `research/l3-trade-reconciliation`, initial implementation `9edf7aa`: native
   CRC-validated reduction exporter and bounded exact-quantity candidate matching.
@@ -321,7 +376,7 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
   versioned event-keyed profiles, traces, correlated stalls, computation and
   separate inbound reports; explicit priority, depth-exit and counterfactual
   crossing handling. No actual exchange orders or measured server benchmark.
-- Final Kaggle software checks: 23 research tests, 3 Hub tests and 5 reconciliation
+- At this earlier stage, Kaggle software checks passed: 23 research tests, 3 Hub tests and 5 reconciliation
   tests passed. Final evidence (with source hashes) is published at
   `derived/latency/v1/pilot-20261211T0203Z/validation-final.json`, revision
   `a1ffcefe06e1341795544c9d4d51be4033b9b62d`.
@@ -331,7 +386,7 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 
 ### Next acceptance work
 
-1. Implement a native validated dataset-to-resolved-event adapter. Preserve
+1. Implement the remaining historical-data-to-execution bridge. Preserve
    group attribution uncertainty, old queue priority, depth exits, original
    clock domains and independent strategy notification timing.
    Native historical/arrival playback and candidate graphs now pass their pilots;
@@ -347,9 +402,9 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 2. Expand the cleaned archive incrementally from the accepted real handoff pilot.
    Do not mistake retained prefixes for whole-archive overlap removal; preserve
    discontinuities and impose explicit per-job total disk/transfer limits.
-3. Expand checkpoint-equipped versions after the real overlap pilot passes;
+3. Use the accepted overlap/checkpoint pilots to expand checkpoint-equipped versions;
    retain explicit range/cache limits and source integrity evidence.
-4. Add instrument acceptance filters and declared attribution/order-size
+4. Validate venue/account inputs and add declared attribution/order-size
    sensitivity; broaden reconciliation windows before historical fill claims.
    Exact declared instrument/fee scenarios are implemented; validate actual venue
    metadata/account fees separately. Wider busy/quiet evaluation, size/no-impact
@@ -357,6 +412,11 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
    labels/exposure must be excluded or censored, not closed at a future-known price.
 5. Observed replay needs declared clock calibration; actual server latency traces
    have not been supplied/measured. Synthetic profiles are scenarios, not measurements.
+6. Once execution acceptance is sufficient, build causal features/labels and
+   chronological leakage-safe splits, then simple prediction/strategy baselines.
+   Keep forecast quality separate from net performance after fees, delays and
+   inventory constraints. Integrate research paper trading only after that driver
+   and its risk/continuity policies are validated; no trading edge is established.
 
 ### Earlier index-only evidence
 
@@ -364,8 +424,8 @@ races, cross-feed delays and causality; identical scenario schedules reproduce.
 - Initial primitive: `rust/tools/replay_catalog.py` hashes/indexes a single local
   capture into sparse byte blocks, exact integer-nanosecond exchange ranges,
   receipt ranges, generation boundaries and original snapshot locations. Candidate
-  block lookup is implemented; exact range loading, overlap selection, sharding,
-  derived checkpoints and publication are still unchecked work above.
+  block lookup was implemented at this historical stage; range loading, overlap
+  selection, sharding, checkpoints and publication were added and accepted later.
 - Five focused tests pass locally and on Kaggle. A bounded remote pilot indexed
   37,759 L3 records (16,776,965 bytes) and 53,563 trade-capture records (16,777,050
   bytes) from `runs/20261210T113444Z-5dee216b`, HF revision
