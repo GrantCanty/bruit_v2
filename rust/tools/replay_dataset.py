@@ -391,6 +391,64 @@ def segment_support_max(manifest, segment):
     return None
 
 
+def generation_exchange_bounds(catalog, generation):
+    """Use full indexed blocks; scan only blocks crossing generation edges."""
+    low = high = None
+    begin, end = generation['start_byte'], generation['end_byte']
+    for block in catalog['blocks']:
+        if block['end_byte'] <= begin or block['start_byte'] >= end:
+            continue
+        if begin <= block['start_byte'] and block['end_byte'] <= end:
+            values = [value for value in (block['exchange_min_ns'], block['exchange_max_ns'])
+                      if value is not None]
+        else:
+            values = []
+            for offset, line, row in rows(catalog['source'], max(begin, block['start_byte']),
+                                          min(end, block['end_byte'])):
+                if row['generation'] != generation['generation'] or offset+len(line) > end:
+                    raise ValueError('Misaligned source generation index')
+                values.extend(t for _, t in event_times(row, catalog['feed']))
+        if values:
+            low = min(values) if low is None else min(low, min(values))
+            high = max(values) if high is None else max(high, max(values))
+    return low, high
+
+
+def enrich_support_metadata(root):
+    """Upgrade a local accepted v1 artifact before immutable publication.
+
+    Preserve the old manifest as evidence. Never rewrite shards or a published
+    HF version. Every source hash is checked; no whole-source copy is made.
+    """
+    root = Path(root)
+    original = (root/'manifest.json').read_bytes()
+    manifest = json.loads(original)
+    if not manifest.get('accepted') or manifest['status'] != 'completed':
+        raise ValueError('Only accepted local datasets can be enriched')
+    if all('observed_support_max_ns' in segment for segment in manifest['segments']):
+        return manifest
+    for source in manifest['sources']:
+        for catalog in source['catalogs'].values():
+            if sha256(Path(catalog['source'])) != catalog['sha256']:
+                raise ValueError('Source integrity failure during metadata enrichment')
+            for generation in catalog['generations']:
+                low, high = generation_exchange_bounds(catalog, generation)
+                generation.update(exchange_min_ns=low, exchange_max_ns=high)
+    for segment in manifest['segments']:
+        catalog = manifest['sources'][segment['source']]['catalogs'][segment['feed']]
+        generation = next(g for g in catalog['generations'] if g['generation'] == segment['source_generation'])
+        segment['observed_support_max_ns'] = generation['exchange_max_ns']
+    previous_hash = hashlib.sha256(original).hexdigest()
+    backup = root/f'manifest.before-support-{previous_hash[:12]}.json'
+    with backup.open('xb') as output:
+        output.write(original)
+    manifest['metadata_revision'] = {'reason': 'exact_generation_exchange_support',
+                                   'previous_manifest_sha256': previous_hash,
+                                   'raw_shards_changed': False}
+    save_manifest(root, manifest)
+    return manifest
+
+
 def range_prefix_index(entries, low, high, feed, support_max_ns=None):
     timed = [entry for entry in entries if entry['exchange_min_ns'] is not None]
     if not timed:
