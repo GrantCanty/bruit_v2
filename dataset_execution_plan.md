@@ -340,6 +340,11 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
   check each time. Other failures propagate. This change is not hot-deployed into
   the running controller's `e54d9b0` source snapshot.
   All 123 tool tests pass after this change.
+- Final cross-job trade audit software now requires complete logical conversion,
+  checks public manifest/shard identity, selected ownership and global instrument/
+  trade-ID uniqueness using a bounded SQLite index. Three focused tests pass;
+  the real whole-archive audit remains pending the controller's final registry.
+  Its fixed resource/acceptance protocol is recorded before execution.
 
 ### Causal forecast software preparation, 11 December
 
@@ -351,7 +356,7 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
   Chronological splits purge overlapping label intervals.
 - Simple CPU baselines implement zero return, training-only standardized ridge,
   empirical/binned move probabilities, proper forecast scores and temporal-block
-  diagnostics. Branch pushed through `6c31dd3`; all 93 research tests pass with
+  diagnostics. Branch pushed through `d2c3ba2`; all 94 research tests pass with
   the built native frame binary, including a real native fixture joining a trade
   batch and book delivery at the same timestamp. Future test-price perturbations
   leave every model and validation score unchanged. No real-data model has been

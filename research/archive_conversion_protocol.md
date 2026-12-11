@@ -75,3 +75,22 @@ loading defaults to rejecting unconverted/unsupported spans and excluded request
 warm-up; explicit partial policy exposes known parts with independent job/generation
 epochs. Complete logical conversion never asserts coverage of future EOF time,
 recovery of disconnects, positive passive fills or an established trading edge.
+
+## Final cross-job trade identity gate
+
+After the controller completes, run `rust/tools/audit_archive_trades.py` remotely
+against the pinned final registry. It requires complete logical ownership coverage,
+verifies each public manifest SHA, fetches hash-checked derived trade shards and
+checks every selected trade's instrument, half-open ownership interval and global
+`(symbol, trade_id)` uniqueness. Conflicting and identical duplicates both fail.
+It excludes historical snapshots and reconstruction-only observations; this is
+not cancellation/execution attribution or recovery of unavailable history.
+
+Use a new 2 GiB audit root, 512 MiB total cache/direct-read limits, 256 MiB SQLite
+identity index, 1 GiB free reserve, two million selected trades and a 900-second
+deadline (network read timeouts may add one bounded request). Run after the busy
+controller invocation, retaining failures. No raw originals are downloaded again.
+Publish the compact report and pinned registry/source provenance; the identity
+index is local scratch evidence. This gate has local software tests only until
+the complete immutable registry exists. Cross-job L3 handoff/native range tests
+remain an independent acceptance gate.

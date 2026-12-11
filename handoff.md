@@ -25,12 +25,16 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
   `derived/replay/v2/archive-20261211/expired-attempt-381113833`.
 - Separate worktree `/private/tmp/bruit-causal-baselines-20261211`, branch
   `research/causal-baselines`, starts at accepted `b5396ae`. Causal features, labels
-  and simple CPU baselines are pushed through `6c31dd3`; 93 research tests pass
+  and simple CPU baselines are pushed through `d2c3ba2`; 94 research tests pass
   using `BRUIT_FRAMES_BINARY=/Users/cheoso/bruit_v2/rust/target/debug/examples/l3_frames`.
   Read its predeclared
   `research/forecast_baseline_protocol.md` before any real-data fit; none performed.
   See current plan for acceptance distinctions. Do not mix branches or overwrite
   unrelated modifications in the nested Kaggle runner repository.
+- `rust/tools/audit_archive_trades.py` is prepared for the final complete registry:
+  bounded public-derived global trade-ID/ownership audit, with three local tests.
+  It has not run on the archive. Follow the new final-audit resource protocol;
+  no second remote cell while the controller is busy.
 
 - Branch `backtesting/historical-execution-bridge`, from accepted
   `research/execution-attribution`. Implementation through `8d30920`; subsequent
