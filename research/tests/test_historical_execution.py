@@ -181,6 +181,16 @@ class HistoricalExecutionTests(unittest.TestCase):
         self.assertEqual(driver.last_market['exchange_ns'], 20)
         self.assertEqual(driver.replay.view.orders['bid'][3], '10')
 
+    def test_native_instrument_must_match_execution_rule_scenario(self):
+        from research.instruments import InstrumentRules
+        clock = Clock(Profile.idealized(), 0)
+        rules = InstrumentRules('test','kraken','BTC/USD','2026-12-11T00:00:00Z',
+                                 'synthetic identity guard','1','0.1','0.1','1')
+        sim = Simulator('1000','1','0','0','1',clock=clock,instrument_rules=rules)
+        with self.assertRaisesRegex(ValueError, 'instrument differs'):
+            HistoricalExecution(history([BASE]),sim,clock,stream='fixture',
+                                freshness_ns=10,warmup_ns=0,end_ns=20)
+
     def test_native_roundtrip_uses_captured_priority_regression(self):
         from test_native_replay import BINARY, ROOT, capture
         from research.native_replay import validated_history

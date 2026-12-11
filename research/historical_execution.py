@@ -45,6 +45,18 @@ class HistoricalExecution:
                 if event['side'] not in ('buy', 'sell') or min(decimal(event['price']), decimal(event['quantity'])) <= 0:
                     raise ValueError('Invalid conditional execution event')
         self.replay = MarketReplay(history, clock, stream=stream, **replay_options)
+        symbols = {e[4]['native']['symbol'] for e in self.replay.events if e[3] == 'truth'}
+        if len(symbols) != 1:
+            raise ValueError('One native instrument per execution epoch required')
+        self.symbol = next(iter(symbols))
+        for scenario in (simulator.instrument_rules, simulator.fee_scenario):
+            if scenario is not None and scenario.symbol != self.symbol:
+                raise ValueError('Native instrument differs from execution scenario')
+        if trades is not None:
+            for event in trades.events:
+                notice = event[2]
+                if any(t['symbol'] != self.symbol for t in notice['active_trades']+notice['warmup_trades']):
+                    raise ValueError('Trade observations differ from native instrument')
         identities = {e[4].get('event_id') for e in self.replay.events if e[3] == 'truth'}
         if self.resolutions.keys()-identities:
             raise ValueError('Offline resolution references absent native frames')
@@ -59,7 +71,8 @@ class HistoricalExecution:
 
     def configuration(self):
         import copy
-        return {'schema_version': 1, 'policy': ('conditional_fifo_censor_on_divergence_v1' if self.resolutions
+        return {'schema_version': 1, 'symbol': self.symbol,
+                'policy': ('conditional_fifo_censor_on_divergence_v1' if self.resolutions
                                               else 'strict_censor_on_unknown_or_shadow_divergence_v1'),
                 'freshness_ns': self.freshness_ns, 'warmup_ns': self.warmup_ns,
                 'end_ns': self.end_ns, 'max_depth_fraction': str(self.fraction),
