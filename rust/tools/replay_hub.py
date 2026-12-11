@@ -67,6 +67,13 @@ def needed_shards(manifest, start, end, feed, symbol):
         raise ValueError('Invalid range/feed/symbol')
     if not manifest.get('accepted') or manifest['status'] != 'completed':
         raise ValueError('Dataset is not accepted')
+    if manifest.get('schema_version') != 1:
+        raise ValueError('Unsupported replay dataset schema')
+    for entry in manifest['shards']:
+        if (type(entry.get('bytes')) is not int or entry['bytes'] <= 0
+                or not re.fullmatch(r'[0-9a-f]{64}', entry.get('sha256', ''))
+                or not re.fullmatch(r'(?:level3|trades)/[0-9]{6,}\.jsonl', entry.get('path', ''))):
+            raise ValueError('Invalid shard entry')
     selected = []
     for segment_id, segment in enumerate(manifest['segments']):
         if segment['feed'] != feed:

@@ -16,7 +16,7 @@ class HubTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root/'config.toml').write_text('depth = 100\n')
-        self.manifest = {'accepted': True, 'status': 'completed',
+        self.manifest = {'schema_version': 1, 'accepted': True, 'status': 'completed',
             'sources': [{'config_sha256': sha256(self.root/'config.toml')}],
             'signature': {'symbols': ['BTC/USD']}, 'segments': [], 'shards': [], 'replay': {}}
         for i, feed in enumerate(('level3', 'trades')):
