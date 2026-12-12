@@ -29,6 +29,11 @@ def plan(registry_bytes,catalog_bytes,metadata,*,registry_sha256,destination,ver
             or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}',version)):
         raise ValueError('Pinned bounded registry and safe destination/version required')
     registry=json.loads(registry_bytes);rebuilt=create(catalog_bytes)
+    if registry.get('adopted_catalog_sha256s'):
+        if (not isinstance(registry['adopted_catalog_sha256s'],list)
+                or any(not isinstance(h,str) or not re.fullmatch('[0-9a-f]{64}',h) for h in registry['adopted_catalog_sha256s'])):
+            raise ValueError('Invalid adopted catalog lineage in registry')
+        rebuilt['adopted_catalog_sha256s']=list(registry['adopted_catalog_sha256s'])
     if (registry.get('schema_version')!=1 or registry.get('kind')!=rebuilt['kind']
             or registry.get('catalog')!=rebuilt['catalog'] or registry.get('catalog_sha256')!=rebuilt['catalog_sha256']
             or not registry.get('jobs') or len(registry['jobs'])>1000):

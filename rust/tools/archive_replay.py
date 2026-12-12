@@ -347,6 +347,7 @@ if __name__=='__main__':
     parser.add_argument('--budget-state',type=Path,required=True)
     parser.add_argument('--disk-gib',type=int,default=16)
     parser.add_argument('--download-gib',type=int,default=8)
+    parser.add_argument('--publication-gib',type=int,default=9)
     sub=parser.add_subparsers(dest='command',required=True)
     c=sub.add_parser('catalog');c.add_argument('--inventory',type=Path,required=True)
     c.add_argument('--output',type=Path,required=True);c.add_argument('--binary',type=Path,required=True)
@@ -356,7 +357,8 @@ if __name__=='__main__':
     j.add_argument('--start-ns',type=int);j.add_argument('--end-ns',type=int)
     p=sub.add_parser('prepare');p.add_argument('--catalog',type=Path,required=True);p.add_argument('--run',required=True)
     args=parser.parse_args()
-    limits=Limits(disk_bytes=args.disk_gib*1024**3,download_bytes=args.download_gib*1024**3)
+    limits=Limits(disk_bytes=args.disk_gib*1024**3,download_bytes=args.download_gib*1024**3,
+                  publication_bytes=args.publication_gib*1024**3)
     budget=Budget(args.working_root,args.budget_state,limits)
     if args.command=='catalog':result=catalog(json.loads(args.inventory.read_text()),args.working_root,args.output,args.binary,budget)
     elif args.command=='prepare':

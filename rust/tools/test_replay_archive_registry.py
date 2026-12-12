@@ -3,7 +3,7 @@ import hashlib
 import json
 import unittest
 
-from replay_archive_registry import create,add,plan_range,iter_registry_range
+from replay_archive_registry import create,add,expand,plan_range,iter_registry_range
 
 
 def encoded(value):return json.dumps(value,sort_keys=True).encode()
@@ -75,6 +75,30 @@ class ArchiveRegistryTests(unittest.TestCase):
         plan=plan_range(registry,'1970-01-01T00:00:00.5Z','1970-01-01T00:00:01.5Z','level3','BTC/USD',warmup_start='1970-01-01T00:00:00Z')
         self.assertEqual(plan['outside_recorded_support_ns'],[[800_000_001,10**9]])
         self.assertEqual(plan['parts'][1]['excluded_cross_job_warmup_ns'],[0,10**9])
+
+    def test_expand_carries_unchanged_jobs_and_rejects_changed_ownership(self):
+        parent=self.register(self.registry,0)
+        expanded_catalog=copy.deepcopy(self.catalog)
+        expanded_catalog['revision']='f'*40
+        expanded_catalog['sources'][1]['ownership']['end_ns']=2*10**9
+        expanded_catalog['sources'].append(dict(run='run2',readiness=dict(ready_ns=2*10**9),
+            config_sha256='e'*64,ownership=dict(start_ns=2*10**9,end_ns=None),
+            objects={f'raw/{f}.jsonl':dict(bytes=10,sha256='b'*64) for f in ('level3','trades')}))
+        expanded=expand(encoded(parent),encoded(expanded_catalog))
+        self.assertEqual(len(expanded['jobs']),1)
+        self.assertEqual(expanded['jobs'][0]['run'],'run0')
+        self.assertEqual(expanded['adopted_catalog_sha256s'],[parent['catalog_sha256']])
+        self.assertFalse(expanded['all_owned_intervals_converted'])
+        # Re-adding the carried-forward job (as release planner does) succeeds under adopted lineage.
+        r0,m0=self.job(0)
+        rebuilt=create(encoded(expanded_catalog))
+        rebuilt['adopted_catalog_sha256s']=expanded['adopted_catalog_sha256s']
+        rebuilt=add(rebuilt,r0,m0,revision='c'*40,prefix='derived/replay/job0',roundtrip_sha256='d'*64)
+        self.assertEqual(rebuilt['jobs'],expanded['jobs'])
+        # If the previously open-ended run1 had already been registered, expanding with a new run2 fails closed.
+        parent_with_eof=self.register(parent,1)
+        with self.assertRaisesRegex(ValueError,'source or ownership changed'):
+            expand(encoded(parent_with_eof),encoded(expanded_catalog))
 
 
 if __name__=='__main__':unittest.main()

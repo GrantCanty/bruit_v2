@@ -59,17 +59,70 @@ def create(catalog_bytes):
         continuity='Not inferred from conversion; consult per-feed generations, snapshots and unavailable intervals.')
 
 
+def _complete(catalog,jobs):
+    for s in catalog['sources']:
+        intervals=[j['ownership'] for j in jobs if j['run']==s['run']]
+        cursor=s['ownership']['start_ns'];end=s['ownership']['end_ns']
+        for part in intervals:
+            if part['start_ns']!=cursor:break
+            cursor=part['end_ns']
+        if cursor!=end:return False
+    return True
+
+
+def expand(parent_registry_bytes,new_catalog_bytes):
+    """Carry forward immutably accepted jobs whose source/ownership did not change."""
+    result=create(new_catalog_bytes)
+    parent=json.loads(parent_registry_bytes)
+    if (parent.get('schema_version')!=1 or parent.get('kind')!=result['kind']
+            or not isinstance(parent.get('catalog'),dict) or not isinstance(parent.get('jobs'),list)):
+        raise ValueError('Valid parent archive registry required')
+    _hash(parent.get('catalog_sha256'))
+    if (parent['catalog'].get('repo')!=result['catalog']['repo']
+            or parent['catalog'].get('signature')!=result['catalog']['signature']):
+        raise ValueError('Parent registry repo/signature differs from expanded catalog')
+    old_sources={s['run']:s for s in parent['catalog'].get('sources',[])}
+    new_sources={s['run']:s for s in result['catalog']['sources']}
+    adopted=[]
+    for digest in list(parent.get('adopted_catalog_sha256s',[]))+[parent['catalog_sha256']]:
+        _hash(digest)
+        if digest!=result['catalog_sha256'] and digest not in adopted:adopted.append(digest)
+    carried=[]
+    for job in parent['jobs']:
+        run=job['run']
+        if run not in old_sources or run not in new_sources:
+            raise ValueError('Parent job source missing from expanded catalog: '+run)
+        old_s,new_s=old_sources[run],new_sources[run]
+        if any(old_s[k]!=new_s[k] for k in ('config_sha256','objects','readiness','ownership')):
+            raise ValueError('Parent job source or ownership changed in expanded catalog: '+run)
+        bounds=job['ownership'];owner=new_s['ownership']
+        if (type(bounds['start_ns']) is not int or bounds['start_ns']<owner['start_ns']
+                or bounds['end_ns'] is not None and (type(bounds['end_ns']) is not int or bounds['end_ns']<=bounds['start_ns'])
+                or owner['end_ns'] is not None and (bounds['end_ns'] is None or bounds['end_ns']>owner['end_ns'])):
+            raise ValueError('Parent job exceeds expanded catalog ownership: '+run)
+        for existing in carried:
+            if _overlap(existing['ownership'],bounds):raise ValueError('Overlapping carried-forward archive jobs')
+        carried.append(copy.deepcopy(job))
+    carried.sort(key=lambda j:j['ownership']['start_ns'])
+    result['jobs']=carried
+    if adopted:result['adopted_catalog_sha256s']=adopted
+    result['parent_registry_sha256']=hashlib.sha256(parent_registry_bytes).hexdigest()
+    result['all_owned_intervals_converted']=_complete(result['catalog'],carried)
+    return result
+
+
 def add(registry,report_bytes,manifest_bytes,*,revision,prefix,roundtrip_sha256):
     """Caller has verified public publication and range evidence, not just upload."""
     _revision(revision);safe_path(prefix);_hash(roundtrip_sha256)
     if not prefix.startswith('derived/replay/'):raise ValueError('Derived replay job prefix required')
     result=copy.deepcopy(registry)
     report=json.loads(report_bytes);manifest=json.loads(manifest_bytes)
+    allowed_catalogs={result['catalog_sha256'],*result.get('adopted_catalog_sha256s',[])}
     if (not report.get('accepted') or report.get('status')!='completed'
             or not manifest.get('accepted') or manifest.get('status')!='completed'
             or set(manifest.get('replay',{}))!={'level3','trades'}
             or not manifest.get('checkpoints')
-            or report['catalog_sha256']!=result['catalog_sha256']
+            or report['catalog_sha256'] not in allowed_catalogs
             or report['manifest_sha256']!=hashlib.sha256(manifest_bytes).hexdigest()):
         raise ValueError('Job lacks complete native/checkpoint/integrity acceptance')
     sources=[s for s in result['catalog']['sources'] if s['run']==report['run']]
@@ -80,7 +133,7 @@ def add(registry,report_bytes,manifest_bytes,*,revision,prefix,roundtrip_sha256)
             or owner['end_ns'] is not None and (bounds['end_ns'] is None or bounds['end_ns']>owner['end_ns'])):
         raise ValueError('Job exceeds catalog ownership')
     provenance=manifest['provenance']
-    if (provenance['catalog_sha256']!=result['catalog_sha256'] or provenance['ownership']!=bounds
+    if (provenance['catalog_sha256']!=report['catalog_sha256'] or provenance['ownership']!=bounds
             or provenance.get('run')!=report['run']
             or len(manifest['sources'])!=1 or manifest['signature']!=result['catalog']['signature']
             or list(manifest.get('source_selection',{}).values())!=[bounds]

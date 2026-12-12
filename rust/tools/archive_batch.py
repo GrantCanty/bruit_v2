@@ -18,7 +18,7 @@ import time
 
 from archive_replay import Budget,Limits,save,small_read,url
 from archive_partitions import partition
-from replay_archive_registry import create
+from replay_archive_registry import create,expand
 from stitch_l3 import sha256
 
 CATALOG_REVISION='dca9fece294d14bfcc3a9e224af62dc0ebcd3c11'
@@ -26,16 +26,16 @@ CATALOG_PREFIX='derived/replay/v1/archive-ownership-catalog-20261211T0521Z'
 CATALOG_SHA256='7f64151455088f0a81a0564cee965cf37ea367c70efe832d545a58a7098d5226'
 
 
-def load_catalog(root,budget):
+def load_catalog(root,budget,*,revision=CATALOG_REVISION,prefix=CATALOG_PREFIX,sha256_hex=CATALOG_SHA256):
     folder=root/'catalog';folder.mkdir(exist_ok=True)
-    data=small_read(url(CATALOG_REVISION,CATALOG_PREFIX+'/catalog.json'),1024**2,budget)
-    if hashlib.sha256(data).hexdigest()!=CATALOG_SHA256:raise ValueError('Pinned readiness catalog changed')
+    data=small_read(url(revision,prefix+'/catalog.json'),1024**2,budget)
+    if hashlib.sha256(data).hexdigest()!=sha256_hex:raise ValueError('Pinned readiness catalog changed')
     create(data)  # Validate the ownership chain before downloading any source.
     path=folder/'catalog.json'
     if path.exists() and path.read_bytes()!=data:raise ValueError('Local ownership catalog changed')
     path.write_bytes(data);catalog=json.loads(data)
     for source in catalog['sources']:
-        config=small_read(url(CATALOG_REVISION,CATALOG_PREFIX+'/'+source['config_path']),65536,budget)
+        config=small_read(url(revision,prefix+'/'+source['config_path']),65536,budget)
         if hashlib.sha256(config).hexdigest()!=source['config_sha256']:raise ValueError('Pinned original config mismatch')
         target=folder/source['config_path'];target.parent.mkdir(exist_ok=True)
         if target.exists() and target.read_bytes()!=config:raise ValueError('Existing original config changed')
@@ -143,30 +143,62 @@ def release_cache(root,registry):
         shutil.rmtree(folder)
 
 
-def run(root,source,binary,exporter,api,*,prefix='derived/replay/v2/archive-20261211',max_seconds=18000):
+def run(root,source,binary,exporter,api,*,prefix='derived/replay/v2/archive-20261211',max_seconds=18000,
+        catalog_revision=CATALOG_REVISION,catalog_prefix=CATALOG_PREFIX,catalog_sha256=CATALOG_SHA256,
+        parent_registry_revision=None,parent_registry_path=None,parent_registry_sha256=None,
+        runs=None,publication_gib=18):
     if type(max_seconds) is not int or max_seconds<=0:raise ValueError('Positive controller duration required')
     root=Path(root).resolve();source=Path(source).resolve();started=time.monotonic();deadline=started+max_seconds
-    control=Budget(root,root/'control-budget.json',Limits())
-    catalog_path,catalog=load_catalog(root,control)
+    job_limits=Limits(publication_bytes=publication_gib*1024**3)
+    control=Budget(root,root/'control-budget.json',job_limits)
+    catalog_path,catalog=load_catalog(root,control,revision=catalog_revision,prefix=catalog_prefix,sha256_hex=catalog_sha256)
     registry_path=root/'archive-registry-current.json'
-    registry=json.loads(registry_path.read_text()) if registry_path.exists() else create(catalog_path.read_bytes())
+    if registry_path.exists():
+        registry=json.loads(registry_path.read_text())
+    elif parent_registry_revision is not None:
+        if not parent_registry_path or not parent_registry_sha256:
+            raise ValueError('Pinned parent registry path and SHA-256 required')
+        parent_bytes=small_read(url(parent_registry_revision,parent_registry_path),4*1024**2,control)
+        if hashlib.sha256(parent_bytes).hexdigest()!=parent_registry_sha256:
+            raise ValueError('Pinned parent registry SHA-256 mismatch')
+        parent_parsed=json.loads(parent_bytes)
+        if parent_parsed.get('catalog_sha256')==catalog_sha256:
+            registry=parent_parsed
+        else:
+            registry=expand(parent_bytes,catalog_path.read_bytes())
+        save(registry_path,registry)
+    else:
+        registry=create(catalog_path.read_bytes())
     journal_path=root/'batch-journal.json'
-    journal=dict(schema_version=1,status='running',completed=[],source_catalog_sha256=CATALOG_SHA256,
+    journal=dict(schema_version=1,status='running',completed=[],source_catalog_sha256=catalog_sha256,
+        parent_registry_sha256=parent_registry_sha256,
         max_seconds=max_seconds,scratch_policy='Only verified published task-owned copies are released; failures retained')
     if journal_path.exists():raise ValueError('Existing batch journal requires explicit recovery, not a blind restart')
     save(journal_path,journal)
     original=list(catalog['sources'])
-    order=[original[i] for i in (4,3,5,0,1,2,6)]
+    by_run={s['run']:s for s in original}
+    converted_runs={j['run'] for j in registry['jobs']}
+    if runs is not None:
+        order=[]
+        for run_id in runs:
+            if run_id not in by_run:raise ValueError('Unknown requested run: '+run_id)
+            if run_id in converted_runs:raise ValueError('Requested run already converted in parent registry: '+run_id)
+            order.append(by_run[run_id])
+    elif catalog_sha256==CATALOG_SHA256 and len(original)==7 and not converted_runs:
+        order=[original[i] for i in (4,3,5,0,1,2,6)]
+    else:
+        order=[s for s in original if s['run'] not in converted_runs]
     try:
         for source_entry in order:
             if time.monotonic()>=deadline:raise TimeoutError('Declared archive batch duration reached')
             run_id=source_entry['run'];state=root/f'budget-{run_id}.json'
-            budget=Budget(root,state,Limits())
+            budget=Budget(root,state,job_limits)
             common=[sys.executable,'-u',str(source/'rust/tools/archive_replay.py'),
-                    '--working-root',str(root),'--budget-state',str(state)]
+                    '--working-root',str(root),'--budget-state',str(state),
+                    '--publication-gib',str(publication_gib)]
             phase(root,common+['prepare','--catalog',str(catalog_path),'--run',run_id],
                   root/f'prepare-{run_id}.log',budget,1800,deadline)
-            budget=Budget(root,state,Limits())
+            budget=Budget(root,state,job_limits)
             inputs=root/'inputs'/run_id
             cached=json.loads((inputs/'source-catalogs.json').read_text())[str(inputs.resolve())]['catalogs']
             allowance=budget.limits.disk_bytes-budget.check()['working_bytes']-budget.limits.checkpoint_bytes-128*1024**2
@@ -181,9 +213,10 @@ def run(root,source,binary,exporter,api,*,prefix='derived/replay/v2/archive-2026
                 phase(root,command,root/f'convert-{suffix}.log',budget,3600,deadline)
                 accept_command=[sys.executable,'-u',str(source/'rust/tools/archive_acceptance.py'),
                     '--working-root',str(root),'--budget-state',str(state),'--job',str(job),'--catalog',str(catalog_path),
-                    '--binary',str(binary),'--prefix',prefix+'/run-'+suffix,'--registry',str(registry_path)]
+                    '--binary',str(binary),'--prefix',prefix+'/run-'+suffix,'--registry',str(registry_path),
+                    '--publication-gib',str(publication_gib)]
                 phase(root,accept_command,root/f'accept-{suffix}.log',budget,1800,deadline)
-                budget=Budget(root,state,Limits());registry=json.loads(registry_path.read_text())
+                budget=Budget(root,state,job_limits);registry=json.loads(registry_path.read_text())
                 report=json.loads((job/'published-job.json').read_text())
                 shutil.copyfile(root/'source-snapshot.tar.gz',job/'source-snapshot.tar.gz')
                 names=['job.json','published-job.json','source-snapshot.tar.gz']
@@ -197,7 +230,7 @@ def run(root,source,binary,exporter,api,*,prefix='derived/replay/v2/archive-2026
                                independent_audit_sha256=report['independent_audit_sha256'],public_roundtrip_sha256=report['public_roundtrip_sha256'])
                 journal['completed'].append(completed);save(journal_path,journal)
                 registry_version=upload_metadata(api,root,['archive-registry-current.json','batch-journal.json'],
-                    prefix+f'/registry-step-{len(journal["completed"]):03d}',budget)
+                    prefix+f'/registry-step-{len(registry["jobs"]):03d}',budget)
                 completed['registry_publication']=registry_version;save(journal_path,journal)
                 print(json.dumps(dict(phase='archive_job_published',completed=completed,
                     converted_jobs=len(registry['jobs']),all_owned_intervals_converted=registry['all_owned_intervals_converted'])),flush=True)
@@ -221,9 +254,22 @@ if __name__=='__main__':
     for name in ('working-root','source','binary','exporter'):parser.add_argument('--'+name,type=Path,required=True)
     parser.add_argument('--max-seconds',type=int,default=18000)
     parser.add_argument('--prefix',default='derived/replay/v2/archive-20261211')
+    parser.add_argument('--catalog-revision',default=CATALOG_REVISION)
+    parser.add_argument('--catalog-prefix',default=CATALOG_PREFIX)
+    parser.add_argument('--catalog-sha256',default=CATALOG_SHA256)
+    parser.add_argument('--parent-registry-revision')
+    parser.add_argument('--parent-registry-path')
+    parser.add_argument('--parent-registry-sha256')
+    parser.add_argument('--runs',nargs='+')
+    parser.add_argument('--publication-gib',type=int,default=18)
     args=parser.parse_args()
-    from huggingface_hub import HfApi
+    from recover_archive_job import serial_api
     if not os.environ.get('HF_TOKEN'):raise ValueError('Remote process HF_TOKEN required')
-    result=run(args.working_root,args.source,args.binary,args.exporter,HfApi(token=os.environ['HF_TOKEN']),
-               prefix=args.prefix,max_seconds=args.max_seconds)
+    control=Budget(args.working_root,args.working_root/'control-budget.json',Limits(publication_bytes=args.publication_gib*1024**3))
+    result=run(args.working_root,args.source,args.binary,args.exporter,
+               serial_api(os.environ['HF_TOKEN'],control),
+               prefix=args.prefix,max_seconds=args.max_seconds,
+               catalog_revision=args.catalog_revision,catalog_prefix=args.catalog_prefix,catalog_sha256=args.catalog_sha256,
+               parent_registry_revision=args.parent_registry_revision,parent_registry_path=args.parent_registry_path,
+               parent_registry_sha256=args.parent_registry_sha256,runs=args.runs,publication_gib=args.publication_gib)
     print(json.dumps(dict(status=result['status'],completed_jobs=len(result['completed']))),flush=True)

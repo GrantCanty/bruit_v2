@@ -149,12 +149,14 @@ if __name__=='__main__':
         parser.add_argument('--'+name,type=Path,required=True)
     parser.add_argument('--prefix',required=True)
     parser.add_argument('--registry',type=Path,required=True)
+    parser.add_argument('--publication-gib',type=int,default=18)
     args=parser.parse_args()
-    from huggingface_hub import HfApi
+    from recover_archive_job import serial_api
     if not os.environ.get('HF_TOKEN'):raise ValueError('HF_TOKEN must be supplied through the remote process environment')
     prior=json.loads(args.registry.read_text()) if args.registry.exists() else None
-    report,registry=accept(args.job,args.catalog,args.binary,Budget(args.working_root,args.budget_state,Limits()),
-        HfApi(token=os.environ['HF_TOKEN']),args.prefix,registry=prior)
+    budget=Budget(args.working_root,args.budget_state,Limits(publication_bytes=args.publication_gib*1024**3))
+    report,registry=accept(args.job,args.catalog,args.binary,budget,
+        serial_api(os.environ['HF_TOKEN'],budget),args.prefix,registry=prior)
     save(args.registry,registry)
     print(json.dumps(dict(publication_accepted=report['publication_accepted'],
         publication=report['publication'],registry_jobs=len(registry['jobs']))),flush=True)
