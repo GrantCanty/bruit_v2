@@ -233,6 +233,32 @@ impl OrderBook {
     pub fn best_ask(&self) -> Option<Quote> {
         self.best(Side::Ask)
     }
+    pub fn top_depth_totals(&self, levels: usize) -> Option<(Quote, Quote, Decimal, Decimal)> {
+        if !self.valid || levels == 0 {
+            return None;
+        }
+        let bid = self.best_bid()?;
+        let ask = self.best_ask()?;
+        if bid.price >= ask.price {
+            return None;
+        }
+        let mut total_bid = Decimal::ZERO;
+        for (_, orders) in self.bids.iter().rev().take(levels) {
+            for order in orders {
+                total_bid = total_bid.checked_add(order.quantity)?;
+            }
+        }
+        let mut total_ask = Decimal::ZERO;
+        for (_, orders) in self.asks.iter().take(levels) {
+            for order in orders {
+                total_ask = total_ask.checked_add(order.quantity)?;
+            }
+        }
+        if total_bid <= Decimal::ZERO || total_ask <= Decimal::ZERO {
+            return None;
+        }
+        Some((bid, ask, total_bid, total_ask))
+    }
     fn best(&self, side: Side) -> Option<Quote> {
         if !self.valid {
             return None;

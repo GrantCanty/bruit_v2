@@ -38,6 +38,31 @@ class ForecastPipelineTests(unittest.TestCase):
         self.assertAlmostEqual(result['rows'][0]['features'][4],float(grid.book['top_depth'].__rtruediv__(__import__('decimal').Decimal('0.01'))),places=12)
         self.assertEqual(result['rows'][1]['features'][4],0)
         with self.assertRaises(ValueError):collect_features(grid,book,trades)
+        # Verify native Rust l3_feature_grid matches Python CausalGrid within 1e-12
+        grid_bin=BINARY.with_name('l3_feature_grid')
+        if grid_bin.exists():
+            import subprocess,tempfile
+            from pathlib import Path
+            with tempfile.TemporaryDirectory() as tmp:
+                td=Path(tmp)
+                l3_path=td/'l3.jsonl';tr_path=td/'trades.jsonl';out_path=td/'grid.jsonl';spec_path=td/'spec.json'
+                l3_path.write_bytes(b''.join(c['raw'] for c in capture(messages)))
+                tr_path.write_bytes(b''.join(c['raw'] for c in items))
+                spec_path.write_text(json.dumps(dict(
+                    symbol='BTC/USD',depth=10,depth_levels=10,step_ns=10,freshness_ns=100,
+                    warmup_ns=0,trade_lookback_ns=10,coverage_start_ns=at-10,coverage_end_ns=at+100,
+                    start_ns=at,end_ns=at+30,l3_gen=1,trade_gen=7,epoch='g1:g7',
+                    l3_files=[str(l3_path)],trade_files=[str(tr_path)],output_path=str(out_path))))
+                subprocess.run([str(grid_bin),str(spec_path)],check=True,capture_output=True)
+                rust_rows=[json.loads(line) for line in out_path.read_text().splitlines()]
+                self.assertEqual(len(rust_rows),len(result['rows']))
+                for py_row,rs_row in zip(result['rows'],rust_rows):
+                    self.assertEqual(rs_row['decision_ns'],py_row['decision_ns'])
+                    self.assertEqual(rs_row['eligible'],py_row['eligible'])
+                    self.assertEqual(rs_row['excluded_reason'],py_row['excluded_reason'])
+                    self.assertEqual(rs_row['mid'],py_row['mid'])
+                    for a,b in zip(py_row['features'],rs_row['features']):
+                        self.assertAlmostEqual(a,b,places=12)
 
     def test_fixed_evaluation_keeps_test_changes_out_of_all_models(self):
         def make():
