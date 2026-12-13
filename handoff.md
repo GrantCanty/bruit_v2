@@ -1,4 +1,4 @@
-# Session handoff — 11 December 2026
+# Session handoff — 13 December 2026
 
 Read `AGENTS.md`, `dataset_execution_plan.md`, `project_plan.md` and
 `research/README.md`. Work autonomously; branches, commits and pushes are
@@ -7,7 +7,27 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
 
 ## Current state
 
-- **Latest result: corrected recovery succeeded.** Local exec `65725` finished
+- **Latest result (13 December): all 17 raw runs converted, published, and
+  globally trade-audited.** Carried forward the 6 previously accepted runs
+  unchanged via catalog-expansion lineage (`282255b`, `38d3446`), converted and
+  published runs 7–17 (`20261210T173439Z-d5e8aa3c` .. `20261213T053447Z-7ffd1967`),
+  and passed the archive-wide `audit_archive_trades.py` gate:
+  - Complete 17-run registry (`all_owned_intervals_converted: true`): revision
+    `8dca1f8f7b96f7119a07cfc3b946571c33c048d9`, prefix
+    `derived/replay/v2/archive-20261213-run17/registry-final`, SHA-256
+    `9c75c2bfa0a2cdddfce7f5d49788038d893fe1391cfc9fdf72002349784d2bbb`.
+  - Global 17-run trade audit: `accepted: true`, **783,346 unique selected trades**
+    across all 17 runs (0 duplicates, 136 s), published at revision
+    `2f39b5ff5fcb0f79d6ca7a7872d438939958ff15`, prefix
+    `derived/replay/v2/archive-20261213-run17/trade-audit-17runs`.
+  - Local metadata receipts saved in ignored
+    `rust/validation/2026-12-13-archive-run17-and-audit/`. Owned Kaggle session
+    `382343345` is cleanly ended (HTTP 404 confirmed).
+  - Next open work: Milestone 5a (consumer-facing `cheoso/kraken-replay` dataset
+    release via byte-preserving copy + loader/card updates) and cross-job L3
+    handoff range tests.
+
+- **Prior result (11 December): corrected recovery succeeded.** Local exec `65725` finished
   exit 0 at 18:18:20 UTC; automatic watcher captured final metadata under
   `rust/validation/2026-12-11-recovery-corrected/`. Sixth source accepted and
   published at dataset revision `682f4896e452d18e6f447eba0f9d7b93f182b30c`;

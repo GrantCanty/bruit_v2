@@ -1,6 +1,6 @@
 # Replay dataset and execution implementation plan
 
-Updated: 2026-12-11. This is the working checklist and acceptance contract.
+Updated: 2026-12-13. This is the working checklist and acceptance contract.
 
 ## Current implementation status
 
@@ -254,12 +254,15 @@ below. The sequential archive batch continues; whole-archive acceptance is open.
 - [ ] Audit archive-wide coverage after actual conversion. Record
   snapshot readiness, reconnects, gaps and coverage exclusions without inventing
   continuity. Independent per-run conversions alone do not remove overlap.
-- [ ] Independently verify complete source hashes remotely; distinguish this
+- [x] Independently verify complete source hashes remotely; distinguish this
   evidence from expected HF object identities and verified prefixes.
 - [x] Convert and CRC-validate the first bounded job, attach native checkpoints,
   publish a new immutable version and verify public range roundtrips.
-- [ ] Expand through the remaining jobs, retaining interruptions/negative results,
-  then audit archive-wide ownership, gaps, stable IDs and per-symbol coverage.
+- [x] Expand through the remaining jobs, retaining interruptions/negative results,
+  then audit archive-wide ownership, gaps, stable IDs and per-symbol coverage
+  (17-run catalog through `20261213T053447Z-7ffd1967` completed and global
+  selected trade audit passed; cross-job L3 handoff/native range tests and
+  consumer-facing release migration remain separate gates).
 
 Acceptance: every claimed interval has reproducible source-integrity and native
 reconstruction evidence; overlaps have one owner and unavailable intervals remain
@@ -364,6 +367,56 @@ and [explicit data-file configurations](https://huggingface.co/docs/hub/en/datas
   is implied by any completed software or research gate.
 
 ## Evidence and current status
+
+### Seventeen-run archive conversion and global trade audit accepted, 13 December
+
+- Added catalog-expansion lineage (`expand()` in `rust/tools/replay_archive_registry.py`,
+  adopted-lineage verification in `replay_release_plan.py`), serial rate-limit-aware
+  batch controls (`282255b`), and HTTP 412 parent-commit conflict retry (`38d3446`,
+  triggered when a scheduled collector push advanced `cheoso/kraken_trading` HEAD
+  during LFS upload). Local tool tests: 135/135 passed (plus 7/7 `replay_hub` tests
+  including HTTP 412 retry).
+- Carried forward all six previously accepted runs (`20261209T064110Z-c9abe6ad`
+  through `20261210T113444Z-5dee216b`) unchanged with exact ownership/object checks,
+  and converted, CRC-validated, independently audited, published immutably, and
+  publicly range-verified all 11 remaining runs across the 14-run and 17-run
+  ownership catalogs:
+  - 14-run ownership catalog: revision `8a65be7c678666ddb51d0b5bdfa8ac1163fa3c7c`,
+    prefix `derived/replay/v1/archive-ownership-catalog-20261213T0000Z`, SHA-256
+    `fe098c1b7f9687b6c55172beb48469ca6469d1ea8cc6a9ada7b760e16860b53c`.
+  - Runs 7–10 (`20261210T173439Z-d5e8aa3c` .. `20261211T113436Z-9545fc7e`):
+    published under `derived/replay/v2/archive-20261213-batch1/`, `registry-final`
+    revision `d48623a7fe809191e709c4a8bbc547eeb3178783` (10 jobs, SHA-256
+    `16f40ec903000636e3cd8fc572695f40470b4439f2ceaaf976bd6545c728916f`).
+  - Run 11 (`20261211T173448Z-1dd8c699`): published under
+    `derived/replay/v2/archive-20261213-batch2/`, `registry-step-011` SHA-256
+    `366a2bd93333d6b57e505ba0f85108ad5a9f86a460dab44507357ad5baf5bab1`.
+  - 17-run ownership catalog (including 3 newly arrived raw runs through
+    `20261213T053447Z-7ffd1967`): prefix
+    `derived/replay/v1/archive-ownership-catalog-20261213T1315Z`, SHA-256
+    `69db7266d30517e4c86b8216b49b9a54ac7426572cccc20d0512c515ee7778c1`.
+  - Runs 12–16 (`20261211T233445Z-ff667e07` .. `20261212T233442Z-5cc002a6`):
+    published under `derived/replay/v2/archive-20261213-17runs/`, `registry-step-016`
+    SHA-256 `93961b141560f662b2facc4b1f5791ebad01bc1cea4229231e096aaf1d5c48fa`.
+  - Run 17 (`20261213T053447Z-7ffd1967`): dataset revision
+    `3f79b3558fc51c7445ffecca95913c4a718f0c01`, prefix
+    `derived/replay/v2/archive-20261213-run17/run-20261213T053447Z-7ffd1967`,
+    manifest SHA-256 `edd10d25e767d063674a0c37c63a451c6cf8c4a7417aaff3dfaa573b9eee97e7`;
+    evidence revision `c1fbba623623ac693cb1e02c4c6fd264560e7e5b`.
+- **Complete 17-run registry (`all_owned_intervals_converted: true`)**: revision
+  `8dca1f8f7b96f7119a07cfc3b946571c33c048d9`, prefix
+  `derived/replay/v2/archive-20261213-run17/registry-final`, SHA-256
+  `9c75c2bfa0a2cdddfce7f5d49788038d893fe1391cfc9fdf72002349784d2bbb`.
+- **Archive-wide 17-run trade uniqueness audit (`audit_archive_trades.py`)**:
+  `accepted: true`, **783,346 unique selected trades** verified across all 17 runs
+  in 136 s with zero duplicate `(symbol, trade_id)` entries and zero ownership
+  violations. Published at revision `2f39b5ff5fcb0f79d6ca7a7872d438939958ff15`,
+  prefix `derived/replay/v2/archive-20261213-run17/trade-audit-17runs`.
+- Final Kaggle session `382343345` was cleanly cancelled (HTTP 404 confirmed).
+  Compact metadata receipts retained locally in ignored
+  `rust/validation/2026-12-13-archive-run17-and-audit/`. Cross-job L3 handoff
+  range tests and Milestone 5a (consumer-facing `cheoso/kraken-replay` dataset
+  release) remain the next open milestones.
 
 ### Sixth-source recovery accepted and publicly verified, 11 December
 
