@@ -68,12 +68,13 @@ def commit_with_retry(api, *, repo_id, operations, commit_message, max_retries=3
             raise
 
 
-def verify_destination_part(api, dest_repo: str, revision: str, part_prefix: str, expected_objects: list, small_files: dict):
+def verify_destination_part(api, source_repo: str, dest_repo: str, revision: str, part_prefix: str, expected_objects: list, small_files: dict):
     remote = {
         entry.path: entry
         for entry in api.list_repo_tree(dest_repo, repo_type='dataset', revision=revision, path_in_repo=part_prefix, recursive=True)
         if hasattr(entry, 'size')
     }
+    source_cache = {}
     for obj in expected_objects:
         dest_path = obj['destination_path']
         item = remote.get(dest_path)
@@ -88,8 +89,22 @@ def verify_destination_part(api, dest_repo: str, revision: str, part_prefix: str
         else:
             rel = dest_path[len(part_prefix) + 1:]
             raw = small_files.get(rel)
-            if raw is None or getattr(item, 'blob_id', None) != git_blob_sha1(raw):
-                raise ValueError(f'Destination Git blob identity mismatch for {dest_path}')
+            if raw is not None:
+                if getattr(item, 'blob_id', None) != git_blob_sha1(raw):
+                    raise ValueError(f'Destination Git blob identity mismatch for {dest_path}')
+            else:
+                src_rev = obj['source']['revision']
+                src_prefix = obj['source']['path'].rsplit('/', 2)[0]
+                key = (src_rev, src_prefix)
+                if key not in source_cache:
+                    source_cache[key] = {
+                        e.path: e
+                        for e in api.list_repo_tree(source_repo, repo_type='dataset', revision=src_rev, path_in_repo=src_prefix, recursive=True)
+                        if hasattr(e, 'size')
+                    }
+                src_item = source_cache[key].get(obj['source']['path'])
+                if src_item is None or getattr(item, 'blob_id', None) != getattr(src_item, 'blob_id', None):
+                    raise ValueError(f'Destination Git blob identity mismatch for {dest_path}')
 
 
 def consumer_readme(release_plan: dict, dest_repo: str, version: str, catalog_rev: str, catalog_sha: str,
@@ -324,7 +339,7 @@ def publish_release(
         part_prefix = f'releases/{version}/parts/{pid}'
         part_objs = objs_by_part[pid]
         if (part_prefix + '/manifest.json') in existing_files:
-            verify_destination_part(api, dest_repo, dest_head, part_prefix, part_objs, small_by_part[pid])
+            verify_destination_part(api, source_repo, dest_repo, dest_head, part_prefix, part_objs, small_by_part[pid])
             dest_part_revisions[pid] = dest_head
             print(json.dumps({'phase': 'part_already_present_verified', 'part': idx, 'part_id': pid, 'revision': dest_head}), flush=True)
             continue
@@ -350,7 +365,7 @@ def publish_release(
             operations=operations,
             commit_message=f'Release {version}: publish verified part {idx}/{len(release_plan["parts"])} ({pid})',
         )
-        verify_destination_part(api, dest_repo, part_rev, part_prefix, part_objs, small_by_part[pid])
+        verify_destination_part(api, source_repo, dest_repo, part_rev, part_prefix, part_objs, small_by_part[pid])
         dest_part_revisions[pid] = part_rev
         print(json.dumps({
             'phase': 'part_copied_and_verified',
