@@ -7,7 +7,22 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
 
 ## Current state
 
-- **Latest result (13 December): all 17 raw runs converted, published, and
+- **Latest result (13 December): consumer replay release `v1-20261213` published
+  and verified in `cheoso/kraken-replay`.** All 17 accepted parts (3,264 objects,
+  80.76 GB) were copied server-side via `rust/tools/publish_replay_release.py`
+  (`4037bd5`), verified object-by-object, and passed 4 fresh-consumer cross-part
+  boundary native CRC checks (BTC/USD + ETH/USD, L3 + trades):
+  - Release catalog (`releases/v1-20261213/catalog.json`): revision
+    `7798f080a3ad0bad51c8703d32603253e5962223`, SHA-256
+    `a792858a52fe60ad403a670f21178e717257602eac603d9f33a5d8f06eebca46`.
+  - Root `releases.json` + `README.md`: revision
+    `5473bf74df00b709cd3cba3923464532007608bf`.
+  - Owned Kaggle session `382361628` cleanly ended (HTTP 404 confirmed). Raw data
+    in `cheoso/kraken_trading` remains unchanged. Ready for Section 6 research
+    (real-data supervised forecast baselines, broader reconciliation, execution
+    realism, account fee/rule verification, and measured latency traces).
+
+- **Prior result (13 December): all 17 raw runs converted, published, and
   globally trade-audited.** Carried forward the 6 previously accepted runs
   unchanged via catalog-expansion lineage (`282255b`, `38d3446`), converted and
   published runs 7–17 (`20261210T173439Z-d5e8aa3c` .. `20261213T053447Z-7ffd1967`),

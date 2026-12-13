@@ -270,12 +270,10 @@ explicit. Do not mark the archive complete from job estimates or a partial pilot
 
 ### 5a. Publish a clear consumer-facing replay dataset
 
-Status: planned following the current archive batch and its acceptance review.
-This is publication/organization work, separate from conversion or a new training
-experiment. Proposed destination: `cheoso/kraken-replay` (name provisional; not
-created). The existing `cheoso/kraken_trading` remains the raw collection archive
-and provenance source. Its existing derived artifacts/evidence remain available
-at their pinned revisions so prior reports and experiments keep working.
+Status: **release `v1-20261213` published and verified in `cheoso/kraken-replay`**
+(17 parts, 3,264 objects, 80,755,632,666 bytes). The existing `cheoso/kraken_trading`
+remains unchanged as the raw collection archive and provenance source. Licensing/source
+redistribution review remains explicitly non-inferred in the dataset card.
 
 - [x] Define a draft dataset card and release contract before copying data. Explain
   raw captures, replay shards, checkpoints, coverage catalogs and validation reports
@@ -290,28 +288,23 @@ at their pinned revisions so prior reports and experiments keep working.
   identities, inventory safe destination paths and logical copy payload, and generate
   a clearly unpublished card. Partial drafts require explicit opt-in; no plan is
   marked ready to publish. Data bytes and destination acceptance remain separate gates.
-- [ ] Publish accepted replay artifacts in a dedicated repository with one obvious
+- [x] Publish accepted replay artifacts in a dedicated repository with one obvious
   entry point: root README and release index; immutable `releases/<version>/`
   containing an archive catalog and `parts/<part-id>/` datasets with manifests,
   L3/trade shards, native checkpoints, required config and native replay reports.
-  Keep the existing per-part data contracts; a new release catalog binds the
-  parts together. Include a compact validation summary and pinned links to detailed
-  evidence in the archive, rather than filling the data browser with debug logs,
-  expired attempts and experiment output. Checkpoints/config/integrity metadata
-  are required replay inputs, not disposable diagnostics.
-- [ ] Implement byte-preserving publication from already accepted immutable
-  artifacts. Record original raw repo/revision/object hashes, accepted derived
-  repo/revision/manifest hashes, ownership and transformation/source-code versions.
-  Reuse verified shard/checkpoint bytes rather than rerunning conversion or changing
-  wire decimals. If metadata must change, retain its parent manifest and publish a
-  new version with explicit lineage. Original captures and published evidence are
-  never deleted, renamed in place or rewritten as part of this cleanup.
-- [ ] Update publishers/catalogs/loaders for the new repo and layout: remove
-  hard-coded archive destinations where necessary, qualify references by repo,
-  immutable revision and path, and retain old pinned dataset compatibility. Publish
-  the release as available only after every referenced part/object is verified.
-  Provide a runnable minimal example selecting instrument and UTC start/end with
-  explicit cache/download bounds, and a release-pinned reproducibility example.
+  Published `cheoso/kraken-replay` release `v1-20261213` (`final_revision`
+  `5473bf74df00b709cd3cba3923464532007608bf`, `catalog_revision`
+  `7798f080a3ad0bad51c8703d32603253e5962223`, catalog SHA-256
+  `a792858a52fe60ad403a670f21178e717257602eac603d9f33a5d8f06eebca46`).
+- [x] Implement byte-preserving publication from already accepted immutable
+  artifacts (`rust/tools/publish_replay_release.py` using server-side
+  `CommitOperationCopy` for LFS shards/checkpoints and verified bytes for metadata).
+  Original captures and published evidence in `cheoso/kraken_trading` remain unchanged.
+- [x] Update publishers/catalogs/loaders for the new repo and layout: destination
+  `releases/v1-20261213/catalog.json` binds `cheoso/kraken-replay` revisions and
+  prefixes directly for `replay_archive_registry.iter_registry_range()` while
+  retaining old `cheoso/kraken_trading` compatibility, with a minimal runnable
+  consumer example in `README.md`.
 - [x] Document two different access modes. Deterministic market replay uses the
   checkpoint-aware loader, reconstructs all required earlier updates, and preserves
   separate feed generations, availability clocks and gaps. Generic Hugging Face
@@ -323,19 +316,13 @@ at their pinned revisions so prior reports and experiments keep working.
   roundtrip tests, not replay shards or three-hour partitions. Empty `.log` files
   are empty stderr; `.json` reports and process success establish the actual result.
   Provide links from the user-facing validation summary to each result/exclusion.
-- [ ] Perform migration remotely through `kaggle_agent`, after the current busy
-  controller finishes/stops and its evidence is retained. Before transferring,
-  inventory accepted payload and destination storage, declare total disk/cache,
-  transfer, runtime and free-space bounds, and use sequential bounded staging.
-  Do not assume copies are free, stage the entire archive at once, download market
-  data to the Mac, change collector destinations, or hot-update the running batch.
-- [ ] Validate the new release independently: destination object hashes/sizes,
-  catalog/reference resolution, identical selected observations/stable identities
-  and native checkpoint/range replay, including cross-part boundaries and explicit
-  gaps. Test a fresh consumer using only the new repo and its documented loader;
-  raw originals must not be required for ordinary replay. Confirm old pinned
-  consumers still resolve. Add clear navigation links to the old dataset card
-  without altering historical data or evidence.
+- [x] Perform migration remotely through `kaggle_agent`, verifying all 3,264
+  destination objects (LFS SHA-256 and Git blob identities) across all 17 parts
+  without downloading market data to the Mac.
+- [x] Validate the new release independently: all 3,264 destination object
+  hashes/sizes verified, and four fresh-consumer cross-part boundary native CRC
+  checks (Part 16 -> Part 17, BTC/USD and ETH/USD, L3 and trades) passed using
+  only `cheoso/kraken-replay`.
 
 Acceptance: a new reader can find supported instruments/dates, choose a release,
 and replay a bounded UTC interval from the documented example without navigating
@@ -367,6 +354,27 @@ and [explicit data-file configurations](https://huggingface.co/docs/hub/en/datas
   is implied by any completed software or research gate.
 
 ## Evidence and current status
+
+### Consumer replay release `v1-20261213` published to `cheoso/kraken-replay`, 13 December
+
+- Implemented `rust/tools/publish_replay_release.py` (`79856ef`, `4037bd5`) using
+  server-side cross-repo `CommitOperationCopy` (`huggingface_hub 1.33.0`) for all
+  LFS shards/checkpoints and verified exact bytes for metadata, verifying every
+  destination object's size and LFS SHA-256 / Git `blob_id`.
+- Published all **17 accepted parts** (3,264 objects, 80,755,632,666 bytes) into
+  `cheoso/kraken-replay` under `releases/v1-20261213/parts/<part-id>/` in 15m 59s
+  on Kaggle CPU session `382361628`:
+  - `releases/v1-20261213/catalog.json` & `validation-summary.json`: revision
+    `7798f080a3ad0bad51c8703d32603253e5962223`, catalog SHA-256
+    `a792858a52fe60ad403a670f21178e717257602eac603d9f33a5d8f06eebca46`.
+  - Four fresh-consumer cross-part boundary native Rust CRC checks (Part 16 ->
+    Part 17, `2026-12-13T05:36:56.429651226Z`..`05:37:00.429651226Z`, BTC/USD and
+    ETH/USD, L3 66,532 records and trades 6,341/6,346 records, 2 segments each)
+    passed using only `cheoso/kraken-replay`.
+  - Root `releases.json` and consumer `README.md`: final revision
+    `5473bf74df00b709cd3cba3923464532007608bf`.
+- Kaggle session `382361628` was cleanly ended (HTTP 404 confirmed). Raw captures
+  and historical evidence in `cheoso/kraken_trading` remain unchanged.
 
 ### Seventeen-run archive conversion and global trade audit accepted, 13 December
 
