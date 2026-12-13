@@ -9,16 +9,43 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use serde_json::value::RawValue;
 use std::{
     collections::{BTreeMap, HashSet, VecDeque},
     fs::File,
-    io::{BufRead, BufReader, BufWriter, Read, Write},
+    io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     path::PathBuf,
+    str::FromStr,
     time::Instant,
 };
 
 const MAX_RECORD: usize = 16 * 1024 * 1024;
 const ALGORITHM: &str = "causal-received-grid-v2";
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum FileSpec {
+    Path(PathBuf),
+    Range {
+        path: PathBuf,
+        #[serde(default)]
+        start_byte: u64,
+    },
+}
+
+impl FileSpec {
+    fn open(&self) -> Result<BufReader<File>, Box<dyn std::error::Error>> {
+        let (path, start_byte) = match self {
+            FileSpec::Path(p) => (p, 0),
+            FileSpec::Range { path, start_byte } => (path, *start_byte),
+        };
+        let mut file = File::open(path)?;
+        if start_byte > 0 {
+            file.seek(SeekFrom::Start(start_byte))?;
+        }
+        Ok(BufReader::new(file))
+    }
+}
 
 #[derive(Deserialize)]
 struct Spec {
@@ -36,8 +63,8 @@ struct Spec {
     l3_gen: u64,
     trade_gen: u64,
     epoch: String,
-    l3_files: Vec<PathBuf>,
-    trade_files: Vec<PathBuf>,
+    l3_files: Vec<FileSpec>,
+    trade_files: Vec<FileSpec>,
     output_path: PathBuf,
 }
 
@@ -62,8 +89,8 @@ struct TradeEvent {
     symbol: String,
     trade_id: u64,
     side: String,
-    qty: Decimal,
-    price: Decimal,
+    qty: Box<RawValue>,
+    price: Box<RawValue>,
     timestamp: String,
 }
 
@@ -140,8 +167,8 @@ fn load_trade_frames(
     let mut total_records = 0usize;
     let min_keep = spec.start_ns - spec.trade_lookback_ns;
 
-    for path in &spec.trade_files {
-        let mut reader = BufReader::new(File::open(path)?);
+    for file_spec in &spec.trade_files {
+        let mut reader = file_spec.open()?;
         let mut line = Vec::new();
         loop {
             line.clear();
@@ -182,15 +209,17 @@ fn load_trade_frames(
                 if ev.symbol != spec.symbol {
                     continue;
                 }
-                if ev.qty <= Decimal::ZERO || ev.price <= Decimal::ZERO {
+                let qty = Decimal::from_str(ev.qty.get().trim_matches('"'))?;
+                let price = Decimal::from_str(ev.price.get().trim_matches('"'))?;
+                if qty <= Decimal::ZERO || price <= Decimal::ZERO {
                     return Err("nonpositive trade qty/price".into());
                 }
                 if !seen_ids.insert(ev.trade_id) {
                     continue;
                 }
                 match ev.side.as_str() {
-                    "buy" => buy += ev.qty,
-                    "sell" => sell += ev.qty,
+                    "buy" => buy += qty,
+                    "sell" => sell += qty,
                     _ => return Err("unknown trade side".into()),
                 }
             }
@@ -420,11 +449,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut preroll_flushed = false;
     let mut done_l3 = false;
 
-    for path in &spec.l3_files {
+    for file_spec in &spec.l3_files {
         if done_l3 {
             break;
         }
-        let mut reader = BufReader::new(File::open(path)?);
+        let mut reader = file_spec.open()?;
         let mut line = Vec::new();
         loop {
             line.clear();
