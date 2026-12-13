@@ -67,7 +67,7 @@ def publish(root, repo, prefix, api=None, max_conflict_retries=2):
             break
         except Exception as error:
             status=getattr(getattr(error,'response',None),'status_code',getattr(error,'code',None))
-            if status!=409 or attempt==max_conflict_retries:raise
+            if status not in (409,412) or attempt==max_conflict_retries:raise
     return {'repo': repo, 'prefix': prefix, 'parent_revision': revision,
             'revision': result.oid, 'manifest_sha256': sha256(root/'manifest.json'),
             'conflict_retries':attempt}

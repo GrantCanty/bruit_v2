@@ -122,6 +122,28 @@ class HubTests(unittest.TestCase):
                                  '1970-01-01T00:00:00.4Z', 'level3', 'BTC/USD')
         self.assertEqual([e['path'] for e in selected], ['level3/000000.jsonl'])
 
+    def test_publish_retries_http_412_parent_commit_conflict(self):
+        class PreconditionError(RuntimeError):
+            code = 412
+        class MovingHeadApi:
+            def __init__(self):
+                self.revisions = ['1'*40, '2'*40]
+                self.calls = 0
+            def repo_info(self, **kwargs):
+                return type('Info', (), {'sha': self.revisions[min(self.calls, 1)]})()
+            def list_repo_files(self, *args, **kwargs):
+                return []
+            def upload_folder(self, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    raise PreconditionError('412 Precondition Failed')
+                return type('Result', (), {'oid': '3'*40})()
+        api = MovingHeadApi()
+        published = publish(self.root, 'test/repo', 'derived/replay/v2/test-412', api)
+        self.assertEqual(published['revision'], '3'*40)
+        self.assertEqual(published['parent_revision'], '2'*40)
+        self.assertEqual(published['conflict_retries'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

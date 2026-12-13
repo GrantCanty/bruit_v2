@@ -64,13 +64,19 @@ def phase(root,command,log,budget,timeout,deadline):
                 except subprocess.TimeoutExpired:os.killpg(process.pid,signal.SIGKILL);process.wait()
 
 
-def upload_metadata(api,folder,names,prefix,budget):
+def upload_metadata(api,folder,names,prefix,budget,max_conflict_retries=2):
     budget.reserve_publication(sum((folder/name).stat().st_size for name in names))
-    revision=api.repo_info('cheoso/kraken_trading',repo_type='dataset').sha
-    if any(p==prefix or p.startswith(prefix+'/') for p in api.list_repo_files('cheoso/kraken_trading',repo_type='dataset',revision=revision)):
-        raise ValueError('Immutable evidence prefix already exists; inspect before recovery')
-    result=api.upload_folder(repo_id='cheoso/kraken_trading',repo_type='dataset',folder_path=str(folder),
-        path_in_repo=prefix,allow_patterns=names,parent_commit=revision,commit_message='Preserve archive job acceptance and explicit conversion coverage')
+    for attempt in range(max_conflict_retries+1):
+        revision=api.repo_info('cheoso/kraken_trading',repo_type='dataset').sha
+        if any(p==prefix or p.startswith(prefix+'/') for p in api.list_repo_files('cheoso/kraken_trading',repo_type='dataset',revision=revision)):
+            raise ValueError('Immutable evidence prefix already exists; inspect before recovery')
+        try:
+            result=api.upload_folder(repo_id='cheoso/kraken_trading',repo_type='dataset',folder_path=str(folder),
+                path_in_repo=prefix,allow_patterns=names,parent_commit=revision,commit_message='Preserve archive job acceptance and explicit conversion coverage')
+            break
+        except Exception as error:
+            status=getattr(getattr(error,'response',None),'status_code',getattr(error,'code',None))
+            if status not in (409,412) or attempt==max_conflict_retries:raise
     return dict(revision=result.oid,prefix=prefix)
 
 
