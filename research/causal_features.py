@@ -17,8 +17,8 @@ from research.execution import decimal,exact
 from rust.tools.replay_catalog import timestamp_ns
 
 FEATURES=('spread_bps','depth_imbalance','microprice_offset_bps',
-          'trade_pressure','trade_quantity','book_age_ms')
-ALGORITHM='causal-received-grid-v1'
+          'trade_pressure','trade_to_depth_ratio','book_age_ms')
+ALGORITHM='causal-received-grid-v2'
 
 
 def fail_closed(method):
@@ -71,7 +71,7 @@ def book_features(projection,levels):
     bq,aq=depth['buy'][bid],depth['sell'][ask]
     total_bid=sum(depth['buy'][p] for p in bids[:levels]);total_ask=sum(depth['sell'][p] for p in asks[:levels])
     micro=(ask*bq+bid*aq)/(bq+aq)
-    return dict(mid=str(mid),spread_bps=float(10000*(ask-bid)/mid),
+    return dict(mid=str(mid),top_depth=total_bid+total_ask,spread_bps=float(10000*(ask-bid)/mid),
         depth_imbalance=float((total_bid-total_ask)/(total_bid+total_ask)),
         microprice_offset_bps=float(10000*(micro-mid)/mid))
 
@@ -164,7 +164,7 @@ class CausalGrid:
             buy=sum((row[1] for row in self.trade_queue),decimal('0'))
             sell=sum((row[2] for row in self.trade_queue),decimal('0'));total=buy+sell
             values=[self.book['spread_bps'],self.book['depth_imbalance'],self.book['microprice_offset_bps'],
-                    float((buy-sell)/total) if total else 0.0,float(total),(at-self.high_water)/1_000_000]
+                    float((buy-sell)/total) if total else 0.0,float(total/self.book['top_depth']),(at-self.high_water)/1_000_000]
             if not all(math.isfinite(x) for x in values):raise ValueError('Nonfinite model feature')
             mid=self.book['mid']
         identity=[self.dataset_id,self.scenario_id,self.epoch,self.symbol,at,self.schema_sha256]

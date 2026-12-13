@@ -40,8 +40,9 @@ availability time; never join constituent execution times backward into features
 Sample after equal-time deliveries every 100 ms. Warmup and received-trade lookback
 are one second; book freshness is one second (a continuity diagnostic, not an HFT
 latency acceptance gate). Features are spread bps, top-ten depth imbalance,
-microprice offset bps, received-window signed quantity imbalance, total received
-quantity and book age ms. Preserve exact source decimals; declare float64 feature
+microprice offset bps, received-window signed quantity imbalance, received-window
+trade-to-depth ratio (total received quantity divided by top-ten visible depth)
+and book age ms. Preserve exact source decimals; declare float64 feature
 tolerances in the schema. Keep invalid grid rows, without leading backward fill.
 
 Targets are future observable-mid log returns and down/neutral/up moves at 100 ms,

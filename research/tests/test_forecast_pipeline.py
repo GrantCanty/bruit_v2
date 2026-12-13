@@ -35,7 +35,7 @@ class ForecastPipelineTests(unittest.TestCase):
         result=collect_features(grid,book,trades)
         self.assertEqual(len(result['rows']),3)
         self.assertTrue(result['rows'][0]['eligible'])
-        self.assertEqual(result['rows'][0]['features'][4],.01)
+        self.assertAlmostEqual(result['rows'][0]['features'][4],float(grid.book['top_depth'].__rtruediv__(__import__('decimal').Decimal('0.01'))),places=12)
         self.assertEqual(result['rows'][1]['features'][4],0)
         with self.assertRaises(ValueError):collect_features(grid,book,trades)
 

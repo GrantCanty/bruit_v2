@@ -43,8 +43,16 @@ class CausalFeatureTests(unittest.TestCase):
         self.assertFalse(rows[0]['eligible']);self.assertIsNone(rows[0]['mid'])
         self.assertFalse(rows[10]['eligible'])
         self.assertEqual(rows[20]['features'][4],0)
-        self.assertEqual(rows[30]['features'][4],0.01)
+        self.assertEqual(rows[30]['features'][4],0.0025)
         self.assertEqual(rows[40]['features'][4],0) # left edge is exclusive
+
+    def test_features_are_scale_invariant_across_quantity_units(self):
+        scaled_book=[['buy','bid','99','30',0,0],['sell','ask','101','10',0,0]]
+        scaled_trade=trades(30,bound=25)
+        scaled_trade['active_trades'][0]['qty']='0.10000000'
+        a=self.grid();a.on_book(notice(15,reset=True),BOOK);a.on_trades(trades(30,bound=25));a.advance(40)
+        b=self.grid();b.on_book(notice(15,reset=True),scaled_book);b.on_trades(scaled_trade);b.advance(40)
+        self.assertEqual(a.samples[3]['features'],b.samples[3]['features'])
 
     def test_future_changes_cannot_alter_previous_feature_hashes(self):
         a=self.grid();b=self.grid()
