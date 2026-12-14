@@ -234,6 +234,14 @@ impl OrderBook {
         self.best(Side::Ask)
     }
     pub fn top_depth_totals(&self, levels: usize) -> Option<(Quote, Quote, Decimal, Decimal)> {
+        let stats = self.top_book_stats(levels)?;
+        Some((stats.0, stats.1, stats.2, stats.3))
+    }
+    #[allow(clippy::type_complexity)]
+    pub fn top_book_stats(
+        &self,
+        levels: usize,
+    ) -> Option<(Quote, Quote, Decimal, Decimal, usize, usize)> {
         if !self.valid || levels == 0 {
             return None;
         }
@@ -243,13 +251,17 @@ impl OrderBook {
             return None;
         }
         let mut total_bid = Decimal::ZERO;
+        let mut bid_orders = 0usize;
         for (_, orders) in self.bids.iter().rev().take(levels) {
+            bid_orders += orders.len();
             for order in orders {
                 total_bid = total_bid.checked_add(order.quantity)?;
             }
         }
         let mut total_ask = Decimal::ZERO;
+        let mut ask_orders = 0usize;
         for (_, orders) in self.asks.iter().take(levels) {
+            ask_orders += orders.len();
             for order in orders {
                 total_ask = total_ask.checked_add(order.quantity)?;
             }
@@ -257,7 +269,7 @@ impl OrderBook {
         if total_bid <= Decimal::ZERO || total_ask <= Decimal::ZERO {
             return None;
         }
-        Some((bid, ask, total_bid, total_ask))
+        Some((bid, ask, total_bid, total_ask, bid_orders, ask_orders))
     }
     fn best(&self, side: Side) -> Option<Quote> {
         if !self.valid {

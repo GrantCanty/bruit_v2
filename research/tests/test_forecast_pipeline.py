@@ -63,6 +63,26 @@ class ForecastPipelineTests(unittest.TestCase):
                     self.assertEqual(rs_row['mid'],py_row['mid'])
                     for a,b in zip(py_row['features'],rs_row['features']):
                         self.assertAlmostEqual(a,b,places=12)
+                # Also verify multiscale_v3 CSV emits 29 finite features matching base 0..6
+                csv_out=td/'grid_v3.csv';v3_spec=td/'spec_v3.json'
+                v3_spec.write_text(json.dumps(dict(
+                    symbol='BTC/USD',depth=10,depth_levels=10,step_ns=10,freshness_ns=100,
+                    warmup_ns=0,trade_lookback_ns=10,coverage_start_ns=at-10,coverage_end_ns=at+100,
+                    start_ns=at,end_ns=at+30,l3_gen=1,trade_gen=7,epoch='g1:g7',
+                    mode='multiscale_v3',output_format='csv',
+                    l3_files=[str(l3_path)],trade_files=[str(tr_path)],output_path=str(csv_out))))
+                subprocess.run([str(grid_bin),str(v3_spec)],check=True,capture_output=True)
+                lines=csv_out.read_text().splitlines()
+                self.assertEqual(len(lines),1+len(result['rows']))
+                self.assertEqual(len(lines[0].split(',')),4+29)
+                for py_row,line in zip(result['rows'],lines[1:]):
+                    cols=line.split(',')
+                    self.assertEqual(int(cols[0]),py_row['decision_ns'])
+                    self.assertEqual(int(cols[2]),1 if py_row['eligible'] else 0)
+                    v3_vals=[float(x) for x in cols[4:]]
+                    self.assertEqual(len(v3_vals),29)
+                    for a,b in zip(py_row['features'],v3_vals[:6]):
+                        self.assertAlmostEqual(a,b,places=12)
 
     def test_fixed_evaluation_keeps_test_changes_out_of_all_models(self):
         def make():
