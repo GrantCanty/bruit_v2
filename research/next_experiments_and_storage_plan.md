@@ -105,3 +105,58 @@ and `TCN-16` / `GRU-16` benchmark.
     clean forward out-of-fold encoder predictions across the entire timeline.
   - Reserve the final chronological block as an untouched holdout scored once
     after all features and architectures are frozen.
+
+---
+
+## 3. Completed Results (2026-12-14)
+
+All three tests (`2a`, `2b`, `2c`) and the production streaming CPU kernels were
+implemented, verified, and recorded (local JSON receipts in ignored
+`rust/validation/2026-12-14-cpu-generalization-realism/`).
+
+### 3a. Streaming Rust CPU Kernels & Latency Benchmark (Test 2c — Passed)
+- Implemented zero-allocation, L1-cache-resident `StreamingGru16` (9.3 KiB) and
+  ring-buffered `StreamingTcn16` (14.4 KiB) in `rust/crates/bruit-core/src/encoders.rs`
+  with benchmark & parity harness in `rust/crates/bruit-core/examples/bench_encoders.rs`
+  (`73bec81`).
+- **PyTorch-to-Rust Exact Parity** (`bench_encoders --verify-parity` over 512
+  contiguous real Day-4 BTC/USD ticks):
+  - `StreamingTcn16`: `max_abs_diff = 3.64e-11` (`< 1e-5` gate passed)
+  - `StreamingGru16`: `max_abs_diff = 1.28e-9` (`< 1e-5` gate passed)
+- **1,000,000-tick Single-Core CPU Latency (`RUSTFLAGS="-C target-cpu=native"`):**
+  - **Apple Silicon (`aarch64`, macOS):**
+    - `StreamingTcn16`: **321 ns (0.32 µs) mean**, p50 / p95 / p99 / p99.9 = `333 / 375 / 375 / 500 ns` (`3.11M ticks/s`)
+    - `StreamingGru16`: **376 ns (0.38 µs) mean**, p50 / p95 / p99 / p99.9 = `375 / 459 / 541 / 1,000 ns` (`2.66M ticks/s`)
+  - **Linux Cloud (`x86_64`, Intel Xeon @ 2.00 GHz):**
+    - `StreamingTcn16`: **500 ns (0.50 µs) mean**, p50 / p95 / p99 = `455 / 578 / 646 ns` (`2.00M ticks/s`)
+    - `StreamingGru16`: **986 ns (0.99 µs) mean**, p50 / p95 / p99 = `985 / 1,093 / 1,226 ns` (`1.01M ticks/s`)
+
+### 3b. ETH/USD Generalization Test (Test 2a — Passed)
+- Extracted all 17 ETH/USD `multiscale-v3` Parquet parts (`3,657,450` rows,
+  `2,553,894` eligible, `321.07 MB`) and published to `cheoso/kraken-replay` under
+  `releases/v1-20261213/features/multiscale-v3/eth-usd/` (commit `cc129a6fe464c99d1ccef6d78b45f3118114b3cb`).
+- Evaluated on **898,000 untouched Day-4 ETH/USD rows** (`1,501` sixty-second blocks):
+  - **Zero-Shot Transfer (BTC-trained → ETH Day-4, zero ETH training rows):**
+    - `btc_v3_xgb`: `100ms` `+1.40%`, `1s` `+1.80%`, `5s` `+1.11%` (all 95% CIs > 0)
+    - `btc_tcn16`: `100ms` `+1.74%`, `1s` `+1.94%`, `5s` `+1.25%` (all 95% CIs > 0)
+    - `btc_blend_xgb_tcn16`: `100ms` **`+1.97%`** `[+1.78%, +2.17%]`, `1s` **`+2.18%`** `[+1.36%, +3.14%]`, `5s` **`+1.47%`** `[+0.93%, +2.06%]`
+  - **ETH-Native Trained (ETH Parts 1–9 → ETH Day-4):**
+    - `eth_base6_xgb`: `100ms` `+0.94%`, `1s` `+2.61%`, `5s` `+2.27%`
+    - `eth_v3_xgb`: `100ms` `+2.25%`, `1s` `+4.12%`, `5s` `+2.68%`
+    - `eth_gru16`: `100ms` `+2.52%`, `1s` `+2.88%`, `5s` `+1.83%`
+    - `eth_tcn16`: `100ms` `+2.78%`, `1s` `+3.03%`, `5s` `+1.36%`
+    - `eth_blend_xgb_tcn16`: `100ms` **`+3.26%`** `[+3.03%, +3.48%]`, `1s` **`+4.42%`** `[+3.72%, +5.04%]`, `5s` **`+3.23%`** `[+2.72%, +3.77%]`
+
+### 3c. BTC/USD Execution & Cost Realism Test (Test 2b — Honest Cost Bottleneck)
+- Evaluated `blend_xgb_tcn16` on untouched Day-4 BTC/USD (`Parts 14–17`, `899,252` rows;
+  observed Day-4 spread `p50 = 0.021 bps`, `mean = 0.050 bps`):
+  - **Aggressive (taker) before fees (0 bps fee, paying exact observed round-trip half-spread):**
+    - `5s`, `thresh = 1.0 bps`, `delay = 0 ms`: `6,720` trades, `66.4%` hit rate, gross `+1.103 bps`, spread `0.081 bps`, **net (0 fee) = `+1.022 bps`** `[+0.98, +1.07]` (`+0.848 bps` `[+0.80, +0.90]` at `delay = 100 ms`).
+    - `5s`, `thresh = 2.0 bps`, `delay = 100 ms`: `185` trades, `75.7%` hit rate, **net (0 fee) = `+1.281 bps`** `[+0.53, +2.00]`.
+    - `1s`, `thresh = 1.0 bps`, `delay = 0 ms`: `1,895` trades, **net (0 fee) = `+0.880 bps`** `[+0.65, +1.06]`, dropping to `+0.454 bps` at `delay = 100 ms`.
+    - `100ms`: **net negative even at 0 bps fee (`-0.75` to `-1.04 bps`)** because high-conviction 100 ms signals occur during wide-spread moments (`1.0–2.0 bps`).
+  - **Aggressive under Kraken spot taker fees (`10 bps` or `25 bps` per side = `20–50 bps` RT):**
+    - **Strictly negative across every horizon and threshold (`-17.3` to `-52.1 bps/trade`)**; a `1–2 bps` short-horizon forecast cannot clear `20–50 bps` round-trip taker fees.
+  - **Passive (maker) entry diagnostic (queue-censoring & adverse-selection markout):**
+    - At `5s, thresh = 1.0 bps`: all posted orders average `+0.93 bps` unconditional return, but the `89%` that *miss* average `+1.21 bps` while the `11%` that *fill* (price drops through our bid) average `-1.39 bps` unconditional return and **`-1.38 bps` post-fill markout** — negative even at `0 bps` maker fee (`-1.30 bps` optimistic upper bound).
+  - **Implication for next research step:** Forecast alpha is real, cross-asset, and sub-microsecond on CPU, but monetizing it requires either (1) longer horizons (`30s–5m+`) where move amplitude exceeds fee tiers, (2) 0-fee/rebate market-making skewing (using the 1–5 s forecast to protect/skew resting quotes against adverse selection rather than chasing directional fills), or (3) lower-fee venues/perpetuals.

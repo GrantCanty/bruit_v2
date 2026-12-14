@@ -7,7 +7,38 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
 
 ## Current state
 
-- **Latest result (14 December): 4-day BTC/USD `multiscale-v3` + `TCN-16`/`GRU-16`
+- **Latest result (14 December): Rust streaming CPU kernels (`encoders.rs`) +
+  Tests 1, 2, 3 and exact PyTorch-to-Rust parity all completed.**
+  - **Streaming CPU kernels (`73bec81`):** Implemented zero-alloc, L1-resident
+    `StreamingGru16` (9.3 KiB) and ring-buffered `StreamingTcn16` (14.4 KiB) in
+    `rust/crates/bruit-core/src/encoders.rs` + `examples/bench_encoders.rs`.
+    Verified exact parity on 512 real contiguous Day-4 BTC ticks (`TCN-16` max
+    diff `3.64e-11`, `GRU-16` max diff `1.28e-9`, both `<< 1e-5`).
+  - **Test 3 (1M-tick CPU latency, `-C target-cpu=native`):**
+    - Apple Silicon (`aarch64`): `StreamingTcn16` **0.32 µs** mean (p99.9 `0.50 µs`),
+      `StreamingGru16` **0.38 µs** mean (p99.9 `1.00 µs`).
+    - Linux Xeon 2.0 GHz (`x86_64`): `StreamingTcn16` **0.50 µs** mean (p99 `0.65 µs`),
+      `StreamingGru16` **0.99 µs** mean (p99 `1.23 µs`).
+  - **Test 1 (ETH/USD generalization):** Extracted & uploaded all 17 ETH/USD
+    `multiscale-v3` Parquet parts (`3,657,450` rows, `321.07 MB`) to
+    `cheoso/kraken-replay` (`releases/v1-20261213/features/multiscale-v3/eth-usd/`,
+    rev `cc129a6fe464c99d1ccef6d78b45f3118114b3cb`). On untouched ETH Day-4
+    (`898,000` rows, `1,501` sixty-second blocks), zero-shot BTC→ETH
+    `blend_xgb_tcn16` scored `+1.97% / +2.18% / +1.47%` R² (`100ms / 1s / 5s`,
+    all CIs > 0), and ETH-native `blend_xgb_tcn16` scored `+3.26% / +4.42% / +3.23%`
+    (all CIs > 0).
+  - **Test 2 (BTC/USD execution & cost realism):** Before fees (0 bps fee + exact
+    observed spread), `5s` aggressive trading is net positive (`+1.02 bps/trade`
+    at 0 ms delay, `+0.85 bps/trade` at 100 ms delay, `6,636+` trades, CI > 0).
+    However, under Kraken spot taker fees (`10–25 bps`/side = `20–50 bps` RT),
+    all 100 ms–5 s aggressive policies are net negative (`-17` to `-52 bps/trade`),
+    and naive passive directional quoting suffers severe adverse selection
+    (`-1.38 bps` post-fill markout at `5s`). See
+    `research/next_experiments_and_storage_plan.md` Section 3 and local receipts
+    in ignored `rust/validation/2026-12-14-cpu-generalization-realism/`. Kaggle
+    session `382932247` is cleanly ended (`HTTP 404`).
+
+- **Prior result (14 December): 4-day BTC/USD `multiscale-v3` + `TCN-16`/`GRU-16`
   benchmarks complete and Parquet features cached on HF.** Extracted all 17 parts
   of BTC/USD via native Rust `l3_feature_grid` (`c1ab0cc`), uploaded 314.01 MB of
   Parquet features to `cheoso/kraken-replay`
