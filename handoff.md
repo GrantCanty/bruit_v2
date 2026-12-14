@@ -7,7 +7,21 @@ changes or local raw-market downloads. Use `kaggle_agent` for remote data work.
 
 ## Current state
 
-- **Latest result (13 December): consumer replay release `v1-20261213` published
+- **Latest result (14 December): 4-day BTC/USD `multiscale-v3` + `TCN-16`/`GRU-16`
+  benchmarks complete and Parquet features cached on HF.** Extracted all 17 parts
+  of BTC/USD via native Rust `l3_feature_grid` (`c1ab0cc`), uploaded 314.01 MB of
+  Parquet features to `cheoso/kraken-replay`
+  (`releases/v1-20261213/features/multiscale-v3/btc-usd`, rev
+  `85a68c8df4ac25163c7d3affe8e34c22d6284f12`), and evaluated on Day-4 test
+  (`1,501` sixty-second blocks): `XGB + TCN-16` reached `+8.16%` at 100 ms,
+  forward-OOF `XGB + GRU-16` reached `+9.53%` at 1 s, and forward-OOF
+  `XGB + TCN-16` reached `+8.93%` at 5 s (all 60 s CIs > 0). See
+  `research/next_experiments_and_storage_plan.md` for storage decisions
+  (`.jsonl.zst` for future `v2` replay shards, direct `kraken-replay` publication)
+  and the next three tests (ETH/USD generalization, execution/cost realism, and
+  streaming Rust latency microbenchmark). All Kaggle sessions are ended (`HTTP 404`).
+
+- **Prior result (13 December): consumer replay release `v1-20261213` published
   and verified in `cheoso/kraken-replay`.** All 17 accepted parts (3,264 objects,
   80.76 GB) were copied server-side via `rust/tools/publish_replay_release.py`
   (`4037bd5`), verified object-by-object, and passed 4 fresh-consumer cross-part
