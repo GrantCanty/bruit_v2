@@ -126,7 +126,7 @@ struct TradeMessage {
     channel: Option<String>,
     #[serde(rename = "type")]
     msg_type: Option<String>,
-    data: Option<Vec<TradeEvent>>,
+    data: Option<Box<RawValue>>,
 }
 
 #[derive(Deserialize)]
@@ -307,9 +307,10 @@ fn load_trade_frames(
             {
                 continue;
             }
-            let Some(events) = msg.data else {
+            let Some(raw_data) = msg.data else {
                 continue;
             };
+            let events: Vec<TradeEvent> = serde_json::from_str(raw_data.get())?;
             if events.is_empty() {
                 continue;
             }
