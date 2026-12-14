@@ -1,6 +1,7 @@
 //! Shared order-book logic, market types, and exact capture envelopes.
 pub mod book;
 pub mod capture;
+pub mod encoders;
 pub mod error;
 pub mod l3;
 pub mod market;
