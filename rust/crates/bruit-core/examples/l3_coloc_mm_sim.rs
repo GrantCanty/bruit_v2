@@ -212,8 +212,128 @@ struct LatencyProfile {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PolicyMode {
     BaselineSymmetric,
-    TcnCancelOnly,
     TcnPlusEventReactive,
+    TcnL1Cross,
+    TcnL1CrossInvSkew,
+}
+
+#[derive(Clone, Copy, Default)]
+struct CrossSignal {
+    other_ret_500ms_bps: f64,
+    other_l1_imb: f64,
+    kalman_eps_bps: f64,
+    valid: bool,
+}
+
+/// Causal cross-asset lead-lag (`BTC <-> ETH`) + 2-state online Kalman spread filter.
+struct CrossAssetState {
+    target_is_btc: bool,
+    other_hist: VecDeque<(i64, f64)>,
+    other_mid: Option<f64>,
+    other_l1_imb: f64,
+    // 2-state Kalman for log(ETH) = theta0 + theta1 * log(BTC) + eps
+    x0: Option<f64>,
+    y0: Option<f64>,
+    theta0: f64,
+    theta1: f64,
+    p00: f64,
+    p01: f64,
+    p11: f64,
+    warm: u64,
+    kalman_eps_bps: f64,
+}
+
+impl CrossAssetState {
+    fn new(target_is_btc: bool) -> Self {
+        Self {
+            target_is_btc,
+            other_hist: VecDeque::new(),
+            other_mid: None,
+            other_l1_imb: 0.0,
+            x0: None,
+            y0: None,
+            theta0: 0.0,
+            theta1: 1.0,
+            p00: 1e-2,
+            p01: 0.0,
+            p11: 1e-2,
+            warm: 0,
+            kalman_eps_bps: 0.0,
+        }
+    }
+
+    fn on_other_book(&mut self, at: i64, snap: &BookSnap) {
+        self.other_mid = Some(snap.mid);
+        self.other_l1_imb = snap.l1_imbalance;
+        self.other_hist.push_back((at, snap.mid));
+        while let Some(&(t, _)) = self.other_hist.front() {
+            if t < at - 2_000_000_000 {
+                self.other_hist.pop_front();
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn on_grid_step(&mut self, target_mid: f64) {
+        let Some(om) = self.other_mid else {
+            return;
+        };
+        let (btc_mid, eth_mid) = if self.target_is_btc {
+            (target_mid, om)
+        } else {
+            (om, target_mid)
+        };
+        if !(btc_mid > 0.0 && eth_mid > 0.0) {
+            return;
+        }
+        let lb = btc_mid.ln();
+        let le = eth_mid.ln();
+        let x0 = *self.x0.get_or_insert(lb);
+        let y0 = *self.y0.get_or_insert(le);
+        let x = lb - x0;
+        let y = le - y0;
+        let (q0, q1, r_obs) = (1e-11, 1e-11, 1e-7);
+        self.p00 += q0;
+        self.p11 += q1;
+        let innov = y - (self.theta0 + self.theta1 * x);
+        let s0 = self.p00 + self.p01 * x;
+        let s1 = self.p01 + self.p11 * x;
+        let inv_s = 1.0 / (s0 + x * s1 + r_obs);
+        let k0 = s0 * inv_s;
+        let k1 = s1 * inv_s;
+        self.theta0 += k0 * innov;
+        self.theta1 += k1 * innov;
+        self.p00 -= k0 * s0;
+        self.p01 -= k0 * s1;
+        self.p11 -= k1 * s1;
+        self.warm += 1;
+        if self.warm >= 600 {
+            // Positive innov = ETH high vs BTC => BTC undervalued (+), ETH overvalued (-)
+            let sign = if self.target_is_btc { 1.0 } else { -1.0 };
+            self.kalman_eps_bps = sign * innov * 10_000.0;
+        }
+    }
+
+    fn signal(&self, at: i64) -> CrossSignal {
+        let Some(cur) = self.other_mid else {
+            return CrossSignal::default();
+        };
+        let tgt = at - 500_000_000;
+        let mut r500 = 0.0;
+        for &(t, m) in self.other_hist.iter().rev() {
+            if t <= tgt && m > 0.0 {
+                r500 = 10_000.0 * (cur / m).ln();
+                break;
+            }
+        }
+        CrossSignal {
+            other_ret_500ms_bps: r500,
+            other_l1_imb: self.other_l1_imb,
+            kalman_eps_bps: self.kalman_eps_bps,
+            valid: true,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -272,7 +392,11 @@ impl MmAgent {
             profile,
             policy,
             fill_fifo,
-            q_max: 3,
+            q_max: if policy == PolicyMode::TcnL1CrossInvSkew {
+                1
+            } else {
+                3
+            },
             tcn_cancel_bps,
             l1_imb_cancel,
             inv: 0,
@@ -457,7 +581,14 @@ impl MmAgent {
         }
     }
 
-    fn on_book_event(&mut self, now_ns: i64, book: &BookSnap, tcn_sig_bps: f64, warm: bool) {
+    fn on_book_event(
+        &mut self,
+        now_ns: i64,
+        book: &BookSnap,
+        tcn_sig_bps: f64,
+        cross: CrossSignal,
+        warm: bool,
+    ) {
         self.flush_pending_until(now_ns, book);
         self.update_mtm(now_ns, book.mid);
 
@@ -476,6 +607,44 @@ impl MmAgent {
         if !warm {
             return;
         }
+        self.evaluate_quotes(now_ns, book, tcn_sig_bps, cross);
+    }
+
+    fn on_cross_event(
+        &mut self,
+        now_ns: i64,
+        book: &BookSnap,
+        tcn_sig_bps: f64,
+        cross: CrossSignal,
+        warm: bool,
+    ) {
+        if !warm
+            || !matches!(
+                self.policy,
+                PolicyMode::TcnL1Cross | PolicyMode::TcnL1CrossInvSkew
+            )
+        {
+            return;
+        }
+        self.flush_pending_until(now_ns, book);
+        self.evaluate_quotes(now_ns, book, tcn_sig_bps, cross);
+    }
+
+    fn evaluate_quotes(
+        &mut self,
+        now_ns: i64,
+        book: &BookSnap,
+        tcn_sig_bps: f64,
+        cross: CrossSignal,
+    ) {
+        let cross_bear = cross.valid
+            && (cross.other_ret_500ms_bps < -0.5
+                || cross.other_l1_imb < -0.7
+                || cross.kalman_eps_bps < -2.0);
+        let cross_bull = cross.valid
+            && (cross.other_ret_500ms_bps > 0.5
+                || cross.other_l1_imb > 0.7
+                || cross.kalman_eps_bps > 2.0);
 
         let (want_bid, want_ask) = match self.policy {
             PolicyMode::BaselineSymmetric => (
@@ -490,14 +659,6 @@ impl MmAgent {
                     None
                 },
             ),
-            PolicyMode::TcnCancelOnly => {
-                let wb = self.inv < self.q_max && tcn_sig_bps >= -self.tcn_cancel_bps;
-                let wa = self.inv > -self.q_max && tcn_sig_bps <= self.tcn_cancel_bps;
-                (
-                    if wb { Some(book.bid_px) } else { None },
-                    if wa { Some(book.ask_px) } else { None },
-                )
-            }
             PolicyMode::TcnPlusEventReactive => {
                 let wb = self.inv < self.q_max
                     && tcn_sig_bps >= -self.tcn_cancel_bps
@@ -505,6 +666,46 @@ impl MmAgent {
                 let wa = self.inv > -self.q_max
                     && tcn_sig_bps <= self.tcn_cancel_bps
                     && book.l1_imbalance <= self.l1_imb_cancel;
+                (
+                    if wb { Some(book.bid_px) } else { None },
+                    if wa { Some(book.ask_px) } else { None },
+                )
+            }
+            PolicyMode::TcnL1Cross => {
+                let wb = self.inv < self.q_max
+                    && tcn_sig_bps >= -self.tcn_cancel_bps
+                    && book.l1_imbalance >= -self.l1_imb_cancel
+                    && !cross_bear;
+                let wa = self.inv > -self.q_max
+                    && tcn_sig_bps <= self.tcn_cancel_bps
+                    && book.l1_imbalance <= self.l1_imb_cancel
+                    && !cross_bull;
+                (
+                    if wb { Some(book.bid_px) } else { None },
+                    if wa { Some(book.ask_px) } else { None },
+                )
+            }
+            PolicyMode::TcnL1CrossInvSkew => {
+                // Tight q_max=1 + eager inventory-flattening: when holding +1, allow ask
+                // to flatten unless strong bullish surge; when holding -1, allow bid to flatten.
+                let wb = self.inv < self.q_max
+                    && if self.inv < 0 {
+                        // Flattening short: keep bid unless extreme crash
+                        tcn_sig_bps >= -1.0 && !cross_bear
+                    } else {
+                        tcn_sig_bps >= -self.tcn_cancel_bps
+                            && book.l1_imbalance >= -self.l1_imb_cancel
+                            && !cross_bear
+                    };
+                let wa = self.inv > -self.q_max
+                    && if self.inv > 0 {
+                        // Flattening long: keep ask unless extreme spike
+                        tcn_sig_bps <= 1.0 && !cross_bull
+                    } else {
+                        tcn_sig_bps <= self.tcn_cancel_bps
+                            && book.l1_imbalance <= self.l1_imb_cancel
+                            && !cross_bull
+                    };
                 (
                     if wb { Some(book.bid_px) } else { None },
                     if wa { Some(book.ask_px) } else { None },
@@ -580,8 +781,9 @@ impl MmAgent {
             profile: self.profile.name,
             policy: match self.policy {
                 PolicyMode::BaselineSymmetric => "baseline_symmetric",
-                PolicyMode::TcnCancelOnly => "tcn_100ms_cancel",
                 PolicyMode::TcnPlusEventReactive => "tcn_plus_event_l1_reactive",
+                PolicyMode::TcnL1Cross => "tcn_l1_plus_cross_eth_btc",
+                PolicyMode::TcnL1CrossInvSkew => "tcn_l1_cross_plus_inv_skew",
             },
             fill_model: if self.fill_fifo {
                 "fifo_queue"
@@ -981,7 +1183,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         0.6,
     ));
     for p in profiles {
-        agents.push(MmAgent::new(p, PolicyMode::TcnCancelOnly, true, 0.3, 0.6));
         agents.push(MmAgent::new(
             p,
             PolicyMode::TcnPlusEventReactive,
@@ -989,15 +1190,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             0.3,
             0.6,
         ));
+        agents.push(MmAgent::new(p, PolicyMode::TcnL1Cross, true, 0.3, 0.6));
+        agents.push(MmAgent::new(p, PolicyMode::TcnL1Cross, false, 0.3, 0.6));
         agents.push(MmAgent::new(
             p,
-            PolicyMode::TcnPlusEventReactive,
+            PolicyMode::TcnL1CrossInvSkew,
+            true,
+            0.3,
+            0.6,
+        ));
+        agents.push(MmAgent::new(
+            p,
+            PolicyMode::TcnL1CrossInvSkew,
             false,
             0.3,
             0.6,
         ));
     }
 
+    let other_symbol = if spec.symbol == "BTC/USD" {
+        "ETH/USD"
+    } else {
+        "BTC/USD"
+    };
+    let mut cross_state = CrossAssetState::new(spec.symbol == "BTC/USD");
     let mut books = BTreeMap::<String, l3::OrderBook>::new();
     let mut active_gen: Option<u64> = None;
     let mut v3 = V3State::new();
@@ -1066,12 +1282,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .or_insert(l3::OrderBook::new(&sym, spec.depth)?);
                     book.apply(decoded)?;
 
-                    if generation != spec.l3_gen || sym != spec.symbol {
+                    if generation != spec.l3_gen {
                         continue;
                     }
                     if ex_ns >= spec.end_ns {
-                        done = true;
-                        break;
+                        if sym == spec.symbol {
+                            done = true;
+                            break;
+                        }
+                        continue;
+                    }
+                    if sym == other_symbol {
+                        if let Some(osnap) = compute_book_snap(book, spec.depth_levels) {
+                            cross_state.on_other_book(ex_ns, &osnap);
+                            if ex_ns >= spec.start_ns
+                                && let Some(ref b) = cur_snap
+                            {
+                                let cs = cross_state.signal(ex_ns);
+                                let warm = tcn.is_warm();
+                                for ag in &mut agents {
+                                    ag.on_cross_event(ex_ns, b, tcn_sig_bps, cs, warm);
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    if sym != spec.symbol {
+                        continue;
                     }
                     let Some(snap) = compute_book_snap(book, spec.depth_levels) else {
                         continue;
@@ -1105,6 +1342,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             let out = tcn.step(&feats);
                             // Combined 1s + 5s TCN prediction in bps
                             tcn_sig_bps = 0.5 * (out[1] as f64 + out[2] as f64) * 10_000.0;
+                            cross_state.on_grid_step(b.mid);
                         }
                         next_grid += STEP_NS;
                     }
@@ -1122,9 +1360,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                     if ex_ns >= spec.start_ns {
                         let b = cur_snap.as_ref().unwrap();
+                        let cs = cross_state.signal(ex_ns);
                         let warm = tcn.is_warm();
                         for ag in &mut agents {
-                            ag.on_book_event(ex_ns, b, tcn_sig_bps, warm);
+                            ag.on_book_event(ex_ns, b, tcn_sig_bps, cs, warm);
                         }
                     }
                 }
