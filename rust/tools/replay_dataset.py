@@ -14,7 +14,7 @@ import subprocess
 import tomllib
 
 from replay_catalog import event_times, index_capture, timestamp_ns
-from shard_io import compress_file_zstd, open_shard, uncompressed_bytes
+from shard_io import compress_file_zstd, open_shard, raw_feed_path, uncompressed_bytes
 from stitch_l3 import TradeDeduplicator, remap_generation, sha256, value_span
 
 MAX_RECORD = 16 * 1024**2
@@ -288,7 +288,7 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
                 catalogs = cached['catalogs']
                 for feed in ('level3', 'trades'):
                     catalog = catalogs[feed]
-                    expected = run/f'raw/{feed}.jsonl'
+                    expected = raw_feed_path(run, feed)
                     if (Path(catalog['source']).resolve() != expected
                             or expected.stat().st_size != catalog['bytes']
                             or sha256(expected) != catalog['sha256']):
@@ -299,7 +299,7 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
                             generation.update(exchange_min_ns=minimum, exchange_max_ns=maximum)
                     print(f'verified cached {feed} index: {run.name}', flush=True)
             else:
-                catalogs = {feed: index_capture(run / f'raw/{feed}.jsonl', feed)
+                catalogs = {feed: index_capture(raw_feed_path(run, feed), feed)
                             for feed in ('level3', 'trades')}
             first = catalogs['level3']['generations'][0]['snapshots']
             if any(symbol not in first for symbol in current['symbols']):

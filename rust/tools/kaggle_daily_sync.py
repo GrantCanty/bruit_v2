@@ -149,18 +149,25 @@ def list_completed_raw_runs(api, head_rev: str) -> list[str]:
 def probe_run_readiness(api, head_rev: str, run_id: str, bruit_bin: Path, cat_out: Path, work_root: Path) -> dict:
     """Download 256 KiB L3 prefix, verify native CRC readiness, and collect exact object metadata."""
     from replay_catalog import timestamp_ns
+    from shard_io import decompress_prefix_zstd, is_zstd_path
 
     tree = list(
         api.list_repo_tree(RAW_REPO, path_in_repo=f"runs/{run_id}", repo_type="dataset",
                            revision=head_rev, recursive=True)
     )
     files = {x.path.split(f"runs/{run_id}/", 1)[1]: x for x in tree if getattr(x, "size", None) is not None}
-    for req_rel in ("config.toml", "raw/level3.jsonl", "raw/trades.jsonl"):
-        if req_rel not in files:
-            raise RuntimeError(f"Run {run_id} missing required file {req_rel}")
+    if "config.toml" not in files:
+        raise RuntimeError(f"Run {run_id} missing required file config.toml")
+
+    feed_rels = {}
+    for feed in ("level3", "trades"):
+        cand = [r for r in (f"raw/{feed}.jsonl", f"raw/{feed}.jsonl.zst") if r in files]
+        if len(cand) != 1:
+            raise RuntimeError(f"Run {run_id} missing or ambiguous raw/{feed}.jsonl[.zst]: {cand}")
+        feed_rels[feed] = cand[0]
 
     objects = {}
-    for rel in ("raw/level3.jsonl", "raw/trades.jsonl"):
+    for rel in feed_rels.values():
         f = files[rel]
         lfs = getattr(f, "lfs", None)
         sha_hex = lfs.sha256 if lfs is not None else hashlib.sha256(
@@ -175,10 +182,13 @@ def probe_run_readiness(api, head_rev: str, run_id: str, bruit_bin: Path, cat_ou
     dst_cfg.parent.mkdir(parents=True, exist_ok=True)
     dst_cfg.write_bytes(cfg_bytes)
 
+    l3_rel = feed_rels["level3"]
     raw_prefix = fetch_bytes(
-        f"https://huggingface.co/datasets/{RAW_REPO}/resolve/{head_rev}/runs/{run_id}/raw/level3.jsonl",
+        f"https://huggingface.co/datasets/{RAW_REPO}/resolve/{head_rev}/runs/{run_id}/{l3_rel}",
         headers={"Range": "bytes=0-262143"},
     )
+    if is_zstd_path(l3_rel):
+        raw_prefix = decompress_prefix_zstd(raw_prefix)
     lines = raw_prefix.split(b"\n")[:-1]
     prefix_lines, snaps, gen_id = [], {}, None
     for line in lines:

@@ -16,6 +16,7 @@ import stat
 import subprocess
 import time
 from collector_environment import identity, observe_egress, process_pressure
+from shard_io import compress_file_zstd
 
 
 def progress_counts(metrics):
@@ -81,6 +82,7 @@ def main():
     parser.add_argument('--startup-timeout-secs',type=int,default=60)
     parser.add_argument('--application-ping-interval-ms',type=int,default=0,help='optional Kraken JSON ping; 0 disables, otherwise 1000..60000 ms')
     parser.add_argument('--observe-egress',action='store_true',help='best-effort public IP/colo observation from a separate Kraken HTTPS trace request')
+    parser.add_argument('--compress',choices=['none','zstd'],default='none',help='optional post-replay zstd compression of raw captures')
     args=parser.parse_args()
     if args.application_ping_interval_ms!=0 and not 1000<=args.application_ping_interval_ms<=60000:
         parser.error('application ping interval must be zero or 1000..60000 ms')
@@ -189,6 +191,18 @@ def main():
             if replay_child.returncode:raise RuntimeError(name+' integrity replay failed; inspect replay log')
             replays[name]=json.loads((root/(name+'-replay.json')).read_text())
         check_storage(force=True)
+        if args.compress=='zstd':
+            comp_files={}
+            for name in ['level3','trades']:
+                src=raw/(name+'.jsonl');dst=raw/(name+'.jsonl.zst')
+                uncomp_bytes=src.stat().st_size
+                comp_bytes,comp_sha=compress_file_zstd(src,dst)
+                check_storage(force=True)
+                if dst.stat().st_size!=comp_bytes:raise RuntimeError(name+' compressed size mismatch')
+                src.unlink()
+                comp_files['raw/'+name+'.jsonl.zst']={'bytes':comp_bytes,'uncompressed_bytes':uncomp_bytes,'sha256':comp_sha}
+            manifest['raw_compression']={'codec':'zstd','files':comp_files}
+            check_storage(force=True)
         manifest.update(assess(report,replays));manifest['duration_completed']=capture_elapsed>=args.seconds
         manifest['capture_elapsed_seconds']=capture_elapsed
         manifest['accepted']=manifest['accepted'] and manifest['duration_completed']

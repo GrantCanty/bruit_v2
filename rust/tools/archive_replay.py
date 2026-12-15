@@ -22,6 +22,7 @@ from replay_catalog import index_capture
 from replay_dataset import build
 from replay_checkpoints import attach
 from replay_hub import safe_path
+from shard_io import decompress_prefix_zstd, is_zstd_path, raw_feed_path
 from stitch_l3 import sha256
 
 REPO = 'cheoso/kraken_trading'
@@ -194,15 +195,20 @@ def catalog(inventory, root, output, binary, budget):
             if not current['symbols'] or not current['depth'] or signature is not None and current!=signature:
                 raise ValueError('Incompatible archive instrument/venue settings')
             signature=current;(folder/'config.toml').write_bytes(config)
-            objects={}
+            objects={};feed_keys={}
             for entry in job['sources']:
                 relative=entry['path'].split(f'runs/{run}/',1)[-1]
-                if relative not in ('raw/level3.jsonl','raw/trades.jsonl') or any(
+                if relative in ('raw/level3.jsonl','raw/level3.jsonl.zst'):feed='level3'
+                elif relative in ('raw/trades.jsonl','raw/trades.jsonl.zst'):feed='trades'
+                else:raise ValueError('Pinned inventory disagrees with original upload manifest')
+                if feed in feed_keys or relative not in specs or any(
                         specs[relative].get(k)!=entry[k] for k in ('bytes','sha256')):
                     raise ValueError('Pinned inventory disagrees with original upload manifest')
-                objects[relative]=entry
-            if set(objects)!= {'raw/level3.jsonl','raw/trades.jsonl'}:raise ValueError('Both feeds required')
-            data=small_read(url(revision,f'runs/{run}/raw/level3.jsonl'),1024**2,budget)
+                objects[relative]=entry;feed_keys[feed]=relative
+            if set(feed_keys)!={'level3','trades'}:raise ValueError('Both feeds required')
+            l3_rel=feed_keys['level3']
+            data=small_read(url(revision,f'runs/{run}/{l3_rel}'),1024**2,budget)
+            if is_zstd_path(l3_rel):data=decompress_prefix_zstd(data)
             readiness,probe=discover_prefix(data,current['symbols'])
             path=folder/'readiness-probe.jsonl';path.write_bytes(probe)
             with (folder/'native.json').open('wb') as stdout,(folder/'native.log').open('wb') as stderr:
@@ -284,7 +290,7 @@ def run_job(catalog_path, run, output, binary, exporter, budget, *, resume=False
             cache_path=inputs/'source-catalogs.json'
             if not cache_path.exists():
                 cache={str(inputs.resolve()):dict(run=str(inputs.resolve()),config_sha256=source['config_sha256'],
-                    catalogs={feed:index_capture(inputs/f'raw/{feed}.jsonl',feed) for feed in ('level3','trades')})}
+                    catalogs={feed:index_capture(raw_feed_path(inputs,feed),feed) for feed in ('level3','trades')})}
                 save(cache_path,cache)
             cache=json.loads(cache_path.read_text())
             manifest=build([inputs],dataset,binary,max_output_bytes=allowance,
@@ -330,11 +336,12 @@ def prepare_source(catalog_path,run,budget):
     cache_path=inputs/'source-catalogs.json'
     if not cache_path.exists():
         cache={str(inputs.resolve()):dict(run=str(inputs.resolve()),config_sha256=source['config_sha256'],
-            catalogs={feed:index_capture(inputs/f'raw/{feed}.jsonl',feed) for feed in ('level3','trades')})}
+            catalogs={feed:index_capture(raw_feed_path(inputs,feed),feed) for feed in ('level3','trades')})}
         save(cache_path,cache)
     cached=json.loads(cache_path.read_text())[str(inputs.resolve())]
     for feed,index in cached['catalogs'].items():
-        if any(index[k]!=source['objects'][f'raw/{feed}.jsonl'][k] for k in ('bytes','sha256')):
+        rel=next((k for k in (f'raw/{feed}.jsonl',f'raw/{feed}.jsonl.zst') if k in source['objects']),f'raw/{feed}.jsonl')
+        if any(index[k]!=source['objects'][rel][k] for k in ('bytes','sha256')):
             raise ValueError('Prepared source catalog identity mismatch')
     result=dict(run=run,source_hashes=receipts,catalog_sha256=sha256(catalog_path),ownership=source['ownership'],
                 source_catalogs_path=str(cache_path),storage=budget.check(),status='prepared_not_native_validated')

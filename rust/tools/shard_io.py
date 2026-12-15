@@ -28,6 +28,28 @@ def is_zstd_path(path):
     return str(path).endswith('.zst')
 
 
+def raw_feed_path(run_dir, feed):
+    """Locate `raw/{feed}.jsonl` or `raw/{feed}.jsonl.zst` inside a run directory."""
+    run_dir = Path(run_dir)
+    plain = run_dir / f'raw/{feed}.jsonl'
+    comp = run_dir / f'raw/{feed}.jsonl.zst'
+    if plain.exists() and comp.exists():
+        raise ValueError(f'Ambiguous raw capture for {feed}: both .jsonl and .jsonl.zst exist')
+    if comp.exists():
+        return comp
+    return plain
+
+
+def decompress_prefix_zstd(data, max_bytes=2 * 1024 * 1024):
+    """Decompress a truncated leading byte prefix of a `.zst` stream (for range probes)."""
+    if _stdlib_zstd is not None:
+        return _stdlib_zstd.ZstdDecompressor().decompress(data, max_length=max_bytes)
+    if _zstandard is not None:
+        out = _zstandard.ZstdDecompressor().decompressobj().decompress(data)
+        return out[:max_bytes]
+    raise RuntimeError('Zstd decompression requires Python 3.14+ compression.zstd or zstandard package')
+
+
 def compress_file_zstd(src, dst, level=3):
     """Compress `src` to `dst` using Zstd and return `(compressed_bytes, sha256_hex)`."""
     src, dst = Path(src), Path(dst)

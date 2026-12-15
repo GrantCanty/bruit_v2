@@ -137,5 +137,37 @@ else:
                 report,replay=self.fixture();report['level3']['metrics'][field]=value
                 self.assertFalse(assess(report,replay)['integrity_accepted'])
 
+    def test_post_replay_zstd_compression_replaces_raw_jsonl_after_verification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);binary=root/'bin';binary.mkdir();fake=binary/'bruit'
+            fake.write_text('''#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+metrics={'market_sessions_ready':1,'book_updates':1,'trades':1,'queue_overflows':0,'market_failures':{},'reconnects':0,'stale_events':0,'recorded':1,'messages':1}
+report={'events':1,'metrics':metrics}
+if 'collect-l3' in sys.argv:
+    raw=Path(sys.argv[sys.argv.index('--record')+1]);raw.mkdir()
+    for name in ['level3','trades']:(raw/(name+'.jsonl')).write_text('{"kind":"connected","generation":0,"received_ms":1}\\n')
+    print(json.dumps({'level3':report,'trades':report}))
+else:
+    target=Path(sys.argv[sys.argv.index('replay-l3')+1])
+    assert target.suffix=='.jsonl' and target.exists()
+    print(json.dumps(report))
+''');fake.chmod(0o755)
+            env=os.environ.copy();env.update(KRAKEN_API_KEY='local-test',KRAKEN_API_SECRET='local-test')
+            output=root/'capture'
+            result=subprocess.run([sys.executable,str(Path(__file__).with_name('capture_l3.py')),'--output',str(output),'--bin-dir',str(binary),'--seconds','10','--compress','zstd'],env=env,capture_output=True,timeout=15)
+            self.assertEqual(result.returncode,0,result.stderr.decode())
+            manifest=json.loads((output/'results.json').read_text())
+            self.assertEqual(manifest['status'],'completed')
+            self.assertEqual(manifest['raw_compression']['codec'],'zstd')
+            for name in ['level3','trades']:
+                self.assertFalse((output/'raw'/(name+'.jsonl')).exists())
+                zst=output/'raw'/(name+'.jsonl.zst')
+                self.assertTrue(zst.exists())
+                entry=manifest['raw_compression']['files']['raw/'+name+'.jsonl.zst']
+                self.assertEqual(entry['bytes'],zst.stat().st_size)
+                self.assertGreater(entry['uncompressed_bytes'],0)
+
 
 if __name__=='__main__':unittest.main()

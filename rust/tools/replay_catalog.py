@@ -12,6 +12,8 @@ import json
 from pathlib import Path
 import re
 
+from shard_io import is_zstd_path, open_shard
+
 STAMP = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z\Z')
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -51,7 +53,7 @@ def index_capture(path, feed, block_bytes=8 * 1024**2, max_record_bytes=16 * 102
     active = None
     last_generation = -1
     block = None
-    with Path(path).open('rb') as source:
+    with open_shard(path) as source:
         while True:
             line = source.readline(max_record_bytes + 1)
             if not line:
@@ -122,10 +124,21 @@ def index_capture(path, feed, block_bytes=8 * 1024**2, max_record_bytes=16 * 102
         blocks.append(block)
     if not count or active is not None:
         raise ValueError('Empty or unclosed capture; preserve for separate recovery')
-    return {'schema_version': 1, 'kind': 'single_capture_sparse_index',
-            'integrity': 'byte_index_only_not_crc_validated', 'feed': feed,
-            'source': str(path), 'sha256': digest.hexdigest(), 'bytes': offset,
-            'records': count, 'blocks': blocks, 'generations': generations}
+    result = {'schema_version': 1, 'kind': 'single_capture_sparse_index',
+              'integrity': 'byte_index_only_not_crc_validated', 'feed': feed,
+              'source': str(path), 'sha256': digest.hexdigest(), 'bytes': offset,
+              'records': count, 'blocks': blocks, 'generations': generations}
+    if is_zstd_path(path):
+        file_digest = hashlib.sha256()
+        with Path(path).open('rb') as raw_file:
+            while chunk := raw_file.read(1024 * 1024):
+                file_digest.update(chunk)
+        result['uncompressed_bytes'] = offset
+        result['uncompressed_sha256'] = result['sha256']
+        result['bytes'] = Path(path).stat().st_size
+        result['sha256'] = file_digest.hexdigest()
+        result['compression'] = 'zstd'
+    return result
 
 
 def select_blocks(catalog, start, end):
