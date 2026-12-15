@@ -152,7 +152,7 @@ def release_cache(root,registry):
 def run(root,source,binary,exporter,api,*,prefix='derived/replay/v2/archive-20261211',max_seconds=18000,
         catalog_revision=CATALOG_REVISION,catalog_prefix=CATALOG_PREFIX,catalog_sha256=CATALOG_SHA256,
         parent_registry_revision=None,parent_registry_path=None,parent_registry_sha256=None,
-        runs=None,publication_gib=18):
+        runs=None,publication_gib=18,compress='none'):
     if type(max_seconds) is not int or max_seconds<=0:raise ValueError('Positive controller duration required')
     root=Path(root).resolve();source=Path(source).resolve();started=time.monotonic();deadline=started+max_seconds
     job_limits=Limits(publication_bytes=publication_gib*1024**3)
@@ -214,7 +214,8 @@ def run(root,source,binary,exporter,api,*,prefix='derived/replay/v2/archive-2026
                 suffix=run_id if len(pieces)==1 else f'{run_id}-part-{number:03d}'
                 job=root/'jobs'/suffix;job.parent.mkdir(exist_ok=True)
                 command=common+['job','--catalog',str(catalog_path),'--run',run_id,'--output',str(job),
-                    '--binary',str(binary),'--exporter',str(exporter),'--start-ns',str(piece['start_ns'])]
+                    '--binary',str(binary),'--exporter',str(exporter),'--start-ns',str(piece['start_ns']),
+                    '--compress',compress]
                 if piece['end_ns'] is not None:command+=['--end-ns',str(piece['end_ns'])]
                 phase(root,command,root/f'convert-{suffix}.log',budget,3600,deadline)
                 accept_command=[sys.executable,'-u',str(source/'rust/tools/archive_acceptance.py'),
@@ -224,7 +225,14 @@ def run(root,source,binary,exporter,api,*,prefix='derived/replay/v2/archive-2026
                 phase(root,accept_command,root/f'accept-{suffix}.log',budget,1800,deadline)
                 budget=Budget(root,state,job_limits);registry=json.loads(registry_path.read_text())
                 report=json.loads((job/'published-job.json').read_text())
-                shutil.copyfile(root/'source-snapshot.tar.gz',job/'source-snapshot.tar.gz')
+                snap_tar=root/'source-snapshot.tar.gz'
+                if not snap_tar.exists():
+                    import tarfile
+                    with tarfile.open(snap_tar,'w:gz') as tf:
+                        for sub in ('rust/Cargo.toml','rust/Cargo.lock','rust/tools'):
+                            p=source/sub
+                            if p.exists():tf.add(p,arcname=sub)
+                shutil.copyfile(snap_tar,job/'source-snapshot.tar.gz')
                 names=['job.json','published-job.json','source-snapshot.tar.gz']
                 names += [str(p.relative_to(job)) for p in (job/'acceptance').rglob('*') if p.is_file()]
                 dataset=job/report['dataset_path']
@@ -268,6 +276,7 @@ if __name__=='__main__':
     parser.add_argument('--parent-registry-sha256')
     parser.add_argument('--runs',nargs='+')
     parser.add_argument('--publication-gib',type=int,default=18)
+    parser.add_argument('--compress',choices=('none','zstd'),default='none')
     args=parser.parse_args()
     from recover_archive_job import serial_api
     if not os.environ.get('HF_TOKEN'):raise ValueError('Remote process HF_TOKEN required')
@@ -277,5 +286,6 @@ if __name__=='__main__':
                prefix=args.prefix,max_seconds=args.max_seconds,
                catalog_revision=args.catalog_revision,catalog_prefix=args.catalog_prefix,catalog_sha256=args.catalog_sha256,
                parent_registry_revision=args.parent_registry_revision,parent_registry_path=args.parent_registry_path,
-               parent_registry_sha256=args.parent_registry_sha256,runs=args.runs,publication_gib=args.publication_gib)
+               parent_registry_sha256=args.parent_registry_sha256,runs=args.runs,publication_gib=args.publication_gib,
+               compress=args.compress)
     print(json.dumps(dict(status=result['status'],completed_jobs=len(result['completed']))),flush=True)

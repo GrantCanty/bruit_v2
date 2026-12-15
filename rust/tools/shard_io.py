@@ -1,0 +1,93 @@
+"""Transparent `.jsonl` and `.jsonl.zst` shard I/O for replay datasets.
+
+Supports Python 3.14+ stdlib `compression.zstd` and the `zstandard` package
+(preinstalled on Kaggle Python 3.13) with zero external CLI dependencies.
+"""
+from contextlib import contextmanager
+import hashlib
+import io
+from pathlib import Path
+
+try:
+    from compression import zstd as _stdlib_zstd
+except ImportError:
+    _stdlib_zstd = None
+
+try:
+    import zstandard as _zstandard
+except ImportError:
+    _zstandard = None
+
+
+def uncompressed_bytes(entry):
+    """Return uncompressed byte length of a shard entry (backward-compatible)."""
+    return entry.get('uncompressed_bytes', entry['bytes'])
+
+
+def is_zstd_path(path):
+    return str(path).endswith('.zst')
+
+
+def compress_file_zstd(src, dst, level=3):
+    """Compress `src` to `dst` using Zstd and return `(compressed_bytes, sha256_hex)`."""
+    src, dst = Path(src), Path(dst)
+    tmp = dst.with_suffix(dst.suffix + '.partial')
+    digest = hashlib.sha256()
+    size = 0
+    if _stdlib_zstd is not None:
+        with src.open('rb') as fin, _stdlib_zstd.open(tmp, 'wb', level=level) as fout:
+            while chunk := fin.read(1024 * 1024):
+                fout.write(chunk)
+    elif _zstandard is not None:
+        cctx = _zstandard.ZstdCompressor(level=level)
+        with src.open('rb') as fin, tmp.open('wb') as fout:
+            cctx.copy_stream(fin, fout)
+    else:
+        raise RuntimeError('Zstd compression requires Python 3.14+ compression.zstd or zstandard package')
+
+    with tmp.open('rb') as check:
+        while chunk := check.read(1024 * 1024):
+            digest.update(chunk)
+            size += len(chunk)
+    tmp.replace(dst)
+    return size, digest.hexdigest()
+
+
+@contextmanager
+def open_shard(path, start_byte=0):
+    """Open a `.jsonl` or `.jsonl.zst` shard as a binary buffered reader.
+
+    `start_byte` is an uncompressed byte offset into the JSONL stream.
+    """
+    path = Path(path)
+    if not is_zstd_path(path):
+        with path.open('rb') as fh:
+            if start_byte:
+                fh.seek(start_byte)
+            yield fh
+        return
+
+    if _stdlib_zstd is not None:
+        with _stdlib_zstd.open(path, 'rb') as zf:
+            if start_byte:
+                _skip_exact(zf, start_byte)
+            yield zf
+    elif _zstandard is not None:
+        dctx = _zstandard.ZstdDecompressor()
+        with path.open('rb') as raw:
+            with dctx.stream_reader(raw, read_across_frames=True) as reader:
+                buf = io.BufferedReader(reader, buffer_size=256 * 1024)
+                if start_byte:
+                    _skip_exact(buf, start_byte)
+                yield buf
+    else:
+        raise RuntimeError('Zstd decompression requires Python 3.14+ compression.zstd or zstandard package')
+
+
+def _skip_exact(reader, n):
+    rem = n
+    while rem > 0:
+        chunk = reader.read(min(rem, 1024 * 1024))
+        if not chunk:
+            raise ValueError('Unexpected EOF while seeking uncompressed offset in zstd shard')
+        rem -= len(chunk)

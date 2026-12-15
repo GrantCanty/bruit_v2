@@ -227,7 +227,7 @@ def catalog(inventory, root, output, binary, budget):
 
 
 def run_job(catalog_path, run, output, binary, exporter, budget, *, resume=False,
-            selection_start_ns=None, selection_end_ns=None):
+            selection_start_ns=None, selection_end_ns=None, compress='none'):
     """One owned interval; complete immutable source objects remain available locally."""
     catalog_path=Path(catalog_path);spec=json.loads(catalog_path.read_text())
     if not spec.get('accepted') or spec.get('kind')!='immutable_source_ownership_catalog':raise ValueError('Accepted ownership catalog required')
@@ -289,7 +289,8 @@ def run_job(catalog_path, run, output, binary, exporter, budget, *, resume=False
             cache=json.loads(cache_path.read_text())
             manifest=build([inputs],dataset,binary,max_output_bytes=allowance,
                 reserve_bytes=budget.limits.reserve_bytes,provenance=provenance,
-                resume=resume and dataset.exists(),source_selection=selection,source_catalogs=cache)
+                resume=resume and dataset.exists(),source_selection=selection,source_catalogs=cache,
+                compress=compress)
         report['status']='native_replay_passed';save(output/'job.json',report);budget.check()
         if not manifest.get('checkpoints'):
             if (dataset/'checkpoint-work').exists():
@@ -355,6 +356,7 @@ if __name__=='__main__':
     j.add_argument('--output',type=Path,required=True);j.add_argument('--binary',type=Path,required=True)
     j.add_argument('--exporter',type=Path,required=True);j.add_argument('--resume',action='store_true')
     j.add_argument('--start-ns',type=int);j.add_argument('--end-ns',type=int)
+    j.add_argument('--compress',choices=('none','zstd'),default='none')
     p=sub.add_parser('prepare');p.add_argument('--catalog',type=Path,required=True);p.add_argument('--run',required=True)
     args=parser.parse_args()
     limits=Limits(disk_bytes=args.disk_gib*1024**3,download_bytes=args.download_gib*1024**3,
@@ -364,5 +366,6 @@ if __name__=='__main__':
     elif args.command=='prepare':
         result=prepare_source(args.catalog,args.run,budget);result['accepted']=False
     else:result=run_job(args.catalog,args.run,args.output,args.binary,args.exporter,budget,
-                       resume=args.resume,selection_start_ns=args.start_ns,selection_end_ns=args.end_ns)
+                       resume=args.resume,selection_start_ns=args.start_ns,selection_end_ns=args.end_ns,
+                       compress=args.compress)
     print(json.dumps(dict(accepted=result['accepted'],command=args.command)),flush=True)

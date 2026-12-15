@@ -14,22 +14,23 @@ import subprocess
 import tomllib
 
 from replay_catalog import event_times, index_capture, timestamp_ns
+from shard_io import compress_file_zstd, open_shard, uncompressed_bytes
 from stitch_l3 import TradeDeduplicator, remap_generation, sha256, value_span
 
 MAX_RECORD = 16 * 1024**2
 
 
 def rows(path, start=0, end=None):
-    with Path(path).open('rb') as source:
-        source.seek(start)
-        while end is None or source.tell() < end:
-            offset = source.tell()
+    with open_shard(path, start_byte=start) as source:
+        offset = start
+        while end is None or offset < end:
             line = source.readline(MAX_RECORD + 1)
             if not line:
                 break
             if len(line) > MAX_RECORD or not line.endswith(b'\n'):
                 raise ValueError('Oversized or unterminated record')
             yield offset, line, json.loads(line, parse_float=str)
+            offset += len(line)
 
 
 def filter_trades(line, low, high):
@@ -78,9 +79,12 @@ def filter_trades(line, low, high):
 
 
 class Shards:
-    def __init__(self, root, target_bytes, guard, resume=False):
+    def __init__(self, root, target_bytes, guard, resume=False, compress='none'):
+        if compress not in ('none', 'zstd'):
+            raise ValueError('Unsupported shard compression: ' + str(compress))
         self.root, self.target_bytes, self.guard = root, target_bytes, guard
         self.resume = resume
+        self.compress = compress
         self.reader = None
         self.entries = []
         self.handle = None
@@ -96,8 +100,20 @@ class Shards:
                 raise ValueError("Resume shard has unexpected extra bytes")
         if self.handle is not None:
             self.handle.close()
-            self.entry['sha256'] = self.digest.hexdigest()
             self.handle = None
+            if self.compress == 'zstd':
+                raw_path = self.root / self.entry['path']
+                zst_name = self.entry['path'] + '.zst'
+                zst_path = self.root / zst_name
+                comp_bytes, comp_sha = compress_file_zstd(raw_path, zst_path)
+                raw_path.unlink()
+                self.entry['uncompressed_bytes'] = self.entry['bytes']
+                self.entry['bytes'] = comp_bytes
+                self.entry['sha256'] = comp_sha
+                self.entry['path'] = zst_name
+                self.entry['compression'] = 'zstd'
+            else:
+                self.entry['sha256'] = self.digest.hexdigest()
 
     def write(self, line, segment, feed):
         if self.handle is not None and (self.entry['bytes'] + len(line) > self.target_bytes
@@ -164,7 +180,7 @@ def validate_segment(root, entries, binary, feed, segment_id):
             try:
                 with process.stdin as target:
                     for entry in entries:
-                        with (root/entry['path']).open('rb') as source:
+                        with open_shard(root/entry['path']) as source:
                             shutil.copyfileobj(source, target, 1024**2)
             except BaseException as error:
                 errors.append(error)
@@ -184,7 +200,7 @@ def validate_segment(root, entries, binary, feed, segment_id):
 
 def build(runs, output, binary, shard_bytes=64*1024**2,
           max_output_bytes=8*1024**3, reserve_bytes=1024**3, provenance=None, resume=False,
-          source_selection=None, source_catalogs=None):
+          source_selection=None, source_catalogs=None, compress='none'):
     if min(shard_bytes, max_output_bytes, reserve_bytes) <= 0:
         raise ValueError('Positive resource limits required')
     runs, output, binary = [Path(p).resolve() for p in runs], Path(output), Path(binary).resolve()
@@ -338,7 +354,7 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
                 'reason': 'source_snapshot_reset', 'source': index, 'exclude_crossing_labels': True})
         save_manifest(output, manifest)
         for feed in ('level3', 'trades'):
-            writer = writers[feed] = Shards(output, shard_bytes, guard, resume=resume)
+            writer = writers[feed] = Shards(output, shard_bytes, guard, resume=resume, compress=compress)
             if feed == 'trades':
                 index_path = output/'trade-ids.sqlite'
                 if index_path.exists():
@@ -422,7 +438,7 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
                 raise ValueError('Source config changed during build')
         expected = {e['path'] for e in manifest['shards']}
         actual = {str(p.relative_to(output)) for feed in ('level3', 'trades')
-                  for p in (output/feed).glob('*.jsonl')}
+                  for pat in ('*.jsonl', '*.jsonl.zst') for p in (output/feed).glob(pat)}
         if actual != expected:
             raise ValueError('Unexpected retained shards; preserve and inspect separately')
         manifest.update(status='completed', accepted=True)
@@ -640,7 +656,7 @@ def iter_range(root, start, end, feed, symbol, warmup_start=None):
                        'frame_exchange_ns': None}
         if final is None:
             continue
-        segment_offset = sum(entry['bytes'] for entry in entries[:resume_index])
+        segment_offset = sum(uncompressed_bytes(entry) for entry in entries[:resume_index])
         for index, entry in enumerate(entries[:final[0]+1]):
             if index < resume_index:
                 continue
@@ -670,7 +686,7 @@ def iter_range(root, start, end, feed, symbol, warmup_start=None):
                        'frame_exchange_ns': frame_time,
                        'frame_time_basis': ('trade_latest_execution_lower_bound' if feed == 'trades'
                                             else 'matching_engine_message')}
-            segment_offset += entry['bytes']
+            segment_offset += uncompressed_bytes(entry)
 
 
 def main():
@@ -682,9 +698,11 @@ def main():
     parser.add_argument('--resume', action='store_true', help='Verify retained shard prefixes, then append; preserve failed indexes')
     parser.add_argument('--max-output-gib', type=float, default=8)
     parser.add_argument('--reserve-gib', type=float, default=1)
+    parser.add_argument('--compress', choices=('none', 'zstd'), default='none')
     args = parser.parse_args()
     build(args.run, args.output, args.binary, args.shard_mib*1024**2,
-          int(args.max_output_gib*1024**3), int(args.reserve_gib*1024**3), resume=args.resume)
+          int(args.max_output_gib*1024**3), int(args.reserve_gib*1024**3), resume=args.resume,
+          compress=args.compress)
 
 
 if __name__ == '__main__':

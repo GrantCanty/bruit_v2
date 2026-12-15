@@ -85,7 +85,7 @@ def needed_files(manifest, start, end, feed, symbol, warmup_start=None):
     for entry in manifest['shards']:
         if (type(entry.get('bytes')) is not int or entry['bytes'] <= 0
                 or not re.fullmatch(r'[0-9a-f]{64}', entry.get('sha256', ''))
-                or not re.fullmatch(r'(?:level3|trades)/[0-9]{6,}\.jsonl', entry.get('path', ''))):
+                or not re.fullmatch(r'(?:level3|trades)/[0-9]{6,}\.jsonl(?:\.zst)?', entry.get('path', ''))):
             raise ValueError('Invalid shard entry')
     for entry in manifest.get('checkpoints', []):
         if (type(entry.get('bytes')) is not int or entry['bytes'] <= 0

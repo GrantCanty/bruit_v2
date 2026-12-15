@@ -41,16 +41,27 @@ enum FileSpec {
 }
 
 impl FileSpec {
-    fn open(&self) -> Result<BufReader<File>, Box<dyn std::error::Error>> {
+    fn open(&self) -> Result<BufReader<Box<dyn Read>>, Box<dyn std::error::Error>> {
         let (path, start_byte) = match self {
             FileSpec::Path(p) => (p, 0),
             FileSpec::Range { path, start_byte } => (path, *start_byte),
         };
         let mut file = File::open(path)?;
+        if path.extension().and_then(|e| e.to_str()) == Some("zst") {
+            let mut dec = ruzstd::StreamingDecoder::new(BufReader::new(file))?;
+            if start_byte > 0 {
+                let skipped =
+                    std::io::copy(&mut dec.by_ref().take(start_byte), &mut std::io::sink())?;
+                if skipped != start_byte {
+                    return Err("unexpected EOF while seeking zstd shard".into());
+                }
+            }
+            return Ok(BufReader::new(Box::new(dec)));
+        }
         if start_byte > 0 {
             file.seek(SeekFrom::Start(start_byte))?;
         }
-        Ok(BufReader::new(file))
+        Ok(BufReader::new(Box::new(file)))
     }
 }
 

@@ -507,6 +507,7 @@ def main() -> None:
         "--parent-registry-sha256", reg_sha,
         "--publication-gib", str(PUBLICATION_GIB),
         "--max-seconds", str(BATCH_MAX_SECONDS),
+        "--compress", "zstd",
         "--runs", *runs_to_convert,
     ]
     env = os.environ.copy()

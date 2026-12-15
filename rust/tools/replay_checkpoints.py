@@ -9,6 +9,7 @@ import subprocess
 import threading
 
 from replay_dataset import rows, save_manifest
+from shard_io import open_shard, uncompressed_bytes
 from stitch_l3 import sha256, value_span
 
 
@@ -50,9 +51,10 @@ def resume_location(entries, position):
         raise ValueError('Invalid checkpoint resume position')
     total = 0
     for index, entry in enumerate(entries):
-        if position < total+entry['bytes']:
+        size = uncompressed_bytes(entry)
+        if position < total+size:
             return index, position-total
-        total += entry['bytes']
+        total += size
     if position == total:
         return len(entries), 0
     raise ValueError('Checkpoint resume position exceeds segment')
@@ -96,15 +98,13 @@ def _export(root, entries, command, output, log):
             try:
                 with process.stdin as target:
                     for entry in entries:
-                        digest, count = hashlib.sha256(), 0
-                        with (root/entry['path']).open('rb') as source:
-                            while block := source.read(1024**2):
-                                digest.update(block)
-                                combined.update(block)
-                                count += len(block)
-                                target.write(block)
-                        if count != entry['bytes'] or digest.hexdigest() != entry['sha256']:
+                        path = root/entry['path']
+                        if path.stat().st_size != entry['bytes'] or sha256(path) != entry['sha256']:
                             raise ValueError('Checkpoint source shard changed')
+                        with open_shard(path) as source:
+                            while block := source.read(1024**2):
+                                combined.update(block)
+                                target.write(block)
             except BaseException as error:
                 errors.append(error)
         thread = threading.Thread(target=pump, daemon=True)
@@ -154,7 +154,7 @@ def attach(root, binary, interval_records=100_000, max_checkpoint_bytes=128*1024
             command = [str(binary), str(manifest['signature']['depth']), str(interval_records),
                        '1000000', str(allowance)]
             input_sha = _export(root, entries, command, stream, work/f'{segment_id:06d}.log')
-            total = sum(e['bytes'] for e in entries)
+            total = sum(uncompressed_bytes(e) for e in entries)
             inputs[str(segment_id)] = {'sha256': input_sha, 'bytes': total,
                                       'address_space': 'concatenated_segment_shards'}
             group, group_position = [], None
