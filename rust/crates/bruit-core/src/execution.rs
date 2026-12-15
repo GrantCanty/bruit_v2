@@ -1,0 +1,657 @@
+//! Generic Layer-2 execution infrastructure: dynamic fee-tier tracking,
+//! configurable order/cancel latency, and passive quote cancel-race lifecycle.
+//!
+//! Contains only venue-level mechanics and reusable execution primitives —
+//! no proprietary alpha signals, weights, or tuned strategy parameters.
+
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+
+/// 30 days expressed in nanoseconds.
+pub const THIRTY_DAYS_NS: i64 = 30 * 86_400 * 1_000_000_000;
+
+/// One tier in a volume- or balance-based spot fee schedule.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FeeTier {
+    pub name: &'static str,
+    pub min_usd: f64,
+    pub maker_bps: f64,
+    pub taker_bps: f64,
+}
+
+/// Candidate public Kraken Pro spot fee schedule (maker/taker in basis points;
+/// 1% = 100 bps). Actual account eligibility, regional rules, and custom
+/// rebates remain unverified until live account validation.
+pub const KRAKEN_PRO_SPOT_TIERS: [FeeTier; 17] = [
+    FeeTier {
+        name: "Tier 1",
+        min_usd: 0.0,
+        maker_bps: 40.0,
+        taker_bps: 80.0,
+    },
+    FeeTier {
+        name: "Tier 2",
+        min_usd: 2_500.0,
+        maker_bps: 30.0,
+        taker_bps: 60.0,
+    },
+    FeeTier {
+        name: "Tier 3",
+        min_usd: 10_000.0,
+        maker_bps: 22.0,
+        taker_bps: 38.0,
+    },
+    FeeTier {
+        name: "Tier 4",
+        min_usd: 25_000.0,
+        maker_bps: 20.0,
+        taker_bps: 35.0,
+    },
+    FeeTier {
+        name: "Tier 5",
+        min_usd: 50_000.0,
+        maker_bps: 15.0,
+        taker_bps: 30.0,
+    },
+    FeeTier {
+        name: "Tier 6",
+        min_usd: 100_000.0,
+        maker_bps: 12.0,
+        taker_bps: 25.0,
+    },
+    FeeTier {
+        name: "Tier 7",
+        min_usd: 250_000.0,
+        maker_bps: 10.0,
+        taker_bps: 22.0,
+    },
+    FeeTier {
+        name: "Tier 8",
+        min_usd: 500_000.0,
+        maker_bps: 8.0,
+        taker_bps: 20.0,
+    },
+    FeeTier {
+        name: "Tier 9",
+        min_usd: 1_000_000.0,
+        maker_bps: 6.0,
+        taker_bps: 18.0,
+    },
+    FeeTier {
+        name: "Tier 10",
+        min_usd: 2_500_000.0,
+        maker_bps: 4.0,
+        taker_bps: 15.0,
+    },
+    FeeTier {
+        name: "Tier 11",
+        min_usd: 5_000_000.0,
+        maker_bps: 2.0,
+        taker_bps: 12.0,
+    },
+    FeeTier {
+        name: "Tier 12",
+        min_usd: 10_000_000.0,
+        maker_bps: 0.0,
+        taker_bps: 10.0,
+    },
+    FeeTier {
+        name: "Pro 1",
+        min_usd: 50_000_000.0,
+        maker_bps: 0.0,
+        taker_bps: 9.0,
+    },
+    FeeTier {
+        name: "Pro 2",
+        min_usd: 100_000_000.0,
+        maker_bps: 0.0,
+        taker_bps: 8.0,
+    },
+    FeeTier {
+        name: "Pro 3",
+        min_usd: 250_000_000.0,
+        maker_bps: 0.0,
+        taker_bps: 7.0,
+    },
+    FeeTier {
+        name: "Pro 4",
+        min_usd: 400_000_000.0,
+        maker_bps: 0.0,
+        taker_bps: 6.0,
+    },
+    FeeTier {
+        name: "Pro 5",
+        min_usd: 500_000_000.0,
+        maker_bps: 0.0,
+        taker_bps: 5.0,
+    },
+];
+
+/// Return the most favorable fee tier for `max(rolling_30d_volume_usd, assets_on_platform_usd)`.
+pub fn lookup_tier(
+    rolling_30d_volume_usd: f64,
+    assets_on_platform_usd: f64,
+    tiers: &[FeeTier],
+) -> FeeTier {
+    assert!(!tiers.is_empty(), "fee tier schedule must not be empty");
+    assert!(
+        rolling_30d_volume_usd >= 0.0 && assets_on_platform_usd >= 0.0,
+        "volume and assets_on_platform must be non-negative"
+    );
+    let basis = rolling_30d_volume_usd.max(assets_on_platform_usd);
+    let mut active = tiers[0];
+    for &tier in tiers {
+        if basis >= tier.min_usd {
+            active = tier;
+        } else {
+            break;
+        }
+    }
+    active
+}
+
+/// Summary snapshot of a `DynamicFeeAccount`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountSummary {
+    pub initial_balance_usd: f64,
+    pub starting_30d_volume_usd: f64,
+    pub ending_equity_usd: f64,
+    pub total_traded_usd: f64,
+    pub ending_30d_volume_usd: f64,
+    pub ending_tier: String,
+    pub ending_maker_bps: f64,
+    pub ending_taker_bps: f64,
+    pub gross_pnl_usd: f64,
+    pub fees_usd: f64,
+    pub net_pnl_usd: f64,
+    pub net_return_pct: f64,
+    pub max_drawdown_usd: f64,
+    pub tier_transitions: usize,
+}
+
+/// Tracks account equity, rolling 30-day traded volume, and live fee tier.
+#[derive(Debug, Clone)]
+pub struct DynamicFeeAccount {
+    pub initial_balance_usd: f64,
+    pub equity_usd: f64,
+    pub peak_equity_usd: f64,
+    pub max_drawdown_usd: f64,
+    pub starting_30d_volume_usd: f64,
+    tiers: &'static [FeeTier],
+    window: VecDeque<(i64, f64)>,
+    window_vol_usd: f64,
+    pub total_traded_usd: f64,
+    pub total_maker_usd: f64,
+    pub total_taker_usd: f64,
+    pub total_fees_usd: f64,
+    pub total_gross_pnl_usd: f64,
+    tier_history: Vec<(i64, &'static str)>,
+}
+
+impl DynamicFeeAccount {
+    /// Create a new account using the public Kraken Pro spot tier schedule.
+    pub fn kraken_pro(initial_balance_usd: f64, starting_30d_volume_usd: f64) -> Self {
+        Self::new(
+            initial_balance_usd,
+            starting_30d_volume_usd,
+            &KRAKEN_PRO_SPOT_TIERS,
+        )
+    }
+
+    /// Create a new account with a custom static fee schedule.
+    pub fn new(
+        initial_balance_usd: f64,
+        starting_30d_volume_usd: f64,
+        tiers: &'static [FeeTier],
+    ) -> Self {
+        assert!(
+            initial_balance_usd > 0.0,
+            "initial_balance_usd must be positive"
+        );
+        assert!(
+            starting_30d_volume_usd >= 0.0,
+            "starting_30d_volume_usd must be non-negative"
+        );
+        assert!(!tiers.is_empty(), "fee tier schedule must not be empty");
+        Self {
+            initial_balance_usd,
+            equity_usd: initial_balance_usd,
+            peak_equity_usd: initial_balance_usd,
+            max_drawdown_usd: 0.0,
+            starting_30d_volume_usd,
+            tiers,
+            window: VecDeque::new(),
+            window_vol_usd: 0.0,
+            total_traded_usd: 0.0,
+            total_maker_usd: 0.0,
+            total_taker_usd: 0.0,
+            total_fees_usd: 0.0,
+            total_gross_pnl_usd: 0.0,
+            tier_history: Vec::new(),
+        }
+    }
+
+    fn expire(&mut self, now_ns: i64) {
+        let cutoff = now_ns.saturating_sub(THIRTY_DAYS_NS);
+        while let Some(&(ts, vol)) = self.window.front() {
+            if ts < cutoff {
+                self.window.pop_front();
+                self.window_vol_usd = (self.window_vol_usd - vol).max(0.0);
+            } else {
+                break;
+            }
+        }
+    }
+
+    /// Current rolling 30-day traded volume in USD (including starting volume).
+    pub fn rolling_30d_volume_usd(&self) -> f64 {
+        self.starting_30d_volume_usd + self.window_vol_usd
+    }
+
+    /// Active fee tier at `now_ns` (pass `0` to skip window expiration).
+    pub fn current_tier(&mut self, now_ns: i64) -> FeeTier {
+        if now_ns > 0 {
+            self.expire(now_ns);
+        }
+        lookup_tier(
+            self.rolling_30d_volume_usd(),
+            self.equity_usd.max(0.0),
+            self.tiers,
+        )
+    }
+
+    /// Record a fill, charge fee at the active tier, and update equity & 30d volume.
+    /// Returns the fee charged in USD.
+    pub fn record_fill(
+        &mut self,
+        ts_ns: i64,
+        notional_usd: f64,
+        is_maker: bool,
+        gross_pnl_usd: f64,
+    ) -> f64 {
+        assert!(notional_usd > 0.0, "notional_usd must be positive");
+        let tier = self.current_tier(ts_ns);
+        let fee_bps = if is_maker {
+            tier.maker_bps
+        } else {
+            tier.taker_bps
+        };
+        let fee_usd = notional_usd * (fee_bps / 10_000.0);
+
+        self.window.push_back((ts_ns, notional_usd));
+        self.window_vol_usd += notional_usd;
+        self.total_traded_usd += notional_usd;
+        if is_maker {
+            self.total_maker_usd += notional_usd;
+        } else {
+            self.total_taker_usd += notional_usd;
+        }
+
+        self.total_fees_usd += fee_usd;
+        self.total_gross_pnl_usd += gross_pnl_usd;
+        self.equity_usd += gross_pnl_usd - fee_usd;
+        if self.equity_usd > self.peak_equity_usd {
+            self.peak_equity_usd = self.equity_usd;
+        }
+        let dd = self.peak_equity_usd - self.equity_usd;
+        if dd > self.max_drawdown_usd {
+            self.max_drawdown_usd = dd;
+        }
+
+        let new_tier = self.current_tier(ts_ns);
+        if self
+            .tier_history
+            .last()
+            .is_none_or(|&(_, name)| name != new_tier.name)
+        {
+            self.tier_history.push((ts_ns, new_tier.name));
+        }
+        fee_usd
+    }
+
+    /// Number of tier transitions observed so far.
+    pub fn tier_transitions(&self) -> usize {
+        self.tier_history.len()
+    }
+
+    /// Produce a serializable summary snapshot.
+    pub fn summary(&mut self) -> AccountSummary {
+        let end_tier = self.current_tier(0);
+        let net_pnl = self.equity_usd - self.initial_balance_usd;
+        AccountSummary {
+            initial_balance_usd: self.initial_balance_usd,
+            starting_30d_volume_usd: self.starting_30d_volume_usd,
+            ending_equity_usd: self.equity_usd,
+            total_traded_usd: self.total_traded_usd,
+            ending_30d_volume_usd: self.rolling_30d_volume_usd(),
+            ending_tier: end_tier.name.to_string(),
+            ending_maker_bps: end_tier.maker_bps,
+            ending_taker_bps: end_tier.taker_bps,
+            gross_pnl_usd: self.total_gross_pnl_usd,
+            fees_usd: self.total_fees_usd,
+            net_pnl_usd: net_pnl,
+            net_return_pct: 100.0 * net_pnl / self.initial_balance_usd,
+            max_drawdown_usd: self.max_drawdown_usd,
+            tier_transitions: self.tier_history.len(),
+        }
+    }
+}
+
+/// One-way order/cancel transport latency model with optional deterministic jitter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LatencyModel {
+    pub base_one_way_ns: i64,
+    pub jitter_ns: i64,
+    rng_state: u64,
+}
+
+impl LatencyModel {
+    pub const fn zero() -> Self {
+        Self {
+            base_one_way_ns: 0,
+            jitter_ns: 0,
+            rng_state: 0x9e37_79b9_7f4a_7c15,
+        }
+    }
+
+    pub const fn fixed(one_way_ns: i64) -> Self {
+        Self {
+            base_one_way_ns: one_way_ns,
+            jitter_ns: 0,
+            rng_state: 0x9e37_79b9_7f4a_7c15,
+        }
+    }
+
+    pub const fn with_jitter(base_one_way_ns: i64, jitter_ns: i64, seed: u64) -> Self {
+        Self {
+            base_one_way_ns,
+            jitter_ns,
+            rng_state: if seed == 0 {
+                0x9e37_79b9_7f4a_7c15
+            } else {
+                seed
+            },
+        }
+    }
+
+    /// Sample one deterministic one-way delay in nanoseconds (never negative).
+    pub fn sample_ns(&mut self) -> i64 {
+        if self.jitter_ns <= 0 {
+            return self.base_one_way_ns.max(0);
+        }
+        // SplitMix64 step for fast, reproducible jitter.
+        self.rng_state = self.rng_state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.rng_state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^= z >> 31;
+        let span = (self.jitter_ns as u64).saturating_mul(2).saturating_add(1);
+        let delta = (z % span) as i64 - self.jitter_ns;
+        (self.base_one_way_ns + delta).max(0)
+    }
+}
+
+/// Passive quote fill realism model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FillMode {
+    /// Order fills only when a public trade prints strictly through the quote price.
+    StrictThrough,
+    /// Order fills when trades strictly cross, or when cumulative trade volume at
+    /// the quote price depletes the resting queue ahead of our order.
+    FifoQueue,
+}
+
+/// Side of a resting limit order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum QuoteSide {
+    Bid,
+    Ask,
+}
+
+/// State of a single resting or in-flight passive limit order.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PassiveOrder {
+    pub id: u64,
+    pub side: QuoteSide,
+    pub price: f64,
+    pub qty: f64,
+    pub queue_ahead: f64,
+    pub submitted_ns: i64,
+    pub live_at_ns: i64,
+    pub cancel_effective_ns: Option<i64>,
+}
+
+/// Emitted when a resting passive order is filled by a trade print.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FillEvent {
+    pub order_id: u64,
+    pub side: QuoteSide,
+    pub price: f64,
+    pub qty: f64,
+    pub fill_ns: i64,
+    /// True if a cancel had already been sent (`cancel_effective_ns.is_some()`),
+    /// meaning we lost the cancel race.
+    pub lost_cancel_race: bool,
+}
+
+/// Generic single-order passive quote lifecycle and cancel-race simulator.
+///
+/// Supports posting, cancelling with transport delay, and matching against
+/// incoming trade prints under either `FillMode::StrictThrough` or `FillMode::FifoQueue`.
+#[derive(Debug, Clone)]
+pub struct QuoteLifecycle {
+    pub fill_mode: FillMode,
+    pub latency: LatencyModel,
+    next_order_id: u64,
+    active: Option<PassiveOrder>,
+}
+
+impl QuoteLifecycle {
+    pub fn new(fill_mode: FillMode, latency: LatencyModel) -> Self {
+        Self {
+            fill_mode,
+            latency,
+            next_order_id: 1,
+            active: None,
+        }
+    }
+
+    pub fn active_order(&self) -> Option<&PassiveOrder> {
+        self.active.as_ref()
+    }
+
+    /// Submit a new passive quote if no order is currently active (or after a
+    /// previous cancel has already taken effect at `now_ns`).
+    pub fn submit(
+        &mut self,
+        now_ns: i64,
+        side: QuoteSide,
+        price: f64,
+        qty: f64,
+        queue_ahead: f64,
+    ) -> Option<u64> {
+        self.advance_time(now_ns);
+        if self.active.is_some() {
+            return None;
+        }
+        let delay = self.latency.sample_ns();
+        let id = self.next_order_id;
+        self.next_order_id += 1;
+        self.active = Some(PassiveOrder {
+            id,
+            side,
+            price,
+            qty,
+            queue_ahead: queue_ahead.max(0.0),
+            submitted_ns: now_ns,
+            live_at_ns: now_ns.saturating_add(delay),
+            cancel_effective_ns: None,
+        });
+        Some(id)
+    }
+
+    /// Request cancellation of the active order; takes effect after one-way latency.
+    pub fn request_cancel(&mut self, now_ns: i64) -> bool {
+        self.advance_time(now_ns);
+        if let Some(order) = self.active.as_mut()
+            && order.cancel_effective_ns.is_none()
+        {
+            let delay = self.latency.sample_ns();
+            let eff = now_ns.saturating_add(delay).max(order.live_at_ns);
+            order.cancel_effective_ns = Some(eff);
+            if eff <= now_ns {
+                self.active = None;
+            }
+            return true;
+        }
+        false
+    }
+
+    /// Expire any order whose pending cancel has reached the venue by `now_ns`.
+    pub fn advance_time(&mut self, now_ns: i64) {
+        if let Some(order) = self.active
+            && let Some(eff) = order.cancel_effective_ns
+            && now_ns >= eff
+        {
+            self.active = None;
+        }
+    }
+
+    /// Process a public trade print `(trade_ns, trade_price, trade_qty)` and
+    /// return a `FillEvent` if our active resting order is filled.
+    pub fn on_trade(
+        &mut self,
+        trade_ns: i64,
+        trade_price: f64,
+        trade_qty: f64,
+    ) -> Option<FillEvent> {
+        self.advance_time(trade_ns);
+        let order = self.active.as_mut()?;
+        if trade_ns < order.live_at_ns {
+            return None;
+        }
+
+        let strictly_through = match order.side {
+            QuoteSide::Bid => trade_price < order.price,
+            QuoteSide::Ask => trade_price > order.price,
+        };
+        let at_price = (trade_price - order.price).abs() <= 1e-12;
+
+        let filled = if strictly_through {
+            true
+        } else if at_price && self.fill_mode == FillMode::FifoQueue {
+            order.queue_ahead -= trade_qty.max(0.0);
+            order.queue_ahead <= 0.0
+        } else {
+            false
+        };
+
+        if filled {
+            let filled_order = self.active.take()?;
+            Some(FillEvent {
+                order_id: filled_order.id,
+                side: filled_order.side,
+                price: filled_order.price,
+                qty: filled_order.qty,
+                fill_ns: trade_ns,
+                lost_cancel_race: filled_order.cancel_effective_ns.is_some(),
+            })
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fee_tier_lookup_uses_max_of_volume_and_aop() {
+        assert_eq!(lookup_tier(0.0, 0.0, &KRAKEN_PRO_SPOT_TIERS).name, "Tier 1");
+        assert_eq!(
+            lookup_tier(0.0, 50_000.0, &KRAKEN_PRO_SPOT_TIERS).name,
+            "Tier 5"
+        );
+        assert_eq!(
+            lookup_tier(10_000_000.0, 50_000.0, &KRAKEN_PRO_SPOT_TIERS).maker_bps,
+            0.0
+        );
+        assert_eq!(
+            lookup_tier(500_000_000.0, 0.0, &KRAKEN_PRO_SPOT_TIERS).taker_bps,
+            5.0
+        );
+    }
+
+    #[test]
+    fn dynamic_fee_account_tracks_rolling_window_and_transitions() {
+        let mut acct = DynamicFeeAccount::kraken_pro(50_000.0, 0.0);
+        // Starts at Tier 5 (AoP = $50k => 15 bps maker)
+        assert_eq!(acct.current_tier(1_000).maker_bps, 15.0);
+
+        let fee1 = acct.record_fill(1_000, 100_000.0, true, 0.0);
+        assert!((fee1 - 150.0).abs() < 1e-6);
+        // After $100k volume => Tier 6 (12 bps maker)
+        assert_eq!(acct.current_tier(2_000).name, "Tier 6");
+
+        // After 31 days, the $100k fill expires and drops back to AoP-governed tier
+        let later = 1_000 + THIRTY_DAYS_NS + 1_000_000;
+        assert_eq!(acct.current_tier(later).name, "Tier 4"); // equity is $49,850 (< $50k)
+    }
+
+    #[test]
+    fn cancel_race_fills_when_trade_arrives_before_cancel_effective() {
+        let mut ql = QuoteLifecycle::new(FillMode::StrictThrough, LatencyModel::fixed(200_000));
+        let id = ql
+            .submit(1_000_000, QuoteSide::Bid, 100.0, 1.0, 5.0)
+            .unwrap();
+        assert_eq!(id, 1);
+
+        // Trade before order is live at 1_200_000 does not fill
+        assert!(ql.on_trade(1_100_000, 99.0, 1.0).is_none());
+
+        // Cancel sent at 1_500_000 -> effective at 1_700_000
+        assert!(ql.request_cancel(1_500_000));
+        // Adverse trade arrives at 1_600_000 -> loses cancel race!
+        let fill = ql.on_trade(1_600_000, 99.5, 1.0).unwrap();
+        assert!(fill.lost_cancel_race);
+        assert_eq!(fill.price, 100.0);
+        assert!(ql.active_order().is_none());
+    }
+
+    #[test]
+    fn cancel_succeeds_before_late_trade() {
+        let mut ql = QuoteLifecycle::new(FillMode::FifoQueue, LatencyModel::fixed(200_000));
+        ql.submit(1_000_000, QuoteSide::Ask, 100.0, 1.0, 2.0)
+            .unwrap();
+        // Partial trade at ask price depletes queue from 2.0 -> 0.5 (no fill yet)
+        assert!(ql.on_trade(1_300_000, 100.0, 1.5).is_none());
+        // Cancel sent at 1_400_000 -> effective at 1_600_000
+        assert!(ql.request_cancel(1_400_000));
+        // Trade arrives at 1_650_000 -> already cancelled!
+        assert!(ql.on_trade(1_650_000, 101.0, 5.0).is_none());
+        assert!(ql.active_order().is_none());
+    }
+
+    #[test]
+    fn fifo_queue_fills_when_queue_depleted_at_price() {
+        let mut ql = QuoteLifecycle::new(FillMode::FifoQueue, LatencyModel::zero());
+        ql.submit(1_000, QuoteSide::Bid, 50.0, 0.5, 3.0).unwrap();
+        assert!(ql.on_trade(1_001, 50.0, 2.0).is_none());
+        let fill = ql.on_trade(1_002, 50.0, 1.0).unwrap();
+        assert!(!fill.lost_cancel_race);
+        assert_eq!(fill.qty, 0.5);
+    }
+
+    #[test]
+    fn latency_jitter_is_bounded_and_deterministic() {
+        let mut a = LatencyModel::with_jitter(200_000, 25_000, 42);
+        let mut b = LatencyModel::with_jitter(200_000, 25_000, 42);
+        for _ in 0..64 {
+            let va = a.sample_ns();
+            let vb = b.sample_ns();
+            assert_eq!(va, vb);
+            assert!((175_000..=225_000).contains(&va));
+        }
+    }
+}
