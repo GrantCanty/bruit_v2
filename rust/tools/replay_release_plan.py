@@ -55,14 +55,14 @@ def plan(registry_bytes,catalog_bytes,metadata,*,registry_sha256,destination,ver
         if (not roundtrip.get('accepted') or roundtrip['revision']!=job['revision'] or roundtrip['prefix']!=job['prefix']):
             raise ValueError('Accepted public roundtrip must bind this immutable dataset')
         rebuilt=add(rebuilt,files['job.json'],manifest_bytes,revision=job['revision'],prefix=job['prefix'],
-                    roundtrip_sha256=job['roundtrip_sha256'])
+                    roundtrip_sha256=job['roundtrip_sha256'],repo=job.get('repo'))
         if sha(files['config.toml'])!=manifest['sources'][0]['config_sha256']:
             raise ValueError('Original source configuration changed')
         entries=[dict(path='manifest.json',bytes=len(manifest_bytes),sha256=sha(manifest_bytes)),
                  dict(path='config.toml',bytes=len(files['config.toml']),sha256=sha(files['config.toml']))]
         for entry in manifest['shards']+manifest['checkpoints']:
             relative=safe_path(entry['path'])
-            if (not re.fullmatch(r'(?:level3|trades)/[0-9]{6,}\.jsonl|checkpoints/[0-9]{6,}/[0-9]{6,}\.jsonl',relative)
+            if (not re.fullmatch(r'(?:level3|trades)/[0-9]{6,}\.jsonl(?:\.zst)?|checkpoints/[0-9]{6,}/[0-9]{6,}\.jsonl',relative)
                     or type(entry['bytes']) is not int or entry['bytes']<=0
                     or not re.fullmatch('[0-9a-f]{64}',entry['sha256'])):
                 raise ValueError('Strict immutable replay object identity required')
@@ -72,17 +72,18 @@ def plan(registry_bytes,catalog_bytes,metadata,*,registry_sha256,destination,ver
                 name=f'{feed}-{report["segment"]:06d}-replay.json';data=files[name]
                 if json.loads(data)!=report['report']:raise ValueError('Native replay report changed')
                 entries.append(dict(path=name,bytes=len(data),sha256=sha(data)))
+        job_repo=job.get('repo') or registry['catalog']['repo']
         for entry in entries:
             target=f'releases/{version}/parts/{identity}/'+entry['path']
             if target in seen:raise ValueError('Repeated destination object')
             seen.add(target)
-            objects.append(dict(source=dict(repo=registry['catalog']['repo'],revision=job['revision'],
+            objects.append(dict(source=dict(repo=job_repo,revision=job['revision'],
                 path=job['prefix']+'/'+entry['path']),destination_path=target,
                 bytes=entry['bytes'],sha256=entry['sha256']))
         parts.append(dict(id=identity,parent_job_id=job['id'],ownership=job['ownership'],
             observation_support=job['observation_support'],boundaries=job['boundaries'],
             unavailable_intervals=job['unavailable_intervals'],parent_manifest_sha256=job['manifest_sha256'],
-            parent_publication=dict(repo=registry['catalog']['repo'],revision=job['revision'],prefix=job['prefix']),
+            parent_publication=dict(repo=job_repo,revision=job['revision'],prefix=job['prefix']),
             provenance=manifest['provenance'],raw_objects=next(s['objects'] for s in registry['catalog']['sources'] if s['run']==job['run']),
             acceptance=dict(job_sha256=job['report_sha256'],public_roundtrip_sha256=job['roundtrip_sha256'])))
     if rebuilt['jobs']!=registry['jobs'] or rebuilt['all_owned_intervals_converted']!=registry['all_owned_intervals_converted']:

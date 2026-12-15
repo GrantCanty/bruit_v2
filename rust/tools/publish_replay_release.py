@@ -93,13 +93,14 @@ def verify_destination_part(api, source_repo: str, dest_repo: str, revision: str
                 if getattr(item, 'blob_id', None) != git_blob_sha1(raw):
                     raise ValueError(f'Destination Git blob identity mismatch for {dest_path}')
             else:
+                src_repo = obj['source'].get('repo', source_repo)
                 src_rev = obj['source']['revision']
                 src_prefix = obj['source']['path'].rsplit('/', 2)[0]
-                key = (src_rev, src_prefix)
+                key = (src_repo, src_rev, src_prefix)
                 if key not in source_cache:
                     source_cache[key] = {
                         e.path: e
-                        for e in api.list_repo_tree(source_repo, repo_type='dataset', revision=src_rev, path_in_repo=src_prefix, recursive=True)
+                        for e in api.list_repo_tree(src_repo, repo_type='dataset', revision=src_rev, path_in_repo=src_prefix, recursive=True)
                         if hasattr(e, 'size')
                     }
                 src_item = source_cache[key].get(obj['source']['path'])
@@ -259,8 +260,10 @@ def publish_release(
     catalog_revision: str,
     catalog_path: str,
     catalog_sha256: str,
+    catalog_repo: str | None = None,
     trade_audit_revision: str,
     trade_audit_prefix: str,
+    trade_audit_repo: str | None = None,
     work_dir: Path,
     binary: Path,
     token: str,
@@ -269,6 +272,8 @@ def publish_release(
 
     work_dir.mkdir(parents=True, exist_ok=True)
     api = HfApi(token=token)
+    cat_repo = catalog_repo or source_repo
+    audit_repo = trade_audit_repo or source_repo
 
     # 1. Fetch pinned registry, catalog, and trade audit metadata
     reg_bytes = fetch_small(source_repo, registry_revision, registry_path)
@@ -276,11 +281,11 @@ def publish_release(
         raise ValueError('Pinned registry SHA-256 mismatch')
     registry = json.loads(reg_bytes)
 
-    cat_bytes = fetch_small(source_repo, catalog_revision, catalog_path)
+    cat_bytes = fetch_small(cat_repo, catalog_revision, catalog_path)
     if sha256_bytes(cat_bytes) != catalog_sha256:
         raise ValueError('Pinned ownership catalog SHA-256 mismatch')
 
-    trade_audit_bytes = fetch_small(source_repo, trade_audit_revision, trade_audit_prefix + '/trade-audit.json')
+    trade_audit_bytes = fetch_small(audit_repo, trade_audit_revision, trade_audit_prefix + '/trade-audit.json')
     trade_audit = json.loads(trade_audit_bytes)
     if not trade_audit.get('accepted'):
         raise ValueError('Pinned trade audit is not accepted')
@@ -288,8 +293,13 @@ def publish_release(
     # 2. Fetch small metadata for every part and verify through replay_release_plan.plan()
     metadata = {}
     small_by_part = {}
+    repo_heads = {}
     for idx, job in enumerate(registry['jobs'], 1):
         pid = part_id(job)
+        job_repo = job.get('repo') or registry['catalog']['repo']
+        if job_repo not in repo_heads:
+            repo_heads[job_repo] = registry_revision if job_repo == source_repo else api.repo_info(repo_id=job_repo, repo_type='dataset').sha
+        ev_rev = repo_heads[job_repo]
         prefix = job['prefix']
         rev = job['revision']
         parent_dir, leaf = prefix.rsplit('/', 1)
@@ -297,10 +307,10 @@ def publish_release(
             raise ValueError(f'Unexpected job prefix layout: {prefix}')
         ev_prefix = parent_dir + '/evidence-' + leaf[len('run-'):]
 
-        manifest_bytes = fetch_small(source_repo, rev, prefix + '/manifest.json')
-        config_bytes = fetch_small(source_repo, rev, prefix + '/config.toml')
-        job_bytes = fetch_small(source_repo, registry_revision, ev_prefix + '/job.json')
-        roundtrip_bytes = fetch_small(source_repo, registry_revision, ev_prefix + '/acceptance/public-roundtrip.json')
+        manifest_bytes = fetch_small(job_repo, rev, prefix + '/manifest.json')
+        config_bytes = fetch_small(job_repo, rev, prefix + '/config.toml')
+        job_bytes = fetch_small(job_repo, ev_rev, ev_prefix + '/job.json')
+        roundtrip_bytes = fetch_small(job_repo, ev_rev, ev_prefix + '/acceptance/public-roundtrip.json')
         manifest = json.loads(manifest_bytes)
         files = {
             'manifest.json': manifest_bytes,
@@ -312,7 +322,7 @@ def publish_release(
         for feed, reports in manifest['replay'].items():
             for rep in reports:
                 name = f'{feed}-{rep["segment"]:06d}-replay.json'
-                rep_bytes = fetch_small(source_repo, rev, prefix + '/' + name)
+                rep_bytes = fetch_small(job_repo, rev, prefix + '/' + name)
                 files[name] = rep_bytes
                 small_files[name] = rep_bytes
         metadata[pid] = files
@@ -402,7 +412,8 @@ def publish_release(
     }
     for job in dest_registry['jobs']:
         pid = part_id(job)
-        job['parent_publication'] = {'repo': source_repo, 'revision': job['revision'], 'prefix': job['prefix']}
+        job['parent_publication'] = {'repo': job.get('repo') or registry['catalog']['repo'], 'revision': job['revision'], 'prefix': job['prefix']}
+        job['repo'] = dest_repo
         job['part_id'] = pid
         job['revision'] = dest_part_revisions[pid]
         job['prefix'] = f'releases/{version}/parts/{pid}'
@@ -558,8 +569,10 @@ if __name__ == '__main__':
     parser.add_argument('--catalog-revision', required=True)
     parser.add_argument('--catalog-path', required=True)
     parser.add_argument('--catalog-sha256', required=True)
+    parser.add_argument('--catalog-repo')
     parser.add_argument('--trade-audit-revision', required=True)
     parser.add_argument('--trade-audit-prefix', required=True)
+    parser.add_argument('--trade-audit-repo')
     parser.add_argument('--work-dir', type=Path, required=True)
     parser.add_argument('--binary', type=Path, required=True)
     args = parser.parse_args()
@@ -576,8 +589,10 @@ if __name__ == '__main__':
         catalog_revision=args.catalog_revision,
         catalog_path=args.catalog_path,
         catalog_sha256=args.catalog_sha256,
+        catalog_repo=args.catalog_repo,
         trade_audit_revision=args.trade_audit_revision,
         trade_audit_prefix=args.trade_audit_prefix,
+        trade_audit_repo=args.trade_audit_repo,
         work_dir=args.work_dir,
         binary=args.binary,
         token=token,
