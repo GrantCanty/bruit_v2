@@ -256,6 +256,8 @@ struct MmAgent {
     pending_mk5: VecDeque<(i64, f64, f64)>,
     mk5_sum: f64,
     mk5_cnt: u64,
+    /// Per-15-minute block (pnl_bps, fills) for exact block-bootstrap p-values.
+    blk_15m: BTreeMap<i64, (f64, u64)>,
 }
 
 impl MmAgent {
@@ -291,6 +293,7 @@ impl MmAgent {
             pending_mk5: VecDeque::new(),
             mk5_sum: 0.0,
             mk5_cnt: 0,
+            blk_15m: BTreeMap::new(),
         }
     }
 
@@ -368,7 +371,10 @@ impl MmAgent {
             && self.inv != 0
             && pm > 0.0
         {
-            self.mtm_pnl_bps += (self.inv as f64) * 10_000.0 * (mid / pm).ln();
+            let dm = (self.inv as f64) * 10_000.0 * (mid / pm).ln();
+            self.mtm_pnl_bps += dm;
+            let bkey = now_ns / 900_000_000_000;
+            self.blk_15m.entry(bkey).or_insert((0.0, 0)).0 += dm;
         }
         self.last_mid = Some(mid);
         while let Some(&(due_ns, side, fpx)) = self.pending_mk5.front() {
@@ -392,23 +398,30 @@ impl MmAgent {
             self.cancels_lost_race += 1;
         }
         self.fills += 1;
-        if is_bid {
+        let bkey = now_ns / 900_000_000_000;
+        let edge = if is_bid {
             self.inv += 1;
             self.buy_fills += 1;
             self.bid_q = None;
             self.desired_bid = None;
-            self.mtm_pnl_bps += 10_000.0 * (cur_mid / fill_px).ln();
+            let e = 10_000.0 * (cur_mid / fill_px).ln();
             self.pending_mk5
                 .push_back((now_ns + 5_000_000_000, 1.0, fill_px));
+            e
         } else {
             self.inv -= 1;
             self.sell_fills += 1;
             self.ask_q = None;
             self.desired_ask = None;
-            self.mtm_pnl_bps += 10_000.0 * (fill_px / cur_mid).ln();
+            let e = 10_000.0 * (fill_px / cur_mid).ln();
             self.pending_mk5
                 .push_back((now_ns + 5_000_000_000, -1.0, fill_px));
-        }
+            e
+        };
+        self.mtm_pnl_bps += edge;
+        let ent = self.blk_15m.entry(bkey).or_insert((0.0, 0));
+        ent.0 += edge;
+        ent.1 += 1;
     }
 
     fn on_trade(&mut self, tr: &TradeTick, book: &BookSnap) {
@@ -585,6 +598,7 @@ impl MmAgent {
             cancels_won_race: self.cancels_won_race,
             cancels_lost_race: self.cancels_lost_race,
             cancel_win_rate: (win_rate * 1e4).round() / 1e4,
+            blk_15m: self.blk_15m.clone(),
         }
     }
 }
@@ -604,6 +618,7 @@ struct AgentSummary {
     cancels_won_race: u64,
     cancels_lost_race: u64,
     cancel_win_rate: f64,
+    blk_15m: BTreeMap<i64, (f64, u64)>,
 }
 
 /// Compact `multiscale-v3` causal state matching `l3_feature_grid.rs`.
