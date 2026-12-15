@@ -92,7 +92,7 @@ def ensure_repo_and_rust(work_root: Path) -> tuple[Path, Path, Path, Path]:
     subprocess.run(
         [str(cargo_bin), "build", "--locked", "--release", "--jobs", "4",
          "--manifest-path", manifest, "-p", "bruit-core",
-         "--example", "l3_checkpoints", "--example", "l3_feature_grid"],
+         "--example", "l3_checkpoints", "--example", "l3_feature_grid", "--example", "l3_fast_tools"],
         check=True,
     )
     return (

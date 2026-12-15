@@ -11,8 +11,9 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 
-from shard_io import is_zstd_path, open_shard
+from shard_io import find_fast_tools, is_zstd_path, open_shard
 
 STAMP = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z\Z')
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -47,6 +48,15 @@ def event_times(row, feed):
 def index_capture(path, feed, block_bytes=8 * 1024**2, max_record_bytes=16 * 1024**2):
     if feed not in ('level3', 'trades') or min(block_bytes, max_record_bytes) <= 0:
         raise ValueError('Invalid feed or size limit')
+    fast = find_fast_tools() if max_record_bytes == 16 * 1024**2 else None
+    if fast is not None:
+        proc = subprocess.run(
+            [str(fast), 'index', str(path), '--feed', feed, '--block-bytes', str(block_bytes)],
+            capture_output=True,
+        )
+        if proc.returncode != 0:
+            raise ValueError(proc.stderr.decode(errors='replace').strip() or 'l3_fast_tools index failed')
+        return json.loads(proc.stdout)
     digest = hashlib.sha256()
     blocks, generations = [], []
     offset = count = 0

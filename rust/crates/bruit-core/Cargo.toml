@@ -16,3 +16,4 @@ thiserror.workspace = true
 [dev-dependencies]
 hdrhistogram.workspace = true
 ruzstd = "0.7"
+sha2.workspace = true

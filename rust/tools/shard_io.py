@@ -6,6 +6,7 @@ Supports Python 3.14+ stdlib `compression.zstd` and the `zstandard` package
 from contextlib import contextmanager
 import hashlib
 import io
+import os
 from pathlib import Path
 
 try:
@@ -26,6 +27,21 @@ def uncompressed_bytes(entry):
 
 def is_zstd_path(path):
     return str(path).endswith('.zst')
+
+
+def find_fast_tools():
+    """Return path to compiled Rust `l3_fast_tools` binary if available, else None."""
+    override = os.environ.get('BRUIT_FAST_TOOLS')
+    if override == '0' or override == 'disabled':
+        return None
+    candidates = []
+    if override:
+        candidates.append(Path(override))
+    candidates.append(Path(__file__).resolve().parents[1] / 'target/release/examples/l3_fast_tools')
+    for path in candidates:
+        if path.is_file() and os.access(path, os.X_OK):
+            return path
+    return None
 
 
 def raw_feed_path(run_dir, feed):

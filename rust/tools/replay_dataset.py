@@ -14,7 +14,7 @@ import subprocess
 import tomllib
 
 from replay_catalog import event_times, index_capture, timestamp_ns
-from shard_io import compress_file_zstd, open_shard, raw_feed_path, uncompressed_bytes
+from shard_io import compress_file_zstd, find_fast_tools, open_shard, raw_feed_path, uncompressed_bytes
 from stitch_l3 import TradeDeduplicator, remap_generation, sha256, value_span
 
 MAX_RECORD = 16 * 1024**2
@@ -31,6 +31,34 @@ def rows(path, start=0, end=None):
                 raise ValueError('Oversized or unterminated record')
             yield offset, line, json.loads(line, parse_float=str)
             offset += len(line)
+
+
+def _scan_meta_fast(fast, path, feed, start=0, end=None):
+    cmd = [str(fast), 'scan-meta', str(path), '--feed', feed, '--start-byte', str(start)]
+    if end is not None:
+        cmd += ['--end-byte', str(end)]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for raw_meta in proc.stdout:
+            parts = raw_meta.rstrip(b'\n').split(b'\t')
+            offset = int(parts[0])
+            length = int(parts[1])
+            kind = parts[2].decode()
+            received_ms = int(parts[4])
+            times_field = parts[7]
+            times = []
+            if times_field:
+                for item in times_field.split(b','):
+                    sym_b, ts_b = item.split(b'=', 1)
+                    times.append((sym_b.decode(), int(ts_b)))
+            yield offset, length, kind, received_ms, times
+    finally:
+        proc.stdout.close()
+        stderr = proc.stderr.read().decode(errors='replace').strip()
+        proc.stderr.close()
+        rc = proc.wait()
+        if rc != 0:
+            raise ValueError(stderr or 'l3_fast_tools scan-meta failed')
 
 
 def filter_trades(line, low, high):
@@ -90,6 +118,7 @@ class Shards:
         self.handle = None
         self.entry = None
         self.digest = None
+        self._pending_meta = None
 
     def close(self):
         if self.reader is not None:
@@ -116,6 +145,8 @@ class Shards:
                 self.entry['sha256'] = self.digest.hexdigest()
 
     def write(self, line, segment, feed):
+        meta = self._pending_meta
+        self._pending_meta = None
         if self.handle is not None and (self.entry['bytes'] + len(line) > self.target_bytes
                                        or self.entry['segment'] != segment):
             self.close()
@@ -149,9 +180,13 @@ class Shards:
         self.digest.update(line)
         self.entry['bytes'] += len(line)
         self.entry['records'] += 1
-        row = json.loads(line, parse_float=str)
-        for prefix, values in [('exchange', [v for _, v in event_times(row, feed)]),
-                               ('receipt', [row['received_ms']])]:
+        if meta is not None:
+            received_ms, times = meta
+        else:
+            row = json.loads(line, parse_float=str)
+            received_ms = row['received_ms']
+            times = [v for _, v in event_times(row, feed)]
+        for prefix, values in [('exchange', times), ('receipt', [received_ms])]:
             suffix = 'ns' if prefix == 'exchange' else 'ms'
             for value in values:
                 for which, op in [('min', min), ('max', max)]:
@@ -364,18 +399,26 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
             for source_id, source in enumerate(manifest['sources']):
                 catalog = source['catalogs'][feed]
                 low, high = source.get('selection_start_ns',source['ready_ns']), source['end_exclusive_ns']
+                fast = find_fast_tools() if feed == 'level3' else None
                 for generation in catalog['generations']:
                     last_byte = None
                     first_active = None
-                    for offset, line, row in rows(catalog['source'], generation['start_byte'], generation['end_byte']):
-                        message = row.get('message', {})
-                        if feed == 'trades' and message.get('type') != 'update':
-                            continue
-                        times = event_times(row, feed)
-                        eligible = [t for _, t in times if t >= low and (high is None or t < high)]
-                        if eligible:
-                            first_active = min(eligible) if first_active is None else min(first_active, min(eligible))
-                            last_byte = offset + len(line)
+                    if fast is not None:
+                        for offset, length, _, _, times in _scan_meta_fast(fast, catalog['source'], feed, generation['start_byte'], generation['end_byte']):
+                            eligible = [t for _, t in times if t >= low and (high is None or t < high)]
+                            if eligible:
+                                first_active = min(eligible) if first_active is None else min(first_active, min(eligible))
+                                last_byte = offset + length
+                    else:
+                        for offset, line, row in rows(catalog['source'], generation['start_byte'], generation['end_byte']):
+                            message = row.get('message', {})
+                            if feed == 'trades' and message.get('type') != 'update':
+                                continue
+                            times = event_times(row, feed)
+                            eligible = [t for _, t in times if t >= low and (high is None or t < high)]
+                            if eligible:
+                                first_active = min(eligible) if first_active is None else min(first_active, min(eligible))
+                                last_byte = offset + len(line)
                     if last_byte is None:
                         continue
                     if feed == 'level3':
@@ -393,19 +436,33 @@ def build(runs, output, binary, shard_bytes=64*1024**2,
                         'synthetic_disconnect': True}
                     manifest['segments'].append(segment)
                     last_ms = generation['connected_ms']
-                    for _, line, row in rows(catalog['source'], generation['start_byte'], last_byte):
-                        if row['kind'] == 'disconnected':
-                            continue
-                        if feed == 'trades' and row['kind'] == 'message':
-                            line = filter_trades(line, low, high)
-                            if line is None:
+                    if fast is not None:
+                        with open_shard(catalog['source'], start_byte=generation['start_byte']) as raw_src:
+                            for _, length, kind, recv_ms, times in _scan_meta_fast(fast, catalog['source'], feed, generation['start_byte'], last_byte):
+                                line = raw_src.read(length)
+                                if len(line) != length:
+                                    raise ValueError('Unexpected EOF while reading fast-scanned L3 record')
+                                if kind == 'disconnected':
+                                    continue
+                                line = remap_generation(line, generation_id)
+                                writer._pending_meta = (recv_ms, [t for _, t in times])
+                                writer.write(line, segment_id, feed)
+                                last_ms = recv_ms
+                    else:
+                        for _, line, row in rows(catalog['source'], generation['start_byte'], last_byte):
+                            if row['kind'] == 'disconnected':
                                 continue
-                            line = dedup.filter(line, generation_id)
-                            if line is None:
-                                continue
-                        line = remap_generation(line, generation_id)
-                        writer.write(line, segment_id, feed)
-                        last_ms = row['received_ms']
+                            if feed == 'trades' and row['kind'] == 'message':
+                                line = filter_trades(line, low, high)
+                                if line is None:
+                                    continue
+                                line = dedup.filter(line, generation_id)
+                                if line is None:
+                                    continue
+                            line = remap_generation(line, generation_id)
+                            writer.write(line, segment_id, feed)
+                            last_ms = row['received_ms']
+                    writer._pending_meta = (last_ms, [])
                     writer.write((json.dumps({'kind': 'disconnected', 'generation': generation_id,
                                               'received_ms': last_ms})+'\n').encode(), segment_id, feed)
                     if dedup is not None:
