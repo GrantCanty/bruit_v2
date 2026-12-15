@@ -176,8 +176,7 @@ def attach(root, binary, interval_records=100_000, max_checkpoint_bytes=128*1024
                         raise ValueError('Inconsistent checkpoint group')
                 index, offset = resume_location(entries, position)
                 if offset:
-                    with (root/entries[index]['path']).open('rb') as source:
-                        source.seek(offset-1)
+                    with open_shard(root/entries[index]['path'], start_byte=offset-1) as source:
                         if source.read(1) != b'\n':
                             raise ValueError('Checkpoint position is not a record boundary')
                 name = f'checkpoints/{segment_id:06d}/{len(points):06d}.jsonl'
