@@ -19,10 +19,10 @@ const DEFAULT_BLOCK_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]
 struct MetaEvent<'a> {
-    #[serde(borrow)]
-    symbol: Cow<'a, str>,
-    #[serde(borrow)]
-    timestamp: Cow<'a, str>,
+    #[serde(borrow, default)]
+    symbol: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    timestamp: Option<Cow<'a, str>>,
 }
 
 #[derive(Deserialize)]
@@ -335,9 +335,16 @@ fn cmd_index(path: &Path, feed: &str, block_bytes: u64) -> Result<(), String> {
             let is_snapshot = feed == "level3" && msg.msg_type.as_deref() == Some("snapshot");
             let track_support = feed == "level3" || msg.msg_type.as_deref() == Some("update");
             for ev in data {
-                let ts = parse_utc_rfc3339_ns(&ev.timestamp)?;
+                let sym = ev
+                    .symbol
+                    .as_deref()
+                    .ok_or_else(|| "Missing symbol in market event".to_string())?;
+                let ts_str = ev
+                    .timestamp
+                    .as_deref()
+                    .ok_or_else(|| "Missing timestamp in market event".to_string())?;
+                let ts = parse_utc_rfc3339_ns(ts_str)?;
                 if track_support {
-                    let sym = ev.symbol.as_ref();
                     let entry = active
                         .symbol_exchange_bounds
                         .entry(sym.to_string())
@@ -357,7 +364,7 @@ fn cmd_index(path: &Path, feed: &str, block_bytes: u64) -> Result<(), String> {
                 if is_snapshot {
                     active
                         .snapshots
-                        .entry(ev.symbol.to_string())
+                        .entry(sym.to_string())
                         .or_default()
                         .push(SnapshotRef {
                             byte: offset,
@@ -467,10 +474,18 @@ fn cmd_audit_l3(low: i64, high: Option<i64>, paths: &[String]) -> Result<(), Str
                     return Err("Native L3 schema requires one symbol per envelope".to_string());
                 }
                 let ev = &data[0];
-                let ts = parse_utc_rfc3339_ns(&ev.timestamp)?;
+                let sym = ev
+                    .symbol
+                    .as_deref()
+                    .ok_or_else(|| "Missing symbol in level3 event".to_string())?;
+                let ts_str = ev
+                    .timestamp
+                    .as_deref()
+                    .ok_or_else(|| "Missing timestamp in level3 event".to_string())?;
+                let ts = parse_utc_rfc3339_ns(ts_str)?;
                 if ts >= low && high.is_none_or(|h| ts < h) {
                     hash_normalized_generation(&line, &mut hasher)?;
-                    *counts.entry(ev.symbol.to_string()).or_insert(0) += 1;
+                    *counts.entry(sym.to_string()).or_insert(0) += 1;
                 }
             }
         }
@@ -533,11 +548,19 @@ fn cmd_scan_meta(
             && let Some(data) = env.message.as_ref().and_then(|m| m.data.as_ref())
         {
             for (idx, ev) in data.iter().enumerate() {
-                let ts = parse_utc_rfc3339_ns(&ev.timestamp)?;
+                let sym = ev
+                    .symbol
+                    .as_deref()
+                    .ok_or_else(|| "Missing symbol in market event".to_string())?;
+                let ts_str = ev
+                    .timestamp
+                    .as_deref()
+                    .ok_or_else(|| "Missing timestamp in market event".to_string())?;
+                let ts = parse_utc_rfc3339_ns(ts_str)?;
                 if idx > 0 {
                     out.write_all(b",").map_err(|e| e.to_string())?;
                 }
-                write!(out, "{}={ts}", ev.symbol).map_err(|e| e.to_string())?;
+                write!(out, "{sym}={ts}").map_err(|e| e.to_string())?;
             }
         }
         out.write_all(b"\n").map_err(|e| e.to_string())?;
