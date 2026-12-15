@@ -111,7 +111,7 @@ def expand(parent_registry_bytes,new_catalog_bytes):
     return result
 
 
-def add(registry,report_bytes,manifest_bytes,*,revision,prefix,roundtrip_sha256):
+def add(registry,report_bytes,manifest_bytes,*,revision,prefix,roundtrip_sha256,repo=None):
     """Caller has verified public publication and range evidence, not just upload."""
     _revision(revision);safe_path(prefix);_hash(roundtrip_sha256)
     if not prefix.startswith('derived/replay/'):raise ValueError('Derived replay job prefix required')
@@ -164,6 +164,8 @@ def add(registry,report_bytes,manifest_bytes,*,revision,prefix,roundtrip_sha256)
         report_sha256=hashlib.sha256(report_bytes).hexdigest(),manifest_sha256=report['manifest_sha256'],
         roundtrip_sha256=roundtrip_sha256,observation_support=support,
         boundaries=manifest['boundaries'],unavailable_intervals=manifest['unavailable_intervals'])
+    if repo is not None:
+        entry['repo']=repo
     for old in result['jobs']:
         if old['id']==identity:
             if old!=entry:raise ValueError('Immutable job identity already registered differently')

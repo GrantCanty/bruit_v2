@@ -25,8 +25,9 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-RAW_REPO = "cheoso/kraken_trading"
-REPLAY_REPO = "cheoso/kraken-replay"
+RAW_REPO = "cheoso/kraken_trading"          # Read-only raw captures (runs/)
+REPLAY_REPO = "cheoso/kraken-replay"          # Public processed replay parts & releases
+FEATURES_REPO = "cheoso/private-kraken-replay"  # Private feature-engineered Parquet datasets
 GITHUB_REPO = "https://github.com/GrantCanty/bruit_v2.git"
 TOKEN_FILE = Path("/kaggle/input/datasets/grant1282/bruit-data/data.json")
 WORK_ROOT = Path("/kaggle/working/bruit-daily-sync")
@@ -102,34 +103,37 @@ def ensure_repo_and_rust(work_root: Path) -> tuple[Path, Path, Path, Path]:
     )
 
 
-def find_latest_registry(api) -> tuple[str, str, str, dict]:
-    """Locate the latest accepted archive registry in cheoso/kraken_trading."""
-    head = api.repo_info(RAW_REPO, repo_type="dataset").sha
-    tree = list(
-        api.list_repo_tree(
-            RAW_REPO, path_in_repo="derived/replay/v2", repo_type="dataset",
-            revision=head, recursive=True,
+def find_latest_registry(api) -> tuple[str, str, str, str, dict]:
+    """Locate the latest accepted archive registry (preferring REPLAY_REPO, falling back to RAW_REPO)."""
+    for repo in (REPLAY_REPO, RAW_REPO):
+        head = api.repo_info(repo, repo_type="dataset").sha
+        try:
+            tree = list(
+                api.list_repo_tree(
+                    repo, path_in_repo="derived/replay/v2", repo_type="dataset",
+                    revision=head, recursive=True,
+                )
+            )
+        except Exception:
+            continue
+        reg_paths = sorted(
+            f.path for f in tree
+            if getattr(f, "size", None) is not None
+            and f.path.endswith("/archive-registry-current.json")
+            and ("/registry-final/" in f.path or "/registry-step-" in f.path)
         )
-    )
-    reg_paths = sorted(
-        f.path for f in tree
-        if getattr(f, "size", None) is not None
-        and f.path.endswith("/archive-registry-current.json")
-        and ("/registry-final/" in f.path or "/registry-step-" in f.path)
-    )
-    if not reg_paths:
-        raise RuntimeError("No existing archive registry found in cheoso/kraken_trading")
-
-    # Pick the registry with the highest number of converted jobs (preferring complete ones)
-    best = None
-    for p in reversed(reg_paths[-12:]):
-        raw = fetch_bytes(f"https://huggingface.co/datasets/{RAW_REPO}/resolve/{head}/{p}")
-        reg = json.loads(raw)
-        score = (len(reg.get("jobs", [])), int(bool(reg.get("all_owned_intervals_converted"))))
-        if best is None or score > best[0]:
-            best = (score, head, p, hashlib.sha256(raw).hexdigest(), reg)
-    _, rev, path, sha_hex, reg = best
-    return rev, path, sha_hex, reg
+        if not reg_paths:
+            continue
+        best = None
+        for p in reversed(reg_paths[-12:]):
+            raw = fetch_bytes(f"https://huggingface.co/datasets/{repo}/resolve/{head}/{p}")
+            reg = json.loads(raw)
+            score = (len(reg.get("jobs", [])), int(bool(reg.get("all_owned_intervals_converted"))))
+            if best is None or score > best[0]:
+                best = (score, repo, head, p, hashlib.sha256(raw).hexdigest(), reg)
+        _, found_repo, rev, path, sha_hex, reg = best
+        return found_repo, rev, path, sha_hex, reg
+    raise RuntimeError("No existing archive registry found in REPLAY_REPO or RAW_REPO")
 
 
 def list_completed_raw_runs(api, head_rev: str) -> list[str]:
@@ -388,7 +392,7 @@ def extract_new_features(
 
     if ops:
         api.create_commit(
-            repo_id=REPLAY_REPO,
+            repo_id=FEATURES_REPO,
             repo_type="dataset",
             operations=ops,
             commit_message=f"Add multiscale-v3 Parquet features for parts {new_part_indices} ({release_version})",
@@ -406,7 +410,7 @@ def main() -> None:
 
     # 1. Diff completed raw runs against latest accepted registry
     head_rev = api.repo_info(RAW_REPO, repo_type="dataset").sha
-    reg_rev, reg_path, reg_sha, reg = find_latest_registry(api)
+    reg_repo, reg_rev, reg_path, reg_sha, reg = find_latest_registry(api)
     converted_runs = {j["run"] for j in reg["jobs"]}
     completed_runs = list_completed_raw_runs(api, head_rev)
 
@@ -442,24 +446,31 @@ def main() -> None:
     old_sources = list(old_cat["sources"])
     existing_in_cat = {s["run"] for s in old_sources}
 
-    # Fetch existing configs for catalog completeness
-    # Locate the parent catalog prefix by finding its catalog.json in derived/replay/v1
-    parent_cat_rev = reg_rev
-    cat_tree = list(api.list_repo_tree(RAW_REPO, path_in_repo="derived/replay/v1", repo_type="dataset", revision=parent_cat_rev))
+    # Fetch existing configs for catalog completeness (search REPLAY_REPO first, then RAW_REPO)
+    parent_cat_repo = None
+    parent_cat_rev = None
     parent_cat_prefix = None
-    for item in reversed(sorted(cat_tree, key=lambda x: x.path)):
+    for cand_repo in (REPLAY_REPO, RAW_REPO):
+        cand_rev = api.repo_info(cand_repo, repo_type="dataset").sha
         try:
-            cb = fetch_bytes(f"https://huggingface.co/datasets/{RAW_REPO}/resolve/{parent_cat_rev}/{item.path}/catalog.json")
-            if hashlib.sha256(cb).hexdigest() == reg["catalog_sha256"]:
-                parent_cat_prefix = item.path
-                break
+            cat_tree = list(api.list_repo_tree(cand_repo, path_in_repo="derived/replay/v1", repo_type="dataset", revision=cand_rev))
         except Exception:
             continue
+        for item in reversed(sorted(cat_tree, key=lambda x: x.path)):
+            try:
+                cb = fetch_bytes(f"https://huggingface.co/datasets/{cand_repo}/resolve/{cand_rev}/{item.path}/catalog.json")
+                if hashlib.sha256(cb).hexdigest() == reg["catalog_sha256"]:
+                    parent_cat_repo, parent_cat_rev, parent_cat_prefix = cand_repo, cand_rev, item.path
+                    break
+            except Exception:
+                continue
+        if parent_cat_prefix is not None:
+            break
     if parent_cat_prefix is None:
         raise RuntimeError("Could not locate parent ownership catalog prefix for config carry-forward")
 
     for src in old_sources:
-        cfg_b = fetch_bytes(f"https://huggingface.co/datasets/{RAW_REPO}/resolve/{parent_cat_rev}/{parent_cat_prefix}/{src['config_path']}")
+        cfg_b = fetch_bytes(f"https://huggingface.co/datasets/{parent_cat_repo}/resolve/{parent_cat_rev}/{parent_cat_prefix}/{src['config_path']}")
         dst = cat_out / src["config_path"]
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(cfg_b)
@@ -486,7 +497,7 @@ def main() -> None:
     (cat_out / "catalog.json").write_bytes(new_cat_bytes)
     create(new_cat_bytes)
 
-    parent_reg_bytes = fetch_bytes(f"https://huggingface.co/datasets/{RAW_REPO}/resolve/{reg_rev}/{reg_path}")
+    parent_reg_bytes = fetch_bytes(f"https://huggingface.co/datasets/{reg_repo}/resolve/{reg_rev}/{reg_path}")
     expand(parent_reg_bytes, new_cat_bytes)
 
     cat_prefix = f"derived/replay/v1/archive-ownership-catalog-{stamp}"
@@ -494,12 +505,12 @@ def main() -> None:
     for cfg_f in sorted(cat_out.glob("*/config.toml")):
         ops.append(CommitOperationAdd(path_in_repo=f"{cat_prefix}/{cfg_f.relative_to(cat_out)}", path_or_fileobj=str(cfg_f)))
     cat_commit = api.create_commit(
-        repo_id=RAW_REPO, repo_type="dataset", operations=ops,
+        repo_id=REPLAY_REPO, repo_type="dataset", operations=ops,
         commit_message=f"Publish {len(all_sources)}-run CRC-validated ownership catalog ({stamp})",
     )
-    print(json.dumps({"phase": "catalog_published", "rev": cat_commit.oid, "sha256": new_cat_sha}), flush=True)
+    print(json.dumps({"phase": "catalog_published", "repo": REPLAY_REPO, "rev": cat_commit.oid, "sha256": new_cat_sha}), flush=True)
 
-    # 4. Run archive_batch.py on runs_to_convert
+    # 4. Run archive_batch.py on runs_to_convert (writing directly to REPLAY_REPO!)
     batch_prefix = f"derived/replay/v2/archive-{stamp}"
     batch_work = WORK_ROOT / f"batch-{stamp}"
     batch_cmd = [
@@ -509,9 +520,12 @@ def main() -> None:
         "--binary", str(bruit_bin),
         "--exporter", str(exporter_bin),
         "--prefix", batch_prefix,
+        "--dest-repo", REPLAY_REPO,
+        "--catalog-repo", REPLAY_REPO,
         "--catalog-revision", cat_commit.oid,
         "--catalog-prefix", cat_prefix,
         "--catalog-sha256", new_cat_sha,
+        "--parent-registry-repo", reg_repo,
         "--parent-registry-revision", reg_rev,
         "--parent-registry-path", reg_path,
         "--parent-registry-sha256", reg_sha,
@@ -528,36 +542,34 @@ def main() -> None:
     final_reg_path = batch_work / "archive-registry-current.json"
     final_reg = json.loads(final_reg_path.read_text())
     final_reg_sha = hashlib.sha256(final_reg_path.read_bytes()).hexdigest()
-    final_head = api.repo_info(RAW_REPO, repo_type="dataset").sha
-    audit_out = WORK_ROOT / f"trade-audit-{stamp}.json"
+    final_head = api.repo_info(REPLAY_REPO, repo_type="dataset").sha
+    audit_out = WORK_ROOT / f"trade-audit-{stamp}"
     subprocess.run(
         [
             sys.executable, str(source / "rust/tools/audit_archive_trades.py"),
-            "--registry-revision", final_head,
-            "--registry-path", f"{batch_prefix}/registry-final/archive-registry-current.json",
-            "--registry-sha256", final_reg_sha,
+            "--registry", str(final_reg_path),
             "--output", str(audit_out),
         ],
         check=True, env=env,
     )
-    audit_data = json.loads(audit_out.read_text())
+    audit_data = json.loads((audit_out / "trade-audit.json").read_text())
     if not audit_data.get("accepted"):
         raise RuntimeError(f"Global trade audit failed: {audit_data}")
-    print(json.dumps({"phase": "trade_audit_passed", "unique_trades": audit_data.get("unique_trades")}), flush=True)
+    print(json.dumps({"phase": "trade_audit_passed", "unique_trades": audit_data.get("trades")}), flush=True)
 
-    # 6. Publish consumer release to cheoso/kraken-replay (server-side copy!)
+    # 6. Publish consumer release inside REPLAY_REPO (same repo, zero raw-repo copy!)
     version = f"v1-{utc_date()}"
     pub_cmd = [
         sys.executable, str(source / "rust/tools/publish_replay_release.py"),
+        "--source-repo", REPLAY_REPO,
         "--registry-revision", final_head,
         "--registry-path", f"{batch_prefix}/registry-final/archive-registry-current.json",
         "--registry-sha256", final_reg_sha,
         "--destination", REPLAY_REPO,
         "--version", version,
-        "--allow-partial" if LEAVE_TAIL_BUFFER else "--strict-complete",
     ]
-    # Note: remove --strict-complete if not supported; publish_replay_release defaults to strict complete
-    pub_cmd = [c for c in pub_cmd if c != "--strict-complete"]
+    if LEAVE_TAIL_BUFFER:
+        pub_cmd.append("--allow-partial")
     subprocess.run(pub_cmd, check=True, env=env)
     replay_head = api.repo_info(REPLAY_REPO, repo_type="dataset").sha
 

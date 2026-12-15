@@ -86,9 +86,9 @@ class Budget:
         self.value['publication_payload_bytes']+=count;self.persist()
 
 
-def url(revision, path):
+def url(revision, path, repo=REPO):
     if not re.fullmatch('[0-9a-f]{40}',revision):raise ValueError('Pinned HF revision required')
-    return f'https://huggingface.co/datasets/{REPO}/resolve/{revision}/{safe_path(path)}'
+    return f'https://huggingface.co/datasets/{repo}/resolve/{revision}/{safe_path(path)}'
 
 
 def small_read(address, maximum, budget, opener=urllib.request.urlopen):

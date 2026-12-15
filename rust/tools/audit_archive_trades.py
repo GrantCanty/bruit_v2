@@ -53,7 +53,7 @@ def audit(registry,root,budget,*,max_trades=2_000_000,max_seconds=900):
                 low=job['ownership']['start_ns'];high=max(b for a,b in support)
                 if job['ownership']['end_ns'] is not None:high=min(high,job['ownership']['end_ns'])
                 if low>=high:continue
-                cache=fetch_range(registry['catalog']['repo'],job['revision'],job['prefix'],root/'cache',
+                cache=fetch_range(job.get('repo') or registry['catalog']['repo'],job['revision'],job['prefix'],root/'cache',
                     utc(low),utc(high),'trades',symbol,max_cache_bytes=512*1024**2,
                     reserve_bytes=budget.limits.reserve_bytes,read_remote=guarded_read)
                 if hashlib.sha256((cache/'manifest.json').read_bytes()).hexdigest()!=job['manifest_sha256']:

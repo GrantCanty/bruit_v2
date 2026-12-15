@@ -59,7 +59,7 @@ def checked_items(expected,actual,receipt):
     receipt.update(records=count,input_sha256=digest.hexdigest())
 
 
-def accept(job,catalog_path,binary,budget,api,prefix,*,registry=None):
+def accept(job,catalog_path,binary,budget,api,prefix,*,registry=None,dest_repo='cheoso/kraken_trading'):
     job=Path(job);report=json.loads((job/'job.json').read_text())
     if not report.get('accepted') or report['status']!='completed':raise ValueError('Complete unpublished job required')
     dataset=job/report['dataset_path'];manifest=json.loads((dataset/'manifest.json').read_text())
@@ -82,10 +82,10 @@ def accept(job,catalog_path,binary,budget,api,prefix,*,registry=None):
     names=['manifest.json','config.toml']+[e['path'] for e in manifest['shards']+manifest['checkpoints']]
     names += [f'{s["feed"]}-{i:06d}-replay.json' for i,s in enumerate(manifest['segments'])]
     budget.reserve_publication(sum((dataset/name).stat().st_size for name in names))
-    publication=publish(dataset,'cheoso/kraken_trading',prefix,api)
+    publication=publish(dataset,dest_repo,prefix,api)
     save(evidence/'publication.json',publication)
     # Verify server-reported immutable object identity/size for every data object.
-    remote={entry.path:entry for entry in api.list_repo_tree('cheoso/kraken_trading',repo_type='dataset',
+    remote={entry.path:entry for entry in api.list_repo_tree(dest_repo,repo_type='dataset',
             revision=publication['revision'],path_in_repo=prefix,recursive=True) if hasattr(entry,'size')}
     expected_objects={e['path']:e for e in manifest['shards']+manifest['checkpoints']}
     for relative in names:
@@ -115,7 +115,7 @@ def accept(job,catalog_path,binary,budget,api,prefix,*,registry=None):
         for feed in ('level3','trades'):
             for symbol in manifest['signature']['symbols']:
                 a,b=utc(start),utc(end)
-                cache=fetch_range('cheoso/kraken_trading',publication['revision'],prefix,
+                cache=fetch_range(dest_repo,publication['revision'],prefix,
                     budget.root/'public-cache',a,b,feed,symbol,max_cache_bytes=512*1024**2,
                     reserve_bytes=budget.limits.reserve_bytes,read_remote=budget.read_remote)
                 if sha256(cache/'manifest.json')!=report['manifest_sha256']:raise ValueError('Public manifest hash mismatch')
@@ -132,7 +132,8 @@ def accept(job,catalog_path,binary,budget,api,prefix,*,registry=None):
     roundtrip['accepted']=True;save(evidence/'public-roundtrip.json',roundtrip)
     registry=create(Path(catalog_path).read_bytes()) if registry is None else registry
     registry=add(registry,(job/'job.json').read_bytes(),(dataset/'manifest.json').read_bytes(),
-        revision=publication['revision'],prefix=prefix,roundtrip_sha256=sha256(evidence/'public-roundtrip.json'))
+        revision=publication['revision'],prefix=prefix,roundtrip_sha256=sha256(evidence/'public-roundtrip.json'),
+        repo=dest_repo if dest_repo!='cheoso/kraken_trading' else None)
     save(evidence/'archive-registry.json',registry)
     report.update(publication=publication,independent_audit_sha256=sha256(evidence/'independent-audit.json'),
         public_roundtrip_sha256=sha256(evidence/'public-roundtrip.json'),publication_accepted=True,storage=budget.check())
@@ -148,6 +149,7 @@ if __name__=='__main__':
     for name in ('working-root','budget-state','job','catalog','binary'):
         parser.add_argument('--'+name,type=Path,required=True)
     parser.add_argument('--prefix',required=True)
+    parser.add_argument('--dest-repo',default='cheoso/kraken-replay')
     parser.add_argument('--registry',type=Path,required=True)
     parser.add_argument('--publication-gib',type=int,default=18)
     args=parser.parse_args()
@@ -156,7 +158,7 @@ if __name__=='__main__':
     prior=json.loads(args.registry.read_text()) if args.registry.exists() else None
     budget=Budget(args.working_root,args.budget_state,Limits(publication_bytes=args.publication_gib*1024**3))
     report,registry=accept(args.job,args.catalog,args.binary,budget,
-        serial_api(os.environ['HF_TOKEN'],budget),args.prefix,registry=prior)
+        serial_api(os.environ['HF_TOKEN'],budget),args.prefix,registry=prior,dest_repo=args.dest_repo)
     save(args.registry,registry)
     print(json.dumps(dict(publication_accepted=report['publication_accepted'],
         publication=report['publication'],registry_jobs=len(registry['jobs']))),flush=True)
