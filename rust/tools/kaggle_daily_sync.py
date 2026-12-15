@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
-"""Unattended daily Kaggle sync: diff cheoso/kraken_trading vs cheoso/kraken-replay,
-convert new completed runs with full CRC + trade-uniqueness gates, publish a new
-consumer release to cheoso/kraken-replay, and extract multiscale-v3 Parquet features
-for both BTC/USD and ETH/USD.
+"""Unattended daily Kaggle sync (flat layout, 3-repo architecture):
+
+  1. Reads raw captures (read-only) from `cheoso/kraken_trading/runs/`.
+  2. Diffs completed raw runs against top-level `cheoso/kraken-replay/catalog.json`.
+  3. Converts new runs to `.jsonl.zst` with native Rust CRC32 verification,
+     checkpoints, and independent wire audit (accelerated by `l3_fast_tools`),
+     publishing directly to `cheoso/kraken-replay/parts/<part_id>/`.
+  4. Runs global cross-part trade-ID uniqueness audit, updates top-level
+     `catalog.json` + `validation-summary.json`, and creates a lightweight Git tag.
+  5. Extracts `multiscale-v3` 100ms Parquet features (BTC/USD & ETH/USD) for the
+     newly added parts and pushes them to `cheoso/private-kraken-replay/features/multiscale-v3/`.
 
 Usage on Kaggle (Scheduled Notebook):
   1. Attach private dataset `grant1282/bruit-data` containing `data.json` with `HF_TOKEN`.
-  2. Enable Internet on the notebook (CPU hardware is sufficient; ~1.5-2 hrs/day for ~4 runs).
+  2. Enable Internet on the notebook (CPU hardware is sufficient).
   3. Paste this file into a single code cell (or run `python3 kaggle_daily_sync.py`).
   4. Schedule daily in Kaggle Notebook settings.
 """
 import concurrent.futures
+import copy
 import datetime as dt
 import hashlib
 import json
@@ -25,9 +33,9 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-RAW_REPO = "cheoso/kraken_trading"          # Read-only raw captures (runs/)
-REPLAY_REPO = "cheoso/kraken-replay"          # Public processed replay parts & releases
-FEATURES_REPO = "cheoso/private-kraken-replay"  # Private feature-engineered Parquet datasets
+RAW_REPO = "cheoso/kraken_trading"             # Read-only raw captures (runs/)
+REPLAY_REPO = "cheoso/kraken-replay"           # Public flat processed .jsonl.zst parts & catalog.json
+FEATURES_REPO = "cheoso/private-kraken-replay" # Private feature-engineered Parquet datasets
 GITHUB_REPO = "https://github.com/GrantCanty/bruit_v2.git"
 TOKEN_FILE = Path("/kaggle/input/datasets/grant1282/bruit-data/data.json")
 WORK_ROOT = Path("/kaggle/working/bruit-daily-sync")
@@ -35,14 +43,11 @@ SYMBOLS = ("BTC/USD", "ETH/USD")
 
 # Leave the newest 1 completed run as a 6-hour lookahead buffer so every converted
 # run already has a fixed `end_ns = next_run.ready_ns` and is NEVER re-converted.
-# Set to False if you always want to convert through the latest run (re-converting
-# the previous tail run once when the next run arrives).
 LEAVE_TAIL_BUFFER = True
 
 # Resource / safety budgets
 MAX_RUNS_PER_DAY = 8
 PUBLICATION_GIB = 60
-BATCH_MAX_SECONDS = 28800  # 8 hours (well inside Kaggle's 12-hour CPU cap)
 
 
 def utc_stamp() -> str:
@@ -53,14 +58,18 @@ def utc_date() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d")
 
 
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def fetch_bytes(url: str, timeout: int = 60, headers: dict | None = None) -> bytes:
     req = urllib.request.Request(url, headers=headers or {})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
 
 
-def ensure_repo_and_rust(work_root: Path) -> tuple[Path, Path, Path, Path]:
-    """Clone/pull bruit_v2 and compile release Rust binaries."""
+def ensure_repo_and_rust(work_root: Path) -> tuple[Path, Path, Path, Path, Path]:
+    """Clone/pull bruit_v2 (non-interactive) and compile release Rust binaries."""
     source = work_root / "source"
     cargo_home = work_root / "cargo-home"
     rustup_home = work_root / "rustup-home"
@@ -68,19 +77,24 @@ def ensure_repo_and_rust(work_root: Path) -> tuple[Path, Path, Path, Path]:
     os.environ["RUSTUP_HOME"] = str(rustup_home)
     os.environ["PATH"] = str(cargo_home / "bin") + ":" + os.environ.get("PATH", "")
 
+    git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     if not source.exists():
-        subprocess.run(["git", "clone", "--depth", "1", GITHUB_REPO, str(source)], check=True)
+        subprocess.run(
+            ["git", "clone", "--depth", "1", GITHUB_REPO, str(source)],
+            check=True, timeout=120, env=git_env,
+        )
     else:
-        subprocess.run(["git", "-C", str(source), "pull", "--ff-only"], check=True)
+        subprocess.run(
+            ["git", "-C", str(source), "pull", "--ff-only"],
+            check=True, timeout=120, env=git_env,
+        )
 
     cargo_bin = cargo_home / "bin/cargo"
     if not cargo_bin.exists():
         subprocess.run(
             'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | '
             "sh -s -- -y --default-toolchain stable --profile minimal",
-            shell=True,
-            check=True,
-            env=os.environ,
+            shell=True, check=True, env=os.environ,
         )
 
     manifest = str(source / "rust/Cargo.toml")
@@ -100,58 +114,32 @@ def ensure_repo_and_rust(work_root: Path) -> tuple[Path, Path, Path, Path]:
         source / "rust/target/release/bruit",
         source / "rust/target/release/examples/l3_checkpoints",
         source / "rust/target/release/examples/l3_feature_grid",
+        source / "rust/target/release/examples/l3_fast_tools",
     )
 
 
-def find_latest_registry(api) -> tuple[str, str, str, str, dict]:
-    """Locate the latest accepted archive registry (preferring REPLAY_REPO, falling back to RAW_REPO)."""
-    for repo in (REPLAY_REPO, RAW_REPO):
-        head = api.repo_info(repo, repo_type="dataset").sha
-        try:
-            tree = list(
-                api.list_repo_tree(
-                    repo, path_in_repo="derived/replay/v2", repo_type="dataset",
-                    revision=head, recursive=True,
-                )
-            )
-        except Exception:
-            continue
-        reg_paths = sorted(
-            f.path for f in tree
-            if getattr(f, "size", None) is not None
-            and f.path.endswith("/archive-registry-current.json")
-            and ("/registry-final/" in f.path or "/registry-step-" in f.path)
-        )
-        if not reg_paths:
-            continue
-        best = None
-        for p in reversed(reg_paths[-12:]):
-            raw = fetch_bytes(f"https://huggingface.co/datasets/{repo}/resolve/{head}/{p}")
-            reg = json.loads(raw)
-            score = (len(reg.get("jobs", [])), int(bool(reg.get("all_owned_intervals_converted"))))
-            if best is None or score > best[0]:
-                best = (score, repo, head, p, hashlib.sha256(raw).hexdigest(), reg)
-        _, found_repo, rev, path, sha_hex, reg = best
-        return found_repo, rev, path, sha_hex, reg
-    raise RuntimeError("No existing archive registry found in REPLAY_REPO or RAW_REPO")
+def load_live_catalog(api) -> tuple[str, dict]:
+    """Read top-level `catalog.json` directly from `cheoso/kraken-replay`."""
+    head = api.repo_info(REPLAY_REPO, repo_type="dataset").sha
+    raw = fetch_bytes(f"https://huggingface.co/datasets/{REPLAY_REPO}/resolve/{head}/catalog.json")
+    return head, json.loads(raw)
 
 
 def list_completed_raw_runs(api, head_rev: str) -> list[str]:
-    """Return sorted run IDs in cheoso/kraken_trading/runs/ that have completed upload."""
+    """Return sorted run IDs in `cheoso/kraken_trading/runs/` that have completed upload."""
     items = list(api.list_repo_tree(RAW_REPO, path_in_repo="runs", repo_type="dataset", revision=head_rev))
     run_ids = sorted(it.path.split("/", 1)[1] for it in items if getattr(it, "path", "").startswith("runs/"))
     completed = []
     for rid in run_ids:
         sub = list(api.list_repo_tree(RAW_REPO, path_in_repo=f"runs/{rid}", repo_type="dataset", revision=head_rev))
         names = {Path(x.path).name for x in sub}
-        # Only include runs whose final results + upload-manifest are present
         if "results.json" in names and "upload-manifest.json" in names and "config.toml" in names:
             completed.append(rid)
     return completed
 
 
 def probe_run_readiness(api, head_rev: str, run_id: str, bruit_bin: Path, cat_out: Path, work_root: Path) -> dict:
-    """Download 256 KiB L3 prefix, verify native CRC readiness, and collect exact object metadata."""
+    """Download 256 KiB L3 prefix (plain or zstd), verify native CRC readiness, and collect metadata."""
     from replay_catalog import timestamp_ns
     from shard_io import decompress_prefix_zstd, is_zstd_path
 
@@ -174,13 +162,13 @@ def probe_run_readiness(api, head_rev: str, run_id: str, bruit_bin: Path, cat_ou
     for rel in feed_rels.values():
         f = files[rel]
         lfs = getattr(f, "lfs", None)
-        sha_hex = lfs.sha256 if lfs is not None else hashlib.sha256(
+        sha_hex = lfs.sha256 if lfs is not None else sha256_bytes(
             fetch_bytes(f"https://huggingface.co/datasets/{RAW_REPO}/resolve/{head_rev}/{f.path}")
-        ).hexdigest()
+        )
         objects[rel] = {"path": f.path, "bytes": int(f.size), "sha256": sha_hex}
 
     cfg_bytes = fetch_bytes(f"https://huggingface.co/datasets/{RAW_REPO}/resolve/{head_rev}/runs/{run_id}/config.toml")
-    cfg_sha = hashlib.sha256(cfg_bytes).hexdigest()
+    cfg_sha = sha256_bytes(cfg_bytes)
     local_cfg_rel = f"{run_id}/config.toml"
     dst_cfg = cat_out / local_cfg_rel
     dst_cfg.parent.mkdir(parents=True, exist_ok=True)
@@ -238,7 +226,7 @@ def probe_run_readiness(api, head_rev: str, run_id: str, bruit_bin: Path, cat_ou
         "readiness": {
             "generation": gen_id,
             "prefix_bytes": len(prefix_data),
-            "prefix_sha256": hashlib.sha256(prefix_data).hexdigest(),
+            "prefix_sha256": sha256_bytes(prefix_data),
             "ready_ns": ready_ns,
             "snapshots": snaps,
         },
@@ -247,20 +235,15 @@ def probe_run_readiness(api, head_rev: str, run_id: str, bruit_bin: Path, cat_ou
 
 
 def extract_new_features(
-    api, release_version: str, release_rev: str, new_part_indices: list[int],
-    grid_bin: Path, work_root: Path,
+    api, catalog: dict, new_part_indices: list[int], grid_bin: Path, work_root: Path,
 ) -> None:
-    """Extract multiscale-v3 100ms Parquet features for newly published parts (BTC & ETH)."""
+    """Extract multiscale-v3 100ms Parquet features for newly added parts into FEATURES_REPO."""
     import numpy as np
     import pandas as pd
     from huggingface_hub import CommitOperationAdd
     from replay_archive_registry import utc
     from replay_checkpoints import resume_location, seed_records
     from replay_hub import needed_files
-
-    catalog = json.loads(
-        fetch_bytes(f"https://huggingface.co/datasets/{REPLAY_REPO}/resolve/{release_rev}/releases/{release_version}/catalog.json")
-    )
 
     def parallel_fetch(job, dest_root: Path, entries: list[dict]) -> None:
         base = f"https://huggingface.co/datasets/{REPLAY_REPO}/resolve/{job['revision']}/{job['prefix']}"
@@ -299,7 +282,6 @@ def extract_new_features(
         l3_gens = manifest["sources"][0]["catalogs"]["level3"]["generations"]
         tr_gens = manifest["sources"][0]["catalogs"]["trades"]["generations"]
 
-        # Union of files across both symbols
         sym_spans, unique_entries = {}, {}
         for sym in SYMBOLS:
             spans = []
@@ -385,7 +367,7 @@ def extract_new_features(
                 pq_out = work_root / f"pq-{slug}-part_{part_idx:02d}.parquet"
                 df_p.to_parquet(pq_out, index=False, compression="snappy")
                 ops.append(CommitOperationAdd(
-                    path_in_repo=f"releases/{release_version}/features/multiscale-v3/{slug}/part_{part_idx:02d}.parquet",
+                    path_in_repo=f"features/multiscale-v3/{slug}/part_{part_idx:02d}.parquet",
                     path_or_fileobj=str(pq_out),
                 ))
         shutil.rmtree(pcache, ignore_errors=True)
@@ -395,7 +377,7 @@ def extract_new_features(
             repo_id=FEATURES_REPO,
             repo_type="dataset",
             operations=ops,
-            commit_message=f"Add multiscale-v3 Parquet features for parts {new_part_indices} ({release_version})",
+            commit_message=f"Add multiscale-v3 Parquet features for parts {new_part_indices}",
         )
 
 
@@ -408,11 +390,11 @@ def main() -> None:
     from huggingface_hub import CommitOperationAdd, HfApi
     api = HfApi(token=hf_token)
 
-    # 1. Diff completed raw runs against latest accepted registry
-    head_rev = api.repo_info(RAW_REPO, repo_type="dataset").sha
-    reg_repo, reg_rev, reg_path, reg_sha, reg = find_latest_registry(api)
-    converted_runs = {j["run"] for j in reg["jobs"]}
-    completed_runs = list_completed_raw_runs(api, head_rev)
+    # 1. Diff completed raw runs against live flat catalog.json in cheoso/kraken-replay
+    raw_head = api.repo_info(RAW_REPO, repo_type="dataset").sha
+    replay_head, live_cat = load_live_catalog(api)
+    converted_runs = {j["run"] for j in live_cat["jobs"]}
+    completed_runs = list_completed_raw_runs(api, raw_head)
 
     candidates = [r for r in completed_runs if r not in converted_runs]
     if LEAVE_TAIL_BUFFER and len(candidates) <= 1:
@@ -422,8 +404,6 @@ def main() -> None:
         print(json.dumps({"status": "up_to_date", "converted": len(converted_runs)}))
         return
 
-    # With LEAVE_TAIL_BUFFER=True, we include the buffer run in the catalog so the
-    # previous run gets a fixed `end_ns`, but only convert up to the run before it!
     to_catalog = candidates[: MAX_RUNS_PER_DAY + (1 if LEAVE_TAIL_BUFFER else 0)]
     runs_to_convert = to_catalog[:-1] if LEAVE_TAIL_BUFFER else to_catalog
     print(json.dumps({
@@ -433,49 +413,41 @@ def main() -> None:
         "runs_to_convert": runs_to_convert,
     }), flush=True)
 
-    # 2. Build Rust tools
-    source, bruit_bin, exporter_bin, grid_bin = ensure_repo_and_rust(WORK_ROOT)
+    # 2. Build Rust tools (including l3_fast_tools)
+    source, bruit_bin, exporter_bin, grid_bin, fast_bin = ensure_repo_and_rust(WORK_ROOT)
     sys.path.insert(0, str(source / "rust/tools"))
-    from replay_archive_registry import create, expand
+    os.environ["BRUIT_FAST_TOOLS"] = str(fast_bin)
 
-    # 3. Expand ownership catalog (carrying forward all prior runs unchanged)
+    from archive_replay import Budget, Limits, prepare_source, run_job
+    from audit_archive_job import audit as audit_job
+    from audit_archive_trades import audit as audit_trades
+    from replay_archive_registry import create
+    from replay_catalog import index_capture
+    from replay_dataset import save_manifest
+    from replay_release_plan import part_id
+    from stitch_l3 import sha256
+
+    # 3. Build local expanded ownership catalog (carrying forward prior sources & configs)
     stamp = utc_stamp()
     cat_out = WORK_ROOT / f"catalog-{stamp}"
     cat_out.mkdir(parents=True, exist_ok=True)
-    old_cat = reg["catalog"]
-    old_sources = list(old_cat["sources"])
+    old_own = copy.deepcopy(live_cat["catalog"])
+    old_own["repo"] = RAW_REPO
+    old_sources = list(old_own["sources"])
     existing_in_cat = {s["run"] for s in old_sources}
-
-    # Fetch existing configs for catalog completeness (search REPLAY_REPO first, then RAW_REPO)
-    parent_cat_repo = None
-    parent_cat_rev = None
-    parent_cat_prefix = None
-    for cand_repo in (REPLAY_REPO, RAW_REPO):
-        cand_rev = api.repo_info(cand_repo, repo_type="dataset").sha
-        try:
-            cat_tree = list(api.list_repo_tree(cand_repo, path_in_repo="derived/replay/v1", repo_type="dataset", revision=cand_rev))
-        except Exception:
-            continue
-        for item in reversed(sorted(cat_tree, key=lambda x: x.path)):
-            try:
-                cb = fetch_bytes(f"https://huggingface.co/datasets/{cand_repo}/resolve/{cand_rev}/{item.path}/catalog.json")
-                if hashlib.sha256(cb).hexdigest() == reg["catalog_sha256"]:
-                    parent_cat_repo, parent_cat_rev, parent_cat_prefix = cand_repo, cand_rev, item.path
-                    break
-            except Exception:
-                continue
-        if parent_cat_prefix is not None:
-            break
-    if parent_cat_prefix is None:
-        raise RuntimeError("Could not locate parent ownership catalog prefix for config carry-forward")
+    job_by_run = {j["run"]: j for j in live_cat["jobs"]}
 
     for src in old_sources:
-        cfg_b = fetch_bytes(f"https://huggingface.co/datasets/{parent_cat_repo}/resolve/{parent_cat_rev}/{parent_cat_prefix}/{src['config_path']}")
+        j = job_by_run.get(src["run"])
+        if j is not None:
+            cfg_b = fetch_bytes(f"https://huggingface.co/datasets/{REPLAY_REPO}/resolve/{j['revision']}/{j['prefix']}/config.toml")
+        else:
+            cfg_b = fetch_bytes(f"https://huggingface.co/datasets/{RAW_REPO}/resolve/{raw_head}/runs/{src['run']}/config.toml")
         dst = cat_out / src["config_path"]
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(cfg_b)
 
-    new_sources = [probe_run_readiness(api, head_rev, r, bruit_bin, cat_out, WORK_ROOT) for r in to_catalog if r not in existing_in_cat]
+    new_sources = [probe_run_readiness(api, raw_head, r, bruit_bin, cat_out, WORK_ROOT) for r in to_catalog if r not in existing_in_cat]
     all_sources = list(old_sources)
     if new_sources:
         if all_sources[-1]["ownership"]["end_ns"] is None:
@@ -489,100 +461,132 @@ def main() -> None:
                 ns["ownership"]["end_ns"] = new_sources[i + 1]["readiness"]["ready_ns"]
             all_sources.append(ns)
 
-    new_cat = dict(old_cat)
-    new_cat["revision"] = head_rev
-    new_cat["sources"] = all_sources
-    new_cat_bytes = (json.dumps(new_cat, indent=2, sort_keys=True) + "\n").encode()
-    new_cat_sha = hashlib.sha256(new_cat_bytes).hexdigest()
-    (cat_out / "catalog.json").write_bytes(new_cat_bytes)
-    create(new_cat_bytes)
+    new_own = dict(old_own)
+    new_own["revision"] = raw_head
+    new_own["sources"] = all_sources
+    new_own_bytes = (json.dumps(new_own, indent=2, sort_keys=True) + "\n").encode()
+    cat_path = cat_out / "catalog.json"
+    cat_path.write_bytes(new_own_bytes)
+    create(new_own_bytes)
 
-    parent_reg_bytes = fetch_bytes(f"https://huggingface.co/datasets/{reg_repo}/resolve/{reg_rev}/{reg_path}")
-    expand(parent_reg_bytes, new_cat_bytes)
+    # 4. Convert & publish each new run directly into flat `cheoso/kraken-replay/parts/<part_id>/`
+    updated_cat = copy.deepcopy(live_cat)
+    updated_cat["catalog"] = copy.deepcopy(new_own)
+    updated_cat["catalog"]["repo"] = REPLAY_REPO
+    updated_cat["catalog_sha256"] = sha256_bytes(new_own_bytes)
 
-    cat_prefix = f"derived/replay/v1/archive-ownership-catalog-{stamp}"
-    ops = [CommitOperationAdd(path_in_repo=f"{cat_prefix}/catalog.json", path_or_fileobj=str(cat_out / "catalog.json"))]
-    for cfg_f in sorted(cat_out.glob("*/config.toml")):
-        ops.append(CommitOperationAdd(path_in_repo=f"{cat_prefix}/{cfg_f.relative_to(cat_out)}", path_or_fileobj=str(cfg_f)))
-    cat_commit = api.create_commit(
-        repo_id=REPLAY_REPO, repo_type="dataset", operations=ops,
-        commit_message=f"Publish {len(all_sources)}-run CRC-validated ownership catalog ({stamp})",
-    )
-    print(json.dumps({"phase": "catalog_published", "repo": REPLAY_REPO, "rev": cat_commit.oid, "sha256": new_cat_sha}), flush=True)
+    for run_id in runs_to_convert:
+        run_work = WORK_ROOT / f"run-{run_id}"
+        shutil.rmtree(run_work, ignore_errors=True)
+        run_work.mkdir(parents=True)
+        budget = Budget(run_work, run_work / "budget.json", Limits(publication_bytes=PUBLICATION_GIB * 1024**3))
+        prepare_source(cat_path, run_id, budget)
+        job_dir = run_work / "job"
+        report = run_job(cat_path, run_id, job_dir, bruit_bin, exporter_bin, budget, compress="zstd")
+        dataset = job_dir / report["dataset_path"]
+        manifest = json.loads((dataset / "manifest.json").read_text())
 
-    # 4. Run archive_batch.py on runs_to_convert (writing directly to REPLAY_REPO!)
-    batch_prefix = f"derived/replay/v2/archive-{stamp}"
-    batch_work = WORK_ROOT / f"batch-{stamp}"
-    batch_cmd = [
-        sys.executable, str(source / "rust/tools/archive_batch.py"),
-        "--working-root", str(batch_work),
-        "--source", str(source),
-        "--binary", str(bruit_bin),
-        "--exporter", str(exporter_bin),
-        "--prefix", batch_prefix,
-        "--dest-repo", REPLAY_REPO,
-        "--catalog-repo", REPLAY_REPO,
-        "--catalog-revision", cat_commit.oid,
-        "--catalog-prefix", cat_prefix,
-        "--catalog-sha256", new_cat_sha,
-        "--parent-registry-repo", reg_repo,
-        "--parent-registry-revision", reg_rev,
-        "--parent-registry-path", reg_path,
-        "--parent-registry-sha256", reg_sha,
-        "--publication-gib", str(PUBLICATION_GIB),
-        "--max-seconds", str(BATCH_MAX_SECONDS),
-        "--compress", "zstd",
-        "--runs", *runs_to_convert,
-    ]
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(source / "rust/tools")
-    subprocess.run(batch_cmd, check=True, env=env)
+        # Enrich trade symbol bounds & run independent exact-wire audit
+        orig_tr = manifest["sources"][0]["catalogs"]["trades"]
+        manifest["sources"][0]["catalogs"]["trades"] = index_capture(orig_tr["source"], "trades")
+        save_manifest(dataset, manifest)
+        report["manifest_sha256"] = sha256(dataset / "manifest.json")
+        ind = audit_job(dataset, guard=budget.check)
+        assert ind.get("accepted"), f"Independent audit failed for {run_id}"
 
-    # 5. Run global trade uniqueness audit on the final registry
-    final_reg_path = batch_work / "archive-registry-current.json"
-    final_reg = json.loads(final_reg_path.read_text())
-    final_reg_sha = hashlib.sha256(final_reg_path.read_bytes()).hexdigest()
-    final_head = api.repo_info(REPLAY_REPO, repo_type="dataset").sha
-    audit_out = WORK_ROOT / f"trade-audit-{stamp}"
-    subprocess.run(
-        [
-            sys.executable, str(source / "rust/tools/audit_archive_trades.py"),
-            "--registry", str(final_reg_path),
-            "--output", str(audit_out),
+        bounds = report["ownership"]
+        identity = f'{run_id}:{bounds["start_ns"]}:{bounds["end_ns"] if bounds["end_ns"] is not None else "eof"}'
+        pid = part_id({"run": run_id, "id": identity})
+        dst_prefix = f"parts/{pid}"
+
+        names = ["manifest.json", "config.toml"] + [e["path"] for e in manifest["shards"] + manifest["checkpoints"]]
+        names += [f'{s["feed"]}-{i:06d}-replay.json' for i, s in enumerate(manifest["segments"])]
+        ops = [
+            CommitOperationAdd(path_in_repo=f"{dst_prefix}/{rel}", path_or_fileobj=str(dataset / rel))
+            for rel in names
+        ]
+        res = api.create_commit(
+            repo_id=REPLAY_REPO, repo_type="dataset", operations=ops,
+            commit_message=f"Add verified .jsonl.zst replay part {pid}",
+            num_threads=4,
+        )
+
+        # Build per-symbol support for catalog entry
+        support = {}
+        for feed, fcat in manifest["sources"][0]["catalogs"].items():
+            for gen in fcat["generations"]:
+                for sym, b in (gen.get("symbol_exchange_bounds") or {}).items():
+                    lo = max(bounds["start_ns"], b["exchange_min_ns"])
+                    hi = b["exchange_max_ns"] + 1
+                    if bounds["end_ns"] is not None:
+                        hi = min(hi, bounds["end_ns"])
+                    if lo < hi:
+                        support.setdefault(feed, {}).setdefault(sym, []).append([lo, hi])
+
+        updated_cat["jobs"].append({
+            "id": identity,
+            "part_id": pid,
+            "run": run_id,
+            "repo": REPLAY_REPO,
+            "prefix": dst_prefix,
+            "revision": res.oid,
+            "ownership": bounds,
+            "manifest_sha256": report["manifest_sha256"],
+            "observation_support": support,
+            "boundaries": manifest["boundaries"],
+            "unavailable_intervals": manifest["unavailable_intervals"],
+        })
+        updated_cat["jobs"].sort(key=lambda j: j["ownership"]["start_ns"])
+        shutil.rmtree(run_work, ignore_errors=True)
+        print(json.dumps({"phase": "part_published", "part_id": pid, "revision": res.oid}), flush=True)
+
+    # 5. Global trade uniqueness audit across all jobs in updated catalog
+    audit_reg = copy.deepcopy(updated_cat)
+    audit_reg["all_owned_intervals_converted"] = True
+    audit_dir = WORK_ROOT / f"trade-audit-{stamp}"
+    shutil.rmtree(audit_dir, ignore_errors=True)
+    audit_dir.mkdir(parents=True)
+    audit_limits = Limits(disk_bytes=2 * 1024**3, download_bytes=1024**3,
+                          publication_bytes=16 * 1024**2, reserve_bytes=1024**3, checkpoint_bytes=1024**2)
+    audit_res = audit_trades(audit_reg, audit_dir, Budget(audit_dir, audit_dir / "budget.json", audit_limits))
+    if not audit_res.get("accepted"):
+        raise RuntimeError(f"Global trade audit failed: {audit_res}")
+    print(json.dumps({"phase": "trade_audit_passed", "unique_trades": audit_res["trades"]}), flush=True)
+
+    # 6. Publish updated top-level catalog.json + validation-summary.json & tag
+    updated_cat["all_owned_intervals_converted"] = not LEAVE_TAIL_BUFFER
+    cat_bytes = (json.dumps(updated_cat, indent=2, sort_keys=True) + "\n").encode()
+    val_summary = json.loads(fetch_bytes(f"https://huggingface.co/datasets/{REPLAY_REPO}/resolve/{replay_head}/validation-summary.json"))
+    val_summary["catalog_sha256"] = sha256_bytes(cat_bytes)
+    val_summary["trade_audit_unique_trades"] = audit_res["trades"]
+    val_summary["parts"] = len(updated_cat["jobs"])
+    val_bytes = (json.dumps(val_summary, indent=2, sort_keys=True) + "\n").encode()
+
+    meta_res = api.create_commit(
+        repo_id=REPLAY_REPO,
+        repo_type="dataset",
+        operations=[
+            CommitOperationAdd(path_in_repo="catalog.json", path_or_fileobj=cat_bytes),
+            CommitOperationAdd(path_in_repo="validation-summary.json", path_or_fileobj=val_bytes),
         ],
-        check=True, env=env,
+        commit_message=f"Update catalog.json with {len(runs_to_convert)} new .jsonl.zst parts ({len(updated_cat['jobs'])} total)",
     )
-    audit_data = json.loads((audit_out / "trade-audit.json").read_text())
-    if not audit_data.get("accepted"):
-        raise RuntimeError(f"Global trade audit failed: {audit_data}")
-    print(json.dumps({"phase": "trade_audit_passed", "unique_trades": audit_data.get("trades")}), flush=True)
+    tag = f"sync-{utc_date()}"
+    try:
+        api.create_tag(repo_id=REPLAY_REPO, repo_type="dataset", tag=tag, revision=meta_res.oid)
+    except Exception:
+        pass
 
-    # 6. Publish consumer release inside REPLAY_REPO (same repo, zero raw-repo copy!)
-    version = f"v1-{utc_date()}"
-    pub_cmd = [
-        sys.executable, str(source / "rust/tools/publish_replay_release.py"),
-        "--source-repo", REPLAY_REPO,
-        "--registry-revision", final_head,
-        "--registry-path", f"{batch_prefix}/registry-final/archive-registry-current.json",
-        "--registry-sha256", final_reg_sha,
-        "--destination", REPLAY_REPO,
-        "--version", version,
-    ]
-    if LEAVE_TAIL_BUFFER:
-        pub_cmd.append("--allow-partial")
-    subprocess.run(pub_cmd, check=True, env=env)
-    replay_head = api.repo_info(REPLAY_REPO, repo_type="dataset").sha
-
-    # 7. Extract multiscale-v3 Parquet features for newly added parts
-    new_indices = [i + 1 for i, j in enumerate(final_reg["jobs"]) if j["run"] in set(runs_to_convert)]
-    extract_new_features(api, version, replay_head, new_indices, grid_bin, WORK_ROOT)
+    # 7. Extract multiscale-v3 Parquet features for newly added parts -> cheoso/private-kraken-replay
+    new_indices = [i + 1 for i, j in enumerate(updated_cat["jobs"]) if j["run"] in set(runs_to_convert)]
+    extract_new_features(api, updated_cat, new_indices, grid_bin, WORK_ROOT)
 
     print(json.dumps({
         "status": "completed",
-        "release_version": version,
-        "replay_revision": replay_head,
+        "replay_revision": meta_res.oid,
+        "tag": tag,
         "new_parts_converted": new_indices,
-        "total_jobs": len(final_reg["jobs"]),
+        "total_parts": len(updated_cat["jobs"]),
         "elapsed_s": round(time.monotonic() - t0, 1),
     }, indent=2), flush=True)
 
