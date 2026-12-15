@@ -371,13 +371,15 @@ def publish_release(
             if rel in small_by_part[pid]:
                 operations.append(CommitOperationAdd(path_in_repo=dest_path, path_or_fileobj=small_by_part[pid][rel]))
             else:
-                operations.append(CommitOperationCopy(
-                    src_path_in_repo=obj['source']['path'],
-                    path_in_repo=dest_path,
-                    src_revision=obj['source']['revision'],
-                    src_repo_id=obj['source']['repo'],
-                    src_repo_type='dataset',
-                ))
+                copy_kwargs = {
+                    'src_path_in_repo': obj['source']['path'],
+                    'path_in_repo': dest_path,
+                    'src_revision': obj['source']['revision'],
+                }
+                if obj['source']['repo'] != dest_repo:
+                    copy_kwargs['src_repo_id'] = obj['source']['repo']
+                    copy_kwargs['src_repo_type'] = 'dataset'
+                operations.append(CommitOperationCopy(**copy_kwargs))
 
         part_rev = commit_with_retry(
             api,
