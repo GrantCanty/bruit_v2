@@ -387,7 +387,7 @@ def main() -> None:
     hf_token = os.environ.get("HF_TOKEN") or json.loads(TOKEN_FILE.read_text())["HF_TOKEN"]
     os.environ["HF_TOKEN"] = hf_token
 
-    from huggingface_hub import CommitOperationAdd, HfApi
+    from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi
     api = HfApi(token=hf_token)
 
     # 1. Diff completed raw runs against live flat catalog.json in cheoso/kraken-replay
@@ -405,12 +405,22 @@ def main() -> None:
         return
 
     to_catalog = candidates[: MAX_RUNS_PER_DAY + (1 if LEAVE_TAIL_BUFFER else 0)]
-    runs_to_convert = to_catalog[:-1] if LEAVE_TAIL_BUFFER else to_catalog
+    runs_to_convert = list(to_catalog[:-1] if LEAVE_TAIL_BUFFER else to_catalog)
+
+    # If the previous tail job had an open-ended ownership (end_ns is None),
+    # re-convert it once with its newly fixed end_ns so zero trades overlap with the next run.
+    superseded_jobs = []
+    if live_cat["jobs"] and live_cat["jobs"][-1]["ownership"]["end_ns"] is None:
+        tail_job = live_cat["jobs"][-1]
+        superseded_jobs.append(tail_job)
+        runs_to_convert = [tail_job["run"]] + runs_to_convert
+
     print(json.dumps({
         "phase": "diff_complete",
         "already_converted": len(converted_runs),
         "new_completed_runs": len(candidates),
         "runs_to_convert": runs_to_convert,
+        "re_capping_tail": [j["run"] for j in superseded_jobs],
     }), flush=True)
 
     # 2. Build Rust tools (including l3_fast_tools)
@@ -470,46 +480,62 @@ def main() -> None:
     create(new_own_bytes)
 
     # 4. Convert & publish each new run directly into flat `cheoso/kraken-replay/parts/<part_id>/`
+    superseded_ids = {j["id"] for j in superseded_jobs}
     updated_cat = copy.deepcopy(live_cat)
+    updated_cat["jobs"] = [j for j in updated_cat["jobs"] if j["id"] not in superseded_ids]
     updated_cat["catalog"] = copy.deepcopy(new_own)
     updated_cat["catalog"]["repo"] = REPLAY_REPO
     updated_cat["catalog_sha256"] = sha256_bytes(new_own_bytes)
 
+    existing_replay_files = set(api.list_repo_files(REPLAY_REPO, repo_type="dataset", revision=replay_head))
+    source_by_run = {s["run"]: s for s in all_sources}
+
     for run_id in runs_to_convert:
-        run_work = WORK_ROOT / f"run-{run_id}"
-        shutil.rmtree(run_work, ignore_errors=True)
-        run_work.mkdir(parents=True)
-        budget = Budget(run_work, run_work / "budget.json", Limits(publication_bytes=PUBLICATION_GIB * 1024**3))
-        prepare_source(cat_path, run_id, budget)
-        job_dir = run_work / "job"
-        report = run_job(cat_path, run_id, job_dir, bruit_bin, exporter_bin, budget, compress="zstd")
-        dataset = job_dir / report["dataset_path"]
-        manifest = json.loads((dataset / "manifest.json").read_text())
-
-        # Enrich trade symbol bounds & run independent exact-wire audit
-        orig_tr = manifest["sources"][0]["catalogs"]["trades"]
-        manifest["sources"][0]["catalogs"]["trades"] = index_capture(orig_tr["source"], "trades")
-        save_manifest(dataset, manifest)
-        report["manifest_sha256"] = sha256(dataset / "manifest.json")
-        ind = audit_job(dataset, guard=budget.check)
-        assert ind.get("accepted"), f"Independent audit failed for {run_id}"
-
-        bounds = report["ownership"]
+        bounds = source_by_run[run_id]["ownership"]
         identity = f'{run_id}:{bounds["start_ns"]}:{bounds["end_ns"] if bounds["end_ns"] is not None else "eof"}'
         pid = part_id({"run": run_id, "id": identity})
         dst_prefix = f"parts/{pid}"
 
-        names = ["manifest.json", "config.toml"] + [e["path"] for e in manifest["shards"] + manifest["checkpoints"]]
-        names += [f'{s["feed"]}-{i:06d}-replay.json' for i, s in enumerate(manifest["segments"])]
-        ops = [
-            CommitOperationAdd(path_in_repo=f"{dst_prefix}/{rel}", path_or_fileobj=str(dataset / rel))
-            for rel in names
-        ]
-        res = api.create_commit(
-            repo_id=REPLAY_REPO, repo_type="dataset", operations=ops,
-            commit_message=f"Add verified .jsonl.zst replay part {pid}",
-            num_threads=4,
-        )
+        if f"{dst_prefix}/manifest.json" in existing_replay_files:
+            m_bytes = fetch_bytes(f"https://huggingface.co/datasets/{REPLAY_REPO}/resolve/{replay_head}/{dst_prefix}/manifest.json")
+            manifest = json.loads(m_bytes)
+            m_sha = sha256_bytes(m_bytes)
+            part_rev = replay_head
+            print(json.dumps({"phase": "part_reused_existing", "part_id": pid, "revision": part_rev}), flush=True)
+        else:
+            run_work = WORK_ROOT / f"run-{run_id}"
+            shutil.rmtree(run_work, ignore_errors=True)
+            run_work.mkdir(parents=True)
+            budget = Budget(run_work, run_work / "budget.json", Limits(publication_bytes=PUBLICATION_GIB * 1024**3))
+            prepare_source(cat_path, run_id, budget)
+            job_dir = run_work / "job"
+            report = run_job(cat_path, run_id, job_dir, bruit_bin, exporter_bin, budget, compress="zstd")
+            dataset = job_dir / report["dataset_path"]
+            manifest = json.loads((dataset / "manifest.json").read_text())
+
+            # Enrich trade symbol bounds & run independent exact-wire audit
+            orig_tr = manifest["sources"][0]["catalogs"]["trades"]
+            manifest["sources"][0]["catalogs"]["trades"] = index_capture(orig_tr["source"], "trades")
+            save_manifest(dataset, manifest)
+            m_sha = sha256(dataset / "manifest.json")
+            report["manifest_sha256"] = m_sha
+            ind = audit_job(dataset, guard=budget.check)
+            assert ind.get("accepted"), f"Independent audit failed for {run_id}"
+
+            names = ["manifest.json", "config.toml"] + [e["path"] for e in manifest["shards"] + manifest["checkpoints"]]
+            names += [f'{s["feed"]}-{i:06d}-replay.json' for i, s in enumerate(manifest["segments"])]
+            ops = [
+                CommitOperationAdd(path_in_repo=f"{dst_prefix}/{rel}", path_or_fileobj=str(dataset / rel))
+                for rel in names
+            ]
+            res = api.create_commit(
+                repo_id=REPLAY_REPO, repo_type="dataset", operations=ops,
+                commit_message=f"Add verified .jsonl.zst replay part {pid}",
+                num_threads=4,
+            )
+            part_rev = res.oid
+            shutil.rmtree(run_work, ignore_errors=True)
+            print(json.dumps({"phase": "part_published", "part_id": pid, "revision": part_rev}), flush=True)
 
         # Build per-symbol support for catalog entry
         support = {}
@@ -529,16 +555,14 @@ def main() -> None:
             "run": run_id,
             "repo": REPLAY_REPO,
             "prefix": dst_prefix,
-            "revision": res.oid,
+            "revision": part_rev,
             "ownership": bounds,
-            "manifest_sha256": report["manifest_sha256"],
+            "manifest_sha256": m_sha,
             "observation_support": support,
             "boundaries": manifest["boundaries"],
             "unavailable_intervals": manifest["unavailable_intervals"],
         })
         updated_cat["jobs"].sort(key=lambda j: j["ownership"]["start_ns"])
-        shutil.rmtree(run_work, ignore_errors=True)
-        print(json.dumps({"phase": "part_published", "part_id": pid, "revision": res.oid}), flush=True)
 
     # 5. Global trade uniqueness audit across all jobs in updated catalog
     audit_reg = copy.deepcopy(updated_cat)
@@ -562,13 +586,20 @@ def main() -> None:
     val_summary["parts"] = len(updated_cat["jobs"])
     val_bytes = (json.dumps(val_summary, indent=2, sort_keys=True) + "\n").encode()
 
+    meta_ops = [
+        CommitOperationAdd(path_in_repo="catalog.json", path_or_fileobj=cat_bytes),
+        CommitOperationAdd(path_in_repo="validation-summary.json", path_or_fileobj=val_bytes),
+    ]
+    for old_job in superseded_jobs:
+        old_prefix = old_job["prefix"] + "/"
+        for p in existing_replay_files:
+            if p.startswith(old_prefix):
+                meta_ops.append(CommitOperationDelete(path_in_repo=p))
+
     meta_res = api.create_commit(
         repo_id=REPLAY_REPO,
         repo_type="dataset",
-        operations=[
-            CommitOperationAdd(path_in_repo="catalog.json", path_or_fileobj=cat_bytes),
-            CommitOperationAdd(path_in_repo="validation-summary.json", path_or_fileobj=val_bytes),
-        ],
+        operations=meta_ops,
         commit_message=f"Update catalog.json with {len(runs_to_convert)} new .jsonl.zst parts ({len(updated_cat['jobs'])} total)",
     )
     tag = f"sync-{utc_date()}"
