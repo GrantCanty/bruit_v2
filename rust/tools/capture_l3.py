@@ -82,7 +82,7 @@ def main():
     parser.add_argument('--startup-timeout-secs',type=int,default=60)
     parser.add_argument('--application-ping-interval-ms',type=int,default=0,help='optional Kraken JSON ping; 0 disables, otherwise 1000..60000 ms')
     parser.add_argument('--observe-egress',action='store_true',help='best-effort public IP/colo observation from a separate Kraken HTTPS trace request')
-    parser.add_argument('--compress',choices=['none','zstd'],default='none',help='optional post-replay zstd compression of raw captures')
+    parser.add_argument('--compress',choices=['none','zstd'],default='zstd',help='post-replay zstd compression of raw captures (default: zstd)')
     args=parser.parse_args()
     if args.application_ping_interval_ms!=0 and not 1000<=args.application_ping_interval_ms<=60000:
         parser.error('application ping interval must be zero or 1000..60000 ms')
