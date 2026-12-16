@@ -459,6 +459,17 @@ def main() -> None:
 
     new_sources = [probe_run_readiness(api, raw_head, r, bruit_bin, cat_out, WORK_ROOT) for r in to_catalog if r not in existing_in_cat]
     all_sources = list(old_sources)
+    if superseded_jobs:
+        # Refresh superseded tail source's raw object paths/hashes from raw_head
+        # (e.g. if raw/{feed}.jsonl was compressed to raw/{feed}.jsonl.zst in kraken_trading).
+        tail_run = superseded_jobs[-1]["run"]
+        for i, s in enumerate(all_sources):
+            if s["run"] == tail_run:
+                refreshed = probe_run_readiness(api, raw_head, tail_run, bruit_bin, cat_out, WORK_ROOT)
+                updated_s = dict(s)
+                updated_s["objects"] = refreshed["objects"]
+                all_sources[i] = updated_s
+                break
     if new_sources:
         if all_sources[-1]["ownership"]["end_ns"] is None:
             all_sources[-1] = dict(all_sources[-1])
