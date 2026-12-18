@@ -581,7 +581,7 @@ def main() -> None:
     audit_dir = WORK_ROOT / f"trade-audit-{stamp}"
     shutil.rmtree(audit_dir, ignore_errors=True)
     audit_dir.mkdir(parents=True)
-    audit_limits = Limits(disk_bytes=2 * 1024**3, download_bytes=1024**3,
+    audit_limits = Limits(disk_bytes=4 * 1024**3, download_bytes=4 * 1024**3,
                           publication_bytes=16 * 1024**2, reserve_bytes=1024**3, checkpoint_bytes=1024**2)
     audit_res = audit_trades(audit_reg, audit_dir, Budget(audit_dir, audit_dir / "budget.json", audit_limits))
     if not audit_res.get("accepted"):
