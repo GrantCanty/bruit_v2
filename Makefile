@@ -1,4 +1,4 @@
-.PHONY: build check test bench demo poc soak capture-bench private-check
+.PHONY: build check test bench demo poc soak capture-bench private-check py-build py-test py-demo
 
 build:
 	cargo build --locked --release --workspace --bins --manifest-path rust/Cargo.toml
@@ -18,6 +18,23 @@ demo:
 
 poc:
 	cargo run --locked --release --manifest-path rust/Cargo.toml -p bruit-core --example execution_realism_poc
+
+PY_EXT_DIR ?= rust/crates/bruit-py/python
+py-build:
+	@mkdir -p "$(PY_EXT_DIR)"
+	@if [ "$$(uname -s)" = "Darwin" ]; then \
+		RUSTFLAGS="-C link-arg=-undefined -C link-arg=dynamic_lookup" cargo build --locked --release --manifest-path rust/Cargo.toml -p bruit-py --features extension-module; \
+		cp rust/target/release/libbruit_py.dylib "$(PY_EXT_DIR)/bruit_py.so"; \
+	else \
+		cargo build --locked --release --manifest-path rust/Cargo.toml -p bruit-py --features extension-module; \
+		cp rust/target/release/libbruit_py.so "$(PY_EXT_DIR)/bruit_py.so"; \
+	fi
+
+py-test: py-build
+	PYTHONPATH="$(PY_EXT_DIR)" python3 -m unittest discover -s rust/crates/bruit-py/tests -p 'test_*.py' -v
+
+py-demo: py-build
+	PYTHONPATH="$(PY_EXT_DIR)" python3 rust/crates/bruit-py/examples/python_strategy_demo.py
 
 # Local-only validation; no CI is configured.
 OUTPUT ?= /tmp/bruit-validation

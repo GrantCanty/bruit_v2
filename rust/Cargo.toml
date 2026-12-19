@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/bruit-core", "crates/bruit-client", "crates/bruit-replay-server"]
+members = [
+    "crates/bruit-core",
+    "crates/bruit-client",
+    "crates/bruit-replay-server",
+    "crates/bruit-py",
+]
 default-members = ["crates/bruit-client"]
 
 [workspace.package]
