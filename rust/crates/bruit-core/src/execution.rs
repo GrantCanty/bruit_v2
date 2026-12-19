@@ -150,6 +150,27 @@ pub fn lookup_tier(
     active
 }
 
+/// Generalized multi-asset fee schedule supporting crypto/FX notional bps tiers,
+/// equities per-share + venue maker/taker mil rebates, and futures/options per-contract fees.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FeeSchedule {
+    /// Rolling 30-day notional USD volume / AoP tier schedule (maker/taker in bps).
+    NotionalBpsTiers(&'static [FeeTier]),
+    /// Equities cost-plus DMA / exchange per-share schedule.
+    /// Negative `maker_per_share_usd` represents a liquidity-adding rebate (e.g. `-0.0020`).
+    PerShare {
+        maker_per_share_usd: f64,
+        taker_per_share_usd: f64,
+        clearing_per_share_usd: f64,
+    },
+    /// Futures / options per-contract schedule (exchange + clearing per contract).
+    PerContract {
+        maker_per_contract_usd: f64,
+        taker_per_contract_usd: f64,
+        clearing_per_contract_usd: f64,
+    },
+}
+
 /// Summary snapshot of a `DynamicFeeAccount`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AccountSummary {
@@ -169,7 +190,7 @@ pub struct AccountSummary {
     pub tier_transitions: usize,
 }
 
-/// Tracks account equity, rolling 30-day traded volume, and live fee tier.
+/// Tracks account equity, rolling 30-day traded volume, and live fee schedule/tier.
 #[derive(Debug, Clone)]
 pub struct DynamicFeeAccount {
     pub initial_balance_usd: f64,
@@ -177,7 +198,7 @@ pub struct DynamicFeeAccount {
     pub peak_equity_usd: f64,
     pub max_drawdown_usd: f64,
     pub starting_30d_volume_usd: f64,
-    tiers: &'static [FeeTier],
+    schedule: FeeSchedule,
     window: VecDeque<(i64, f64)>,
     window_vol_usd: f64,
     pub total_traded_usd: f64,
@@ -198,11 +219,62 @@ impl DynamicFeeAccount {
         )
     }
 
-    /// Create a new account with a custom static fee schedule.
+    /// Create a new account with a custom static notional-bps tier schedule.
     pub fn new(
         initial_balance_usd: f64,
         starting_30d_volume_usd: f64,
         tiers: &'static [FeeTier],
+    ) -> Self {
+        assert!(!tiers.is_empty(), "fee tier schedule must not be empty");
+        Self::with_schedule(
+            initial_balance_usd,
+            starting_30d_volume_usd,
+            FeeSchedule::NotionalBpsTiers(tiers),
+        )
+    }
+
+    /// Create an equities account with per-share maker/taker rates (negative maker = rebate)
+    /// plus per-share clearing/regulatory fees.
+    pub fn equities(
+        initial_balance_usd: f64,
+        maker_per_share_usd: f64,
+        taker_per_share_usd: f64,
+        clearing_per_share_usd: f64,
+    ) -> Self {
+        Self::with_schedule(
+            initial_balance_usd,
+            0.0,
+            FeeSchedule::PerShare {
+                maker_per_share_usd,
+                taker_per_share_usd,
+                clearing_per_share_usd,
+            },
+        )
+    }
+
+    /// Create a futures/options account with per-contract maker/taker and clearing fees.
+    pub fn futures(
+        initial_balance_usd: f64,
+        maker_per_contract_usd: f64,
+        taker_per_contract_usd: f64,
+        clearing_per_contract_usd: f64,
+    ) -> Self {
+        Self::with_schedule(
+            initial_balance_usd,
+            0.0,
+            FeeSchedule::PerContract {
+                maker_per_contract_usd,
+                taker_per_contract_usd,
+                clearing_per_contract_usd,
+            },
+        )
+    }
+
+    /// Create an account with an arbitrary `FeeSchedule`.
+    pub fn with_schedule(
+        initial_balance_usd: f64,
+        starting_30d_volume_usd: f64,
+        schedule: FeeSchedule,
     ) -> Self {
         assert!(
             initial_balance_usd > 0.0,
@@ -212,14 +284,16 @@ impl DynamicFeeAccount {
             starting_30d_volume_usd >= 0.0,
             "starting_30d_volume_usd must be non-negative"
         );
-        assert!(!tiers.is_empty(), "fee tier schedule must not be empty");
+        if let FeeSchedule::NotionalBpsTiers(tiers) = schedule {
+            assert!(!tiers.is_empty(), "fee tier schedule must not be empty");
+        }
         Self {
             initial_balance_usd,
             equity_usd: initial_balance_usd,
             peak_equity_usd: initial_balance_usd,
             max_drawdown_usd: 0.0,
             starting_30d_volume_usd,
-            tiers,
+            schedule,
             window: VecDeque::new(),
             window_vol_usd: 0.0,
             total_traded_usd: 0.0,
@@ -229,6 +303,10 @@ impl DynamicFeeAccount {
             total_gross_pnl_usd: 0.0,
             tier_history: Vec::new(),
         }
+    }
+
+    pub fn schedule(&self) -> FeeSchedule {
+        self.schedule
     }
 
     fn expire(&mut self, now_ns: i64) {
@@ -249,19 +327,91 @@ impl DynamicFeeAccount {
     }
 
     /// Active fee tier at `now_ns` (pass `0` to skip window expiration).
+    /// For per-share or per-contract schedules, returns a descriptive label with `0.0` bps.
     pub fn current_tier(&mut self, now_ns: i64) -> FeeTier {
         if now_ns > 0 {
             self.expire(now_ns);
         }
-        lookup_tier(
-            self.rolling_30d_volume_usd(),
-            self.equity_usd.max(0.0),
-            self.tiers,
-        )
+        match self.schedule {
+            FeeSchedule::NotionalBpsTiers(tiers) => lookup_tier(
+                self.rolling_30d_volume_usd(),
+                self.equity_usd.max(0.0),
+                tiers,
+            ),
+            FeeSchedule::PerShare { .. } => FeeTier {
+                name: "PerShare",
+                min_usd: 0.0,
+                maker_bps: 0.0,
+                taker_bps: 0.0,
+            },
+            FeeSchedule::PerContract { .. } => FeeTier {
+                name: "PerContract",
+                min_usd: 0.0,
+                maker_bps: 0.0,
+                taker_bps: 0.0,
+            },
+        }
     }
 
-    /// Record a fill, charge fee at the active tier, and update equity & 30d volume.
-    /// Returns the fee charged in USD.
+    /// Record a fill using `(price, qty)` across any `FeeSchedule` (bps tiers, per-share,
+    /// or per-contract). Returns the net fee charged in USD (negative = maker rebate earned).
+    pub fn record_fill_qty(
+        &mut self,
+        ts_ns: i64,
+        price: f64,
+        qty: f64,
+        is_maker: bool,
+        gross_pnl_usd: f64,
+    ) -> f64 {
+        assert!(price > 0.0 && qty > 0.0, "price and qty must be positive");
+        let notional_usd = price * qty;
+        let fee_usd = match self.schedule {
+            FeeSchedule::NotionalBpsTiers(_) => {
+                let tier = self.current_tier(ts_ns);
+                let fee_bps = if is_maker {
+                    tier.maker_bps
+                } else {
+                    tier.taker_bps
+                };
+                notional_usd * (fee_bps / 10_000.0)
+            }
+            FeeSchedule::PerShare {
+                maker_per_share_usd,
+                taker_per_share_usd,
+                clearing_per_share_usd,
+            } => {
+                if ts_ns > 0 {
+                    self.expire(ts_ns);
+                }
+                let base = if is_maker {
+                    maker_per_share_usd
+                } else {
+                    taker_per_share_usd
+                };
+                qty * (base + clearing_per_share_usd)
+            }
+            FeeSchedule::PerContract {
+                maker_per_contract_usd,
+                taker_per_contract_usd,
+                clearing_per_contract_usd,
+            } => {
+                if ts_ns > 0 {
+                    self.expire(ts_ns);
+                }
+                let base = if is_maker {
+                    maker_per_contract_usd
+                } else {
+                    taker_per_contract_usd
+                };
+                qty * (base + clearing_per_contract_usd)
+            }
+        };
+        self.apply_fill_accounting(ts_ns, notional_usd, is_maker, gross_pnl_usd, fee_usd);
+        fee_usd
+    }
+
+    /// Record a notional-USD fill on a bps-tier schedule, charge fee at the active tier,
+    /// and update equity & 30d volume. Returns the fee charged in USD.
     pub fn record_fill(
         &mut self,
         ts_ns: i64,
@@ -277,7 +427,18 @@ impl DynamicFeeAccount {
             tier.taker_bps
         };
         let fee_usd = notional_usd * (fee_bps / 10_000.0);
+        self.apply_fill_accounting(ts_ns, notional_usd, is_maker, gross_pnl_usd, fee_usd);
+        fee_usd
+    }
 
+    fn apply_fill_accounting(
+        &mut self,
+        ts_ns: i64,
+        notional_usd: f64,
+        is_maker: bool,
+        gross_pnl_usd: f64,
+        fee_usd: f64,
+    ) {
         self.window.push_back((ts_ns, notional_usd));
         self.window_vol_usd += notional_usd;
         self.total_traded_usd += notional_usd;
@@ -306,7 +467,6 @@ impl DynamicFeeAccount {
         {
             self.tier_history.push((ts_ns, new_tier.name));
         }
-        fee_usd
     }
 
     /// Number of tier transitions observed so far.
@@ -641,6 +801,31 @@ mod tests {
         let fill = ql.on_trade(1_002, 50.0, 1.0).unwrap();
         assert!(!fill.lost_cancel_race);
         assert_eq!(fill.qty, 0.5);
+    }
+
+    #[test]
+    fn equities_per_share_schedule_supports_maker_rebates_and_taker_fees() {
+        // Nasdaq-style: -20 mils ($-0.0020/sh) maker rebate, +30 mils ($0.0030/sh) taker, +$0.0002 clearing
+        let mut acct = DynamicFeeAccount::equities(100_000.0, -0.0020, 0.0030, 0.0002);
+        // 1,000 shares maker -> net rebate -$1.80 -> equity increases to $100,001.80
+        let maker_fee = acct.record_fill_qty(1_000, 150.0, 1_000.0, true, 0.0);
+        assert!((maker_fee - (-1.80)).abs() < 1e-9);
+        assert!((acct.equity_usd - 100_001.80).abs() < 1e-9);
+
+        // 1,000 shares taker -> net fee +$3.20 -> equity drops to $99,998.60
+        let taker_fee = acct.record_fill_qty(2_000, 150.0, 1_000.0, false, 0.0);
+        assert!((taker_fee - 3.20).abs() < 1e-9);
+        assert!((acct.equity_usd - 99_998.60).abs() < 1e-9);
+        assert_eq!(acct.summary().ending_tier, "PerShare");
+    }
+
+    #[test]
+    fn futures_per_contract_schedule_charges_exchange_and_clearing() {
+        let mut acct = DynamicFeeAccount::futures(100_000.0, 0.85, 0.85, 0.40);
+        let fee = acct.record_fill_qty(1_000, 5_000.0, 10.0, false, 250.0);
+        assert!((fee - 12.50).abs() < 1e-9);
+        assert!((acct.equity_usd - 100_237.50).abs() < 1e-9);
+        assert_eq!(acct.summary().ending_tier, "PerContract");
     }
 
     #[test]
