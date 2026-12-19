@@ -1,4 +1,4 @@
-.PHONY: build check test bench demo soak capture-bench private-check
+.PHONY: build check test bench demo poc soak capture-bench private-check
 
 build:
 	cargo build --locked --release --workspace --bins --manifest-path rust/Cargo.toml
@@ -15,6 +15,9 @@ bench:
 
 demo:
 	cargo run --release --manifest-path rust/Cargo.toml -- --config rust/config/replay-demo.toml replay rust/fixtures/demo.jsonl
+
+poc:
+	cargo run --locked --release --manifest-path rust/Cargo.toml -p bruit-core --example execution_realism_poc
 
 # Local-only validation; no CI is configured.
 OUTPUT ?= /tmp/bruit-validation
