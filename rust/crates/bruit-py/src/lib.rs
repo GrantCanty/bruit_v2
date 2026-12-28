@@ -8,7 +8,10 @@ mod engine;
 
 use bruit_core::{
     databento::{DbnMboReader, F_LAST, F_SNAPSHOT, MboAction, MboBook, MboRecord, MboSide},
-    execution::{DynamicFeeAccount, FillEvent, FillMode, LatencyModel, QuoteLifecycle, QuoteSide},
+    execution::{
+        DynamicFeeAccount, FillEvent, FillMode, LatencyModel, LatencyProfile, QuoteLifecycle,
+        QuoteSide,
+    },
     risk::{HaltReason, RiskConfig, RiskDecision, RiskManager},
 };
 use pyo3::{
@@ -136,6 +139,59 @@ impl PyLatencyModel {
             "LatencyModel(base_one_way_ns={}, jitter_ns={})",
             self.inner.base_one_way_ns, self.inner.jitter_ns
         )
+    }
+}
+
+/// Two-leg latency profile separating inbound market-data delay (`ts_event` -> strategy)
+/// from outbound order/cancel + compute delay (strategy -> exchange matching engine).
+#[pyclass(name = "LatencyProfile")]
+#[derive(Debug, Clone)]
+pub struct PyLatencyProfile {
+    pub(crate) inner: LatencyProfile,
+}
+
+#[pymethods]
+impl PyLatencyProfile {
+    #[staticmethod]
+    fn zero() -> Self {
+        Self {
+            inner: LatencyProfile::zero(),
+        }
+    }
+
+    #[staticmethod]
+    fn recorded_inbound(order_latency: &PyLatencyModel) -> Self {
+        Self {
+            inner: LatencyProfile::recorded_inbound(order_latency.inner),
+        }
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (one_way_ns, jitter_ns = 0, seed = 1))]
+    fn symmetric(one_way_ns: i64, jitter_ns: i64, seed: u64) -> Self {
+        Self {
+            inner: LatencyProfile::symmetric(one_way_ns, jitter_ns, seed),
+        }
+    }
+
+    #[staticmethod]
+    fn asymmetric(md_latency: &PyLatencyModel, order_latency: &PyLatencyModel) -> Self {
+        Self {
+            inner: LatencyProfile::asymmetric(md_latency.inner, order_latency.inner),
+        }
+    }
+
+    #[pyo3(signature = (exchange_ns, recorded_recv_ns = 0))]
+    fn sample_inbound_ns(&mut self, exchange_ns: i64, recorded_recv_ns: i64) -> (i64, i64) {
+        self.inner.sample_inbound_ns(exchange_ns, recorded_recv_ns)
+    }
+
+    fn sample_outbound_ns(&mut self) -> i64 {
+        self.inner.sample_outbound_ns()
+    }
+
+    fn __repr__(&self) -> String {
+        format!("LatencyProfile({:?})", self.inner)
     }
 }
 
@@ -796,6 +852,7 @@ impl PyDbnMboReader {
 #[pymodule]
 fn bruit_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyLatencyModel>()?;
+    m.add_class::<PyLatencyProfile>()?;
     m.add_class::<PyDynamicFeeAccount>()?;
     m.add_class::<PyRiskConfig>()?;
     m.add_class::<PyRiskManager>()?;

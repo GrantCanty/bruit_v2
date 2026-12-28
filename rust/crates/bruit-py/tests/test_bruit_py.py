@@ -297,6 +297,176 @@ class TestBruitPyBindings(unittest.TestCase):
         self.assertEqual(strat.seen, res_obj.callbacks_invoked)
         self.assertGreater(res_obj.events_per_sec, 0.0)
 
+    def test_latency_profile_non_colo_rtt_cancel_race(self) -> None:
+        """Verify two-leg (inbound MD + outbound order) RTT cancel-race window on ts_event."""
+        cfg = bp.RiskConfig(max_inventory_units=100.0, order_size_units=10.0)
+        with self.assertRaises(ValueError):
+            bp.BacktestEngine(
+                risk_config=cfg,
+                latency=bp.LatencyModel.fixed(1_000),
+                latency_profile=bp.LatencyProfile.zero(),
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dbn_path = os.path.join(tmp, "rtt_race.dbn")
+            t0 = 1_000_000_000
+            px_bid = 150 * FIXED_PRICE_SCALE
+            px_ask = 150 * FIXED_PRICE_SCALE + 10_000_000  # 150.01
+            data = bytearray(_encode_dbn_header("XNAS.ITCH", 1, t0, t0 + 200_000_000))
+            # t0: establish 150.00 x 150.01 book
+            data.extend(
+                _pack_mbo(
+                    ts_event=t0,
+                    ts_recv=t0 + 100_000,
+                    order_id=1,
+                    price_fixed=px_bid,
+                    size=100,
+                    action=b"A",
+                    side=b"B",
+                    sequence=1,
+                )
+            )
+            data.extend(
+                _pack_mbo(
+                    ts_event=t0 + 1_000,
+                    ts_recv=t0 + 101_000,
+                    order_id=2,
+                    price_fixed=px_ask,
+                    size=100,
+                    action=b"A",
+                    side=b"A",
+                    sequence=2,
+                )
+            )
+            # t0 + 100ms: warning book update triggers cancel
+            data.extend(
+                _pack_mbo(
+                    ts_event=t0 + 100_000_000,
+                    ts_recv=t0 + 100_100_000,
+                    order_id=3,
+                    price_fixed=px_ask,
+                    size=50,
+                    action=b"A",
+                    side=b"A",
+                    sequence=3,
+                )
+            )
+            # t0 + 115ms: trade prints strictly through 150.00 (15ms after warning)
+            data.extend(
+                _pack_mbo(
+                    ts_event=t0 + 115_000_000,
+                    ts_recv=t0 + 115_100_000,
+                    order_id=0,
+                    price_fixed=px_bid - 10_000_000,
+                    size=25,
+                    action=b"T",
+                    side=b"A",
+                    sequence=4,
+                )
+            )
+            with open(dbn_path, "wb") as f:
+                f.write(data)
+
+            def cancel_on_warning(state: bp.MarketState) -> bp.QuoteAction:
+                if state.exchange_ts_ns < t0 + 100_000_000:
+                    return bp.QuoteAction.quote(bid_price=state.best_bid)
+                return bp.QuoteAction.cancel_all()
+
+            # Non-colo 10ms one-way (20ms RTT): cancel lands at t0 + 120ms > t0 + 115ms -> lost race!
+            eng_20ms = bp.BacktestEngine(
+                risk_config=cfg,
+                latency_profile=bp.LatencyProfile.symmetric(10_000_000, 0, seed=1),
+                fill_mode="strict_through",
+            )
+            res_20ms = eng_20ms.run_dbn(dbn_path, cancel_on_warning)
+            self.assertEqual(res_20ms.fills, 1)
+            self.assertEqual(res_20ms.lost_cancel_races, 1)
+            self.assertAlmostEqual(res_20ms.cancel_win_pct, 0.0)
+
+            # Faster 5ms one-way (10ms RTT): cancel lands at t0 + 110ms < t0 + 115ms -> cancel wins!
+            eng_10ms = bp.BacktestEngine(
+                risk_config=cfg,
+                latency_profile=bp.LatencyProfile.symmetric(5_000_000, 0, seed=1),
+                fill_mode="strict_through",
+            )
+            res_10ms = eng_10ms.run_dbn(dbn_path, cancel_on_warning)
+            self.assertEqual(res_10ms.fills, 0)
+            self.assertEqual(res_10ms.lost_cancel_races, 0)
+            self.assertAlmostEqual(res_10ms.cancel_win_pct, 100.0)
+
+    def test_tick_size_rounding_preserves_queue_ahead(self) -> None:
+        """Off-grid skewed bids snap down to tick_size so FIFO queue_ahead is not bypassed."""
+        cfg = bp.RiskConfig(max_inventory_units=100.0, order_size_units=10.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            dbn_path = os.path.join(tmp, "tick_queue.dbn")
+            t0 = 1_000_000_000
+            px_bid = 150 * FIXED_PRICE_SCALE
+            px_ask = 150 * FIXED_PRICE_SCALE + 10_000_000
+            data = bytearray(_encode_dbn_header("XNAS.ITCH", 1, t0, t0 + 10_000_000))
+            data.extend(
+                _pack_mbo(
+                    ts_event=t0,
+                    ts_recv=t0 + 100,
+                    order_id=1,
+                    price_fixed=px_bid,
+                    size=100,
+                    action=b"A",
+                    side=b"B",
+                    sequence=1,
+                )
+            )
+            data.extend(
+                _pack_mbo(
+                    ts_event=t0 + 1_000,
+                    ts_recv=t0 + 1_100,
+                    order_id=2,
+                    price_fixed=px_ask,
+                    size=100,
+                    action=b"A",
+                    side=b"A",
+                    sequence=2,
+                )
+            )
+            # 50-share trade AT 150.00 (smaller than 100-share resting queue)
+            data.extend(
+                _pack_mbo(
+                    ts_event=t0 + 5_000_000,
+                    ts_recv=t0 + 5_000_100,
+                    order_id=0,
+                    price_fixed=px_bid,
+                    size=50,
+                    action=b"T",
+                    side=b"A",
+                    sequence=3,
+                )
+            )
+            with open(dbn_path, "wb") as f:
+                f.write(data)
+
+            # Strategy emits off-grid skewed bid 150.0037
+            def off_grid_bid(_state: bp.MarketState) -> bp.QuoteAction:
+                return bp.QuoteAction.quote(bid_price=150.0037)
+
+            # With tick_size=0.01: snaps down to 150.00 -> queue_ahead=100 -> 50-share trade does NOT fill
+            eng_tick = bp.BacktestEngine(
+                risk_config=cfg,
+                latency_profile=bp.LatencyProfile.zero(),
+                fill_mode="fifo",
+                tick_size=0.01,
+            )
+            res_tick = eng_tick.run_dbn(dbn_path, off_grid_bid)
+            self.assertEqual(res_tick.fills, 0)
+
+            # Without tick_size: 150.0037 > 150.00 -> trade at 150.00 prints strictly through -> fills!
+            eng_no_tick = bp.BacktestEngine(
+                risk_config=cfg,
+                latency_profile=bp.LatencyProfile.zero(),
+                fill_mode="fifo",
+                tick_size=0.0,
+            )
+            res_no_tick = eng_no_tick.run_dbn(dbn_path, off_grid_bid)
+            self.assertEqual(res_no_tick.fills, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

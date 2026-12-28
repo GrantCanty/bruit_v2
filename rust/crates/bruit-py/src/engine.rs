@@ -4,10 +4,16 @@
 //! simulation, dynamic fee tiers, multi-horizon markout TCA, and Layer-3 risk
 //! inside Rust while letting Python researchers plug in arbitrary models or rules.
 
-use crate::{PyDynamicFeeAccount, PyFillEvent, PyLatencyModel, PyRiskConfig, parse_fill_mode};
+use crate::{
+    PyDynamicFeeAccount, PyFillEvent, PyLatencyModel, PyLatencyProfile, PyRiskConfig,
+    parse_fill_mode,
+};
 use bruit_core::{
     databento::{DbnMboReader, F_LAST, FIXED_PRICE_SCALE, MboAction, MboBook, MboSide},
-    execution::{DynamicFeeAccount, FillEvent, FillMode, LatencyModel, QuoteLifecycle, QuoteSide},
+    execution::{
+        DynamicFeeAccount, FillEvent, FillMode, LatencyModel, LatencyProfile, QuoteLifecycle,
+        QuoteSide, round_to_tick,
+    },
     l3::{OrderBook, Side},
     risk::{RiskConfig, RiskDecision, RiskManager},
 };
@@ -461,6 +467,8 @@ impl PyBacktestResult {
 struct RunState {
     bid_quote: QuoteLifecycle,
     ask_quote: QuoteLifecycle,
+    latency_profile: LatencyProfile,
+    tick_size: f64,
     risk: RiskManager,
     account: DynamicFeeAccount,
     markouts: Vec<MarkoutTracker>,
@@ -478,14 +486,19 @@ struct RunState {
 impl RunState {
     fn new(
         fill_mode: FillMode,
-        latency: LatencyModel,
+        latency_profile: LatencyProfile,
+        tick_size: f64,
         risk_config: RiskConfig,
         account: DynamicFeeAccount,
         horizons_ns: &[i64],
     ) -> Self {
         Self {
-            bid_quote: QuoteLifecycle::new(fill_mode, latency),
-            ask_quote: QuoteLifecycle::new(fill_mode, latency),
+            // QuoteLifecycle operates on the exchange clock; two-leg inbound + outbound
+            // delays are passed explicitly via `*_with_delay`.
+            bid_quote: QuoteLifecycle::new(fill_mode, LatencyModel::zero()),
+            ask_quote: QuoteLifecycle::new(fill_mode, LatencyModel::zero()),
+            latency_profile,
+            tick_size,
             risk: RiskManager::new(risk_config),
             account,
             markouts: horizons_ns
@@ -541,11 +554,19 @@ impl RunState {
         }
     }
 
-    fn cancel_both(&mut self, now_ns: i64) {
-        if self.bid_quote.request_cancel(now_ns) {
+    fn cancel_both(&mut self, exchange_ns: i64, inbound_delay_ns: i64) {
+        let bid_delay = inbound_delay_ns.saturating_add(self.latency_profile.sample_outbound_ns());
+        if self
+            .bid_quote
+            .request_cancel_with_delay(exchange_ns, bid_delay)
+        {
             self.cancel_requests += 1;
         }
-        if self.ask_quote.request_cancel(now_ns) {
+        let ask_delay = inbound_delay_ns.saturating_add(self.latency_profile.sample_outbound_ns());
+        if self
+            .ask_quote
+            .request_cancel_with_delay(exchange_ns, ask_delay)
+        {
             self.cancel_requests += 1;
         }
     }
@@ -554,7 +575,7 @@ impl RunState {
     fn maybe_step_strategy<F>(
         &mut self,
         callback_interval_ns: i64,
-        ts_ns: i64,
+        recorded_recv_ns: i64,
         exchange_ts_ns: i64,
         event_kind: &str,
         best_bid: f64,
@@ -570,37 +591,49 @@ impl RunState {
         if best_bid <= 0.0 || best_ask <= 0.0 || best_ask < best_bid {
             return Ok(());
         }
+        let exchange_clock_ns = if exchange_ts_ns > 0 {
+            exchange_ts_ns
+        } else {
+            recorded_recv_ns
+        };
         let mid_price = 0.5 * (best_bid + best_ask);
-        self.resolve_markouts(ts_ns, mid_price);
-        self.bid_quote.advance_time(ts_ns);
-        self.ask_quote.advance_time(ts_ns);
+        self.resolve_markouts(exchange_clock_ns, mid_price);
+        self.bid_quote.advance_time(exchange_clock_ns);
+        self.ask_quote.advance_time(exchange_clock_ns);
+
+        let (strategy_ts_ns, inbound_delay_ns) = self
+            .latency_profile
+            .sample_inbound_ns(exchange_clock_ns, recorded_recv_ns);
 
         if callback_interval_ns > 0
             && let Some(prev) = self.last_callback_ns
-            && ts_ns.saturating_sub(prev) < callback_interval_ns
+            && strategy_ts_ns.saturating_sub(prev) < callback_interval_ns
         {
             return Ok(());
         }
 
-        let decision = self.risk.evaluate(ts_ns, mid_price, self.vol_bps);
+        let decision = self.risk.evaluate(strategy_ts_ns, mid_price, self.vol_bps);
         match decision {
             RiskDecision::Halt { .. } => {
-                self.cancel_both(ts_ns);
+                self.cancel_both(exchange_clock_ns, inbound_delay_ns);
                 return Ok(());
             }
             RiskDecision::Flatten { side, qty, .. } => {
-                self.cancel_both(ts_ns);
+                self.cancel_both(exchange_clock_ns, inbound_delay_ns);
                 let px = match side {
                     QuoteSide::Bid => best_ask,
                     QuoteSide::Ask => best_bid,
                 };
                 if px > 0.0 && qty > 0.0 {
+                    let fill_ns = exchange_clock_ns
+                        .saturating_add(inbound_delay_ns)
+                        .saturating_add(self.latency_profile.sample_outbound_ns());
                     let fill = FillEvent {
                         order_id: 0,
                         side,
                         price: px,
                         qty,
-                        fill_ns: ts_ns,
+                        fill_ns,
                         lost_cancel_race: false,
                     };
                     let prev_realized = self.risk.realized_pnl_usd;
@@ -609,7 +642,7 @@ impl RunState {
                     let delta_realized = temp_risk.realized_pnl_usd - prev_realized;
                     let fee_usd =
                         self.account
-                            .record_fill_qty(ts_ns, px, qty, false, delta_realized);
+                            .record_fill_qty(fill_ns, px, qty, false, delta_realized);
                     self.risk.on_fill(&fill, fee_usd);
                     self.fills.push(fill);
                 }
@@ -621,7 +654,7 @@ impl RunState {
                 reservation_shift_bps,
                 size_units,
             } => {
-                self.last_callback_ns = Some(ts_ns);
+                self.last_callback_ns = Some(strategy_ts_ns);
                 self.callbacks_invoked += 1;
 
                 let spread_bps = (best_ask - best_bid) / mid_price * 10_000.0;
@@ -632,8 +665,8 @@ impl RunState {
                     0.0
                 };
                 let state = PyMarketState {
-                    ts_ns,
-                    exchange_ts_ns,
+                    ts_ns: strategy_ts_ns,
+                    exchange_ts_ns: exchange_clock_ns,
                     event_kind: event_kind.to_string(),
                     best_bid,
                     best_bid_qty,
@@ -660,7 +693,7 @@ impl RunState {
                 match action {
                     ActionKind::Hold => {}
                     ActionKind::CancelAll => {
-                        self.cancel_both(ts_ns);
+                        self.cancel_both(exchange_clock_ns, inbound_delay_ns);
                     }
                     ActionKind::Quote {
                         bid_price,
@@ -669,43 +702,87 @@ impl RunState {
                         ask_qty,
                     } => {
                         // Bid side
-                        if let Some(px) = bid_price.filter(|&p| p > 0.0 && bid_allowed) {
+                        if let Some(raw_px) = bid_price.filter(|&p| p > 0.0 && bid_allowed) {
+                            let px = round_to_tick(raw_px, self.tick_size, QuoteSide::Bid);
                             let qty = bid_qty.unwrap_or(size_units).min(size_units).max(0.0);
-                            if qty > 0.0 {
+                            if px > 0.0 && qty > 0.0 {
                                 if let Some(active) = self.bid_quote.active_order()
                                     && (active.price - px).abs() > 1e-9
-                                    && self.bid_quote.request_cancel(ts_ns)
                                 {
-                                    self.cancel_requests += 1;
+                                    let c_delay = inbound_delay_ns
+                                        .saturating_add(self.latency_profile.sample_outbound_ns());
+                                    if self
+                                        .bid_quote
+                                        .request_cancel_with_delay(exchange_clock_ns, c_delay)
+                                    {
+                                        self.cancel_requests += 1;
+                                    }
                                 }
                                 if self.bid_quote.active_order().is_none() {
                                     let q_ahead = queue_ahead_fn(QuoteSide::Bid, px);
-                                    self.bid_quote
-                                        .submit(ts_ns, QuoteSide::Bid, px, qty, q_ahead);
+                                    let s_delay = inbound_delay_ns
+                                        .saturating_add(self.latency_profile.sample_outbound_ns());
+                                    self.bid_quote.submit_with_delay(
+                                        exchange_clock_ns,
+                                        s_delay,
+                                        QuoteSide::Bid,
+                                        px,
+                                        qty,
+                                        q_ahead,
+                                    );
                                 }
                             }
-                        } else if self.bid_quote.request_cancel(ts_ns) {
-                            self.cancel_requests += 1;
+                        } else {
+                            let c_delay = inbound_delay_ns
+                                .saturating_add(self.latency_profile.sample_outbound_ns());
+                            if self
+                                .bid_quote
+                                .request_cancel_with_delay(exchange_clock_ns, c_delay)
+                            {
+                                self.cancel_requests += 1;
+                            }
                         }
 
                         // Ask side
-                        if let Some(px) = ask_price.filter(|&p| p > 0.0 && ask_allowed) {
+                        if let Some(raw_px) = ask_price.filter(|&p| p > 0.0 && ask_allowed) {
+                            let px = round_to_tick(raw_px, self.tick_size, QuoteSide::Ask);
                             let qty = ask_qty.unwrap_or(size_units).min(size_units).max(0.0);
-                            if qty > 0.0 {
+                            if px > 0.0 && qty > 0.0 {
                                 if let Some(active) = self.ask_quote.active_order()
                                     && (active.price - px).abs() > 1e-9
-                                    && self.ask_quote.request_cancel(ts_ns)
                                 {
-                                    self.cancel_requests += 1;
+                                    let c_delay = inbound_delay_ns
+                                        .saturating_add(self.latency_profile.sample_outbound_ns());
+                                    if self
+                                        .ask_quote
+                                        .request_cancel_with_delay(exchange_clock_ns, c_delay)
+                                    {
+                                        self.cancel_requests += 1;
+                                    }
                                 }
                                 if self.ask_quote.active_order().is_none() {
                                     let q_ahead = queue_ahead_fn(QuoteSide::Ask, px);
-                                    self.ask_quote
-                                        .submit(ts_ns, QuoteSide::Ask, px, qty, q_ahead);
+                                    let s_delay = inbound_delay_ns
+                                        .saturating_add(self.latency_profile.sample_outbound_ns());
+                                    self.ask_quote.submit_with_delay(
+                                        exchange_clock_ns,
+                                        s_delay,
+                                        QuoteSide::Ask,
+                                        px,
+                                        qty,
+                                        q_ahead,
+                                    );
                                 }
                             }
-                        } else if self.ask_quote.request_cancel(ts_ns) {
-                            self.cancel_requests += 1;
+                        } else {
+                            let c_delay = inbound_delay_ns
+                                .saturating_add(self.latency_profile.sample_outbound_ns());
+                            if self
+                                .ask_quote
+                                .request_cancel_with_delay(exchange_clock_ns, c_delay)
+                            {
+                                self.cancel_requests += 1;
+                            }
                         }
                     }
                 }
@@ -831,7 +908,8 @@ fn mbo_queue_ahead(book: &MboBook, side: QuoteSide, price: f64) -> f64 {
 pub struct PyBacktestEngine {
     risk_config: RiskConfig,
     fee_account: DynamicFeeAccount,
-    latency: LatencyModel,
+    latency_profile: LatencyProfile,
+    tick_size: f64,
     fill_mode: FillMode,
     callback_interval_ns: i64,
     markout_horizons_ns: Vec<i64>,
@@ -847,7 +925,10 @@ impl PyBacktestEngine {
         fill_mode = "fifo",
         callback_interval_ns = 0,
         markout_horizons_ns = None,
+        latency_profile = None,
+        tick_size = 0.0,
     ))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         risk_config: &PyRiskConfig,
         fee_account: Option<&PyDynamicFeeAccount>,
@@ -855,10 +936,20 @@ impl PyBacktestEngine {
         fill_mode: &str,
         callback_interval_ns: i64,
         markout_horizons_ns: Option<Vec<i64>>,
+        latency_profile: Option<&PyLatencyProfile>,
+        tick_size: f64,
     ) -> PyResult<Self> {
         let mode = parse_fill_mode(fill_mode)?;
         if callback_interval_ns < 0 {
             return Err(PyValueError::new_err("callback_interval_ns must be >= 0"));
+        }
+        if tick_size < 0.0 || !tick_size.is_finite() {
+            return Err(PyValueError::new_err("tick_size must be finite and >= 0.0"));
+        }
+        if latency.is_some() && latency_profile.is_some() {
+            return Err(PyValueError::new_err(
+                "pass either latency or latency_profile, not both",
+            ));
         }
         let horizons = markout_horizons_ns.unwrap_or_else(|| DEFAULT_MARKOUT_HORIZONS_NS.to_vec());
         if horizons.iter().any(|&h| h <= 0) {
@@ -867,12 +958,19 @@ impl PyBacktestEngine {
         let account = fee_account
             .map(|a| a.inner.clone())
             .unwrap_or_else(|| DynamicFeeAccount::kraken_pro(100_000.0, 0.0));
-        let lat = latency.map(|l| l.inner).unwrap_or_else(LatencyModel::zero);
+        let profile = if let Some(p) = latency_profile {
+            p.inner
+        } else if let Some(l) = latency {
+            LatencyProfile::recorded_inbound(l.inner)
+        } else {
+            LatencyProfile::zero()
+        };
 
         Ok(Self {
             risk_config: risk_config.inner,
             fee_account: account,
-            latency: lat,
+            latency_profile: profile,
+            tick_size,
             fill_mode: mode,
             callback_interval_ns,
             markout_horizons_ns: horizons,
@@ -896,7 +994,8 @@ impl PyBacktestEngine {
             .map_err(|e| PyValueError::new_err(format!("OrderBook init error: {e}")))?;
         let mut run = RunState::new(
             self.fill_mode,
-            self.latency,
+            self.latency_profile,
+            self.tick_size,
             self.risk_config,
             self.fee_account.clone(),
             &self.markout_horizons_ns,
@@ -912,6 +1011,12 @@ impl PyBacktestEngine {
                 .map_err(|e| PyValueError::new_err(format!("JSONL parse error: {e}")))?;
             run.events_processed += 1;
 
+            let exchange_clock_ns = if rec.exchange_ns > 0 {
+                rec.exchange_ns
+            } else {
+                rec.received_ns
+            };
+
             match rec.kind.as_str() {
                 "l3" => {
                     if let Some(payload) = rec.payload {
@@ -922,7 +1027,7 @@ impl PyBacktestEngine {
                 }
                 "trade" => {
                     if let (Some(px), Some(qty)) = (rec.price, rec.qty) {
-                        run.process_trade(rec.received_ns, px, qty);
+                        run.process_trade(exchange_clock_ns, px, qty);
                     }
                 }
                 "signal" => {
@@ -948,7 +1053,7 @@ impl PyBacktestEngine {
                 run.maybe_step_strategy(
                     self.callback_interval_ns,
                     rec.received_ns,
-                    rec.exchange_ns,
+                    exchange_clock_ns,
                     event_kind,
                     bid_px,
                     bid_qty,
@@ -979,7 +1084,8 @@ impl PyBacktestEngine {
         let mut book = MboBook::new();
         let mut run = RunState::new(
             self.fill_mode,
-            self.latency,
+            self.latency_profile,
+            self.tick_size,
             self.risk_config,
             self.fee_account.clone(),
             &self.markout_horizons_ns,
@@ -999,7 +1105,7 @@ impl PyBacktestEngine {
 
             if rec.action == MboAction::Trade {
                 if let Some(px) = rec.price_f64() {
-                    run.process_trade(ts_recv, px, rec.size as f64);
+                    run.process_trade(ts_event, px, rec.size as f64);
                 }
             } else {
                 book.apply(&rec);
