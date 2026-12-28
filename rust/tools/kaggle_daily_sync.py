@@ -11,11 +11,26 @@
   5. Extracts `multiscale-v3` 100ms Parquet features (BTC/USD & ETH/USD) for the
      newly added parts and pushes them to `cheoso/private-kraken-replay/features/multiscale-v3/`.
 
-Usage on Kaggle (Scheduled Notebook):
-  1. Attach private dataset `grant1282/bruit-data` containing `data.json` with `HF_TOKEN`.
-  2. Enable Internet on the notebook (CPU hardware is sufficient).
-  3. Paste this file into a single code cell (or run `python3 kaggle_daily_sync.py`).
-  4. Schedule daily in Kaggle Notebook settings.
+Usage on Kaggle (Scheduled Notebook via thin GitHub bootstrapper — never needs cell edits):
+  ```python
+  import json, os, subprocess
+  from pathlib import Path
+
+  with open("/kaggle/input/datasets/grant1282/bruit-data/data.json") as f:
+      data = json.load(f)
+  os.environ["HF_TOKEN"] = data["HF_TOKEN"]
+
+  repo = Path("/kaggle/working/bruit_v2")
+  if (repo / ".git").is_dir():
+      subprocess.run(["git", "-C", str(repo), "fetch", "origin", "main"], check=True)
+      subprocess.run(["git", "-C", str(repo), "checkout", "main"], check=True)
+      subprocess.run(["git", "-C", str(repo), "reset", "--hard", "origin/main"], check=True)
+  else:
+      subprocess.run(["git", "clone", "--depth", "1", "--branch", "main",
+                      "https://github.com/grantcanty/bruit_v2.git", str(repo)], check=True)
+
+  subprocess.run(["python3", str(repo / "rust/tools/kaggle_daily_sync.py")], check=True)
+  ```
 """
 import concurrent.futures
 import copy
@@ -69,25 +84,28 @@ def fetch_bytes(url: str, timeout: int = 60, headers: dict | None = None) -> byt
 
 
 def ensure_repo_and_rust(work_root: Path) -> tuple[Path, Path, Path, Path, Path]:
-    """Clone/pull bruit_v2 (non-interactive) and compile release Rust binaries."""
-    source = work_root / "source"
+    """Use the enclosing repo checkout if present (or clone/pull bruit_v2) and compile release Rust binaries."""
+    local_root = Path(__file__).resolve().parents[2] if "__file__" in globals() else None
+    if local_root is not None and (local_root / "rust/Cargo.toml").is_file():
+        source = local_root
+    else:
+        source = work_root / "source"
+        git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+        if not source.exists():
+            subprocess.run(
+                ["git", "clone", "--depth", "1", GITHUB_REPO, str(source)],
+                check=True, timeout=120, env=git_env,
+            )
+        else:
+            subprocess.run(
+                ["git", "-C", str(source), "pull", "--ff-only"],
+                check=True, timeout=120, env=git_env,
+            )
     cargo_home = work_root / "cargo-home"
     rustup_home = work_root / "rustup-home"
     os.environ["CARGO_HOME"] = str(cargo_home)
     os.environ["RUSTUP_HOME"] = str(rustup_home)
     os.environ["PATH"] = str(cargo_home / "bin") + ":" + os.environ.get("PATH", "")
-
-    git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-    if not source.exists():
-        subprocess.run(
-            ["git", "clone", "--depth", "1", GITHUB_REPO, str(source)],
-            check=True, timeout=120, env=git_env,
-        )
-    else:
-        subprocess.run(
-            ["git", "-C", str(source), "pull", "--ff-only"],
-            check=True, timeout=120, env=git_env,
-        )
 
     cargo_bin = cargo_home / "bin/cargo"
     if not cargo_bin.exists():
@@ -270,7 +288,9 @@ def extract_new_features(
     ops = []
     for part_idx in new_part_indices:
         job = catalog["jobs"][part_idx - 1]
-        pcache = work_root / f"feat-cache-p{part_idx:02d}"
+        pid = job["part_id"]
+        print(f"Extracting multiscale-v3 features for part {part_idx} ({pid})...", flush=True)
+        pcache = work_root / f"feat-cache-{pid}"
         shutil.rmtree(pcache, ignore_errors=True)
         pcache.mkdir(parents=True)
         man_bytes = fetch_bytes(
@@ -364,15 +384,46 @@ def extract_new_features(
                 for c in df_p.columns:
                     if c not in ("decision_ns", "continuity_id", "eligible", "mid", "part", "span"):
                         df_p[c] = df_p[c].astype(np.float32)
-                pq_out = work_root / f"pq-{slug}-part_{part_idx:02d}.parquet"
+                pq_out = work_root / f"pq-{slug}-{pid}.parquet"
                 df_p.to_parquet(pq_out, index=False, compression="snappy")
                 ops.append(CommitOperationAdd(
-                    path_in_repo=f"features/multiscale-v3/{slug}/part_{part_idx:02d}.parquet",
+                    path_in_repo=f"features/multiscale-v3/{slug}/{pid}.parquet",
                     path_or_fileobj=str(pq_out),
                 ))
         shutil.rmtree(pcache, ignore_errors=True)
 
     if ops:
+        for sym in SYMBOLS:
+            slug = sym.lower().replace("/", "-")
+            manifest_entries = []
+            prev_end = None
+            for idx, j in enumerate(catalog["jobs"], 1):
+                own = j["ownership"]
+                gap_s = round((own["start_ns"] - prev_end) / 1e9, 3) if prev_end is not None else 0.0
+                prev_end = own["end_ns"]
+                manifest_entries.append({
+                    "part_index": idx,
+                    "part_id": j["part_id"],
+                    "run": j["run"],
+                    "file": f"{j['part_id']}.parquet",
+                    "start_ns": own["start_ns"],
+                    "end_ns": own["end_ns"],
+                    "start_utc": utc(own["start_ns"]),
+                    "end_utc": utc(own["end_ns"]) if own["end_ns"] is not None else None,
+                    "gap_before_s": gap_s,
+                    "unavailable_intervals": j.get("unavailable_intervals", []),
+                })
+            feat_manifest = {
+                "schema": "multiscale-v3",
+                "symbol": sym,
+                "naming": "<part_id>.parquet",
+                "total_parts": len(manifest_entries),
+                "parts": manifest_entries,
+            }
+            ops.append(CommitOperationAdd(
+                path_in_repo=f"features/multiscale-v3/{slug}/manifest.json",
+                path_or_fileobj=(json.dumps(feat_manifest, indent=2) + "\n").encode(),
+            ))
         api.create_commit(
             repo_id=FEATURES_REPO,
             repo_type="dataset",
