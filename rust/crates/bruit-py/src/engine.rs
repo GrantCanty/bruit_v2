@@ -33,7 +33,24 @@ use std::{
     time::Instant,
 };
 
-const DEFAULT_MARKOUT_HORIZONS_NS: [i64; 3] = [100_000_000, 1_000_000_000, 5_000_000_000];
+const DEFAULT_MARKOUT_HORIZONS_NS: [i64; 4] =
+    [100_000_000, 1_000_000_000, 5_000_000_000, 30_000_000_000];
+const BLOCK_15M_NS: i64 = 900_000_000_000;
+
+#[derive(Debug, Clone, Deserialize)]
+struct ExternalEvent {
+    received_ns: i64,
+    #[serde(default)]
+    exchange_ns: i64,
+    #[serde(default = "default_ext_stream", alias = "kind")]
+    stream: String,
+    alpha_bps: Option<f64>,
+    vol_bps: Option<f64>,
+}
+
+fn default_ext_stream() -> String {
+    "external".to_string()
+}
 
 #[derive(Deserialize)]
 struct RawJsonlRecord {
@@ -301,18 +318,29 @@ struct BacktestSummaryPayload {
     events_processed: u64,
     callbacks_invoked: u64,
     fills: u64,
+    passive_fills: u64,
+    cancel_race_lost_fills: u64,
+    flatten_fills: u64,
     cancel_requests: u64,
     lost_cancel_races: u64,
     cancel_win_pct: f64,
     gross_pnl_usd: f64,
+    passive_realized_pnl_usd: f64,
+    cancel_race_lost_realized_pnl_usd: f64,
+    flatten_realized_pnl_usd: f64,
+    unrealized_pnl_usd: f64,
     fees_usd: f64,
     net_pnl_usd: f64,
     ending_equity_usd: f64,
     ending_inventory_units: f64,
     max_drawdown_usd: f64,
+    maker_volume_usd: f64,
+    taker_volume_usd: f64,
     ending_tier: String,
     tier_transitions: usize,
     markouts_bps: BTreeMap<String, f64>,
+    block_bootstrap_ci_95_usd: [f64; 2],
+    block_bootstrap_p_value: f64,
     elapsed_sec: f64,
     events_per_sec: f64,
 }
@@ -343,6 +371,21 @@ impl PyBacktestResult {
     }
 
     #[getter]
+    fn passive_fills(&self) -> u64 {
+        self.payload.passive_fills
+    }
+
+    #[getter]
+    fn cancel_race_lost_fills(&self) -> u64 {
+        self.payload.cancel_race_lost_fills
+    }
+
+    #[getter]
+    fn flatten_fills(&self) -> u64 {
+        self.payload.flatten_fills
+    }
+
+    #[getter]
     fn cancel_requests(&self) -> u64 {
         self.payload.cancel_requests
     }
@@ -360,6 +403,46 @@ impl PyBacktestResult {
     #[getter]
     fn gross_pnl_usd(&self) -> f64 {
         self.payload.gross_pnl_usd
+    }
+
+    #[getter]
+    fn passive_realized_pnl_usd(&self) -> f64 {
+        self.payload.passive_realized_pnl_usd
+    }
+
+    #[getter]
+    fn cancel_race_lost_realized_pnl_usd(&self) -> f64 {
+        self.payload.cancel_race_lost_realized_pnl_usd
+    }
+
+    #[getter]
+    fn flatten_realized_pnl_usd(&self) -> f64 {
+        self.payload.flatten_realized_pnl_usd
+    }
+
+    #[getter]
+    fn unrealized_pnl_usd(&self) -> f64 {
+        self.payload.unrealized_pnl_usd
+    }
+
+    #[getter]
+    fn maker_volume_usd(&self) -> f64 {
+        self.payload.maker_volume_usd
+    }
+
+    #[getter]
+    fn taker_volume_usd(&self) -> f64 {
+        self.payload.taker_volume_usd
+    }
+
+    #[getter]
+    fn block_bootstrap_ci_95_usd(&self) -> [f64; 2] {
+        self.payload.block_bootstrap_ci_95_usd
+    }
+
+    #[getter]
+    fn block_bootstrap_p_value(&self) -> f64 {
+        self.payload.block_bootstrap_p_value
     }
 
     #[getter]
@@ -426,10 +509,29 @@ impl PyBacktestResult {
         dict.set_item("events_processed", self.payload.events_processed)?;
         dict.set_item("callbacks_invoked", self.payload.callbacks_invoked)?;
         dict.set_item("fills", self.payload.fills)?;
+        dict.set_item("passive_fills", self.payload.passive_fills)?;
+        dict.set_item(
+            "cancel_race_lost_fills",
+            self.payload.cancel_race_lost_fills,
+        )?;
+        dict.set_item("flatten_fills", self.payload.flatten_fills)?;
         dict.set_item("cancel_requests", self.payload.cancel_requests)?;
         dict.set_item("lost_cancel_races", self.payload.lost_cancel_races)?;
         dict.set_item("cancel_win_pct", self.payload.cancel_win_pct)?;
         dict.set_item("gross_pnl_usd", self.payload.gross_pnl_usd)?;
+        dict.set_item(
+            "passive_realized_pnl_usd",
+            self.payload.passive_realized_pnl_usd,
+        )?;
+        dict.set_item(
+            "cancel_race_lost_realized_pnl_usd",
+            self.payload.cancel_race_lost_realized_pnl_usd,
+        )?;
+        dict.set_item(
+            "flatten_realized_pnl_usd",
+            self.payload.flatten_realized_pnl_usd,
+        )?;
+        dict.set_item("unrealized_pnl_usd", self.payload.unrealized_pnl_usd)?;
         dict.set_item("fees_usd", self.payload.fees_usd)?;
         dict.set_item("net_pnl_usd", self.payload.net_pnl_usd)?;
         dict.set_item("ending_equity_usd", self.payload.ending_equity_usd)?;
@@ -438,9 +540,19 @@ impl PyBacktestResult {
             self.payload.ending_inventory_units,
         )?;
         dict.set_item("max_drawdown_usd", self.payload.max_drawdown_usd)?;
+        dict.set_item("maker_volume_usd", self.payload.maker_volume_usd)?;
+        dict.set_item("taker_volume_usd", self.payload.taker_volume_usd)?;
         dict.set_item("ending_tier", &self.payload.ending_tier)?;
         dict.set_item("tier_transitions", self.payload.tier_transitions)?;
         dict.set_item("markouts_bps", &self.payload.markouts_bps)?;
+        dict.set_item(
+            "block_bootstrap_ci_95_usd",
+            self.payload.block_bootstrap_ci_95_usd,
+        )?;
+        dict.set_item(
+            "block_bootstrap_p_value",
+            self.payload.block_bootstrap_p_value,
+        )?;
         dict.set_item("elapsed_sec", self.payload.elapsed_sec)?;
         dict.set_item("events_per_sec", self.payload.events_per_sec)?;
         Ok(dict)
@@ -449,6 +561,33 @@ impl PyBacktestResult {
     fn to_json(&self) -> PyResult<String> {
         serde_json::to_string_pretty(&self.payload)
             .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// Render a standalone HTML Transaction Cost Analysis (TCA) report.
+    fn to_tca_html(&self) -> String {
+        render_tca_html(&self.payload)
+    }
+
+    /// Write the standalone HTML TCA report (and optional JSON summary) to disk.
+    #[pyo3(signature = (html_path, json_path = None))]
+    fn save_tca_report(&self, html_path: &str, json_path: Option<&str>) -> PyResult<()> {
+        if let Some(parent) = Path::new(html_path).parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent).map_err(|e| PyIOError::new_err(e.to_string()))?;
+        }
+        std::fs::write(html_path, render_tca_html(&self.payload))
+            .map_err(|e| PyIOError::new_err(e.to_string()))?;
+        if let Some(jp) = json_path {
+            if let Some(parent) = Path::new(jp).parent()
+                && !parent.as_os_str().is_empty()
+            {
+                std::fs::create_dir_all(parent).map_err(|e| PyIOError::new_err(e.to_string()))?;
+            }
+            let j = self.to_json()?;
+            std::fs::write(jp, j).map_err(|e| PyIOError::new_err(e.to_string()))?;
+        }
+        Ok(())
     }
 
     fn __repr__(&self) -> String {
@@ -477,6 +616,15 @@ struct RunState {
     callbacks_invoked: u64,
     cancel_requests: u64,
     lost_cancel_races: u64,
+    passive_fills: u64,
+    cancel_race_lost_fills: u64,
+    flatten_fills: u64,
+    passive_realized_pnl_usd: f64,
+    cancel_race_lost_realized_pnl_usd: f64,
+    flatten_realized_pnl_usd: f64,
+    maker_volume_usd: f64,
+    taker_volume_usd: f64,
+    blk_15m_pnl_usd: BTreeMap<i64, f64>,
     last_callback_ns: Option<i64>,
     last_mid: f64,
     alpha_bps: f64,
@@ -511,6 +659,15 @@ impl RunState {
             callbacks_invoked: 0,
             cancel_requests: 0,
             lost_cancel_races: 0,
+            passive_fills: 0,
+            cancel_race_lost_fills: 0,
+            flatten_fills: 0,
+            passive_realized_pnl_usd: 0.0,
+            cancel_race_lost_realized_pnl_usd: 0.0,
+            flatten_realized_pnl_usd: 0.0,
+            maker_volume_usd: 0.0,
+            taker_volume_usd: 0.0,
+            blk_15m_pnl_usd: BTreeMap::new(),
             last_callback_ns: None,
             last_mid: 0.0,
             alpha_bps: 0.0,
@@ -526,12 +683,7 @@ impl RunState {
     }
 
     fn record_passive_fill(&mut self, fill: FillEvent) {
-        if fill.lost_cancel_race {
-            self.lost_cancel_races += 1;
-        }
         let prev_realized = self.risk.realized_pnl_usd;
-        // Preview fee with gross_pnl=0? Better: apply risk fill first with fee=0 to get realized delta,
-        // or compute fee via account and then pass to risk.
         let mut temp_risk = self.risk.clone();
         temp_risk.on_fill(&fill, 0.0);
         let delta_realized = temp_risk.realized_pnl_usd - prev_realized;
@@ -539,6 +691,17 @@ impl RunState {
             self.account
                 .record_fill_qty(fill.fill_ns, fill.price, fill.qty, true, delta_realized);
         self.risk.on_fill(&fill, fee_usd);
+        self.maker_volume_usd += fill.price * fill.qty;
+        if fill.lost_cancel_race {
+            self.lost_cancel_races += 1;
+            self.cancel_race_lost_fills += 1;
+            self.cancel_race_lost_realized_pnl_usd += delta_realized;
+        } else {
+            self.passive_fills += 1;
+            self.passive_realized_pnl_usd += delta_realized;
+        }
+        let blk = fill.fill_ns.div_euclid(BLOCK_15M_NS);
+        *self.blk_15m_pnl_usd.entry(blk).or_insert(0.0) += delta_realized - fee_usd;
         for tracker in &mut self.markouts {
             tracker.record_fill(&fill);
         }
@@ -644,6 +807,11 @@ impl RunState {
                         self.account
                             .record_fill_qty(fill_ns, px, qty, false, delta_realized);
                     self.risk.on_fill(&fill, fee_usd);
+                    self.taker_volume_usd += px * qty;
+                    self.flatten_fills += 1;
+                    self.flatten_realized_pnl_usd += delta_realized;
+                    let blk = fill_ns.div_euclid(BLOCK_15M_NS);
+                    *self.blk_15m_pnl_usd.entry(blk).or_insert(0.0) += delta_realized - fee_usd;
                     self.fills.push(fill);
                 }
                 return Ok(());
@@ -816,22 +984,34 @@ impl RunState {
         } else {
             0.0
         };
+        let (ci_low, ci_high, p_value) = block_bootstrap_15m(&self.blk_15m_pnl_usd);
         let payload = BacktestSummaryPayload {
             events_processed: self.events_processed,
             callbacks_invoked: self.callbacks_invoked,
             fills: self.fills.len() as u64,
+            passive_fills: self.passive_fills,
+            cancel_race_lost_fills: self.cancel_race_lost_fills,
+            flatten_fills: self.flatten_fills,
             cancel_requests: self.cancel_requests,
             lost_cancel_races: self.lost_cancel_races,
             cancel_win_pct,
             gross_pnl_usd,
+            passive_realized_pnl_usd: self.passive_realized_pnl_usd,
+            cancel_race_lost_realized_pnl_usd: self.cancel_race_lost_realized_pnl_usd,
+            flatten_realized_pnl_usd: self.flatten_realized_pnl_usd,
+            unrealized_pnl_usd: unrealized,
             fees_usd: acct.fees_usd,
             net_pnl_usd,
             ending_equity_usd,
             ending_inventory_units: self.risk.inventory_units,
             max_drawdown_usd: self.risk.max_drawdown_usd.max(acct.max_drawdown_usd),
+            maker_volume_usd: self.maker_volume_usd,
+            taker_volume_usd: self.taker_volume_usd,
             ending_tier: acct.ending_tier,
             tier_transitions: acct.tier_transitions,
             markouts_bps,
+            block_bootstrap_ci_95_usd: [ci_low, ci_high],
+            block_bootstrap_p_value: p_value,
             elapsed_sec,
             events_per_sec,
         };
@@ -978,15 +1158,18 @@ impl PyBacktestEngine {
     }
 
     /// Replay a Bruit `.jsonl` or `.jsonl.zst` L3 + trade + async signal stream.
-    #[pyo3(signature = (path, strategy, symbol = "BTC/USD", depth = 100))]
+    #[pyo3(signature = (path, strategy, symbol = "BTC/USD", depth = 100, external_streams = None))]
     fn run_jsonl(
         &self,
         path: &str,
         strategy: Bound<'_, PyAny>,
         symbol: &str,
         depth: usize,
+        external_streams: Option<Bound<'_, PyAny>>,
     ) -> PyResult<PyBacktestResult> {
         let callable = resolve_strategy_callable(strategy)?;
+        let ext_events = parse_external_streams(external_streams)?;
+        let mut ext_idx = 0usize;
         let reader = open_jsonl_reader(Path::new(path))?;
 
         let t0 = Instant::now();
@@ -1009,6 +1192,45 @@ impl PyBacktestEngine {
             }
             let rec: RawJsonlRecord = serde_json::from_str(trimmed)
                 .map_err(|e| PyValueError::new_err(format!("JSONL parse error: {e}")))?;
+
+            while ext_idx < ext_events.len() && ext_events[ext_idx].received_ns <= rec.received_ns {
+                let ext = &ext_events[ext_idx];
+                ext_idx += 1;
+                run.events_processed += 1;
+                if let Some(a) = ext.alpha_bps {
+                    run.alpha_bps = a;
+                }
+                if let Some(v) = ext.vol_bps {
+                    run.vol_bps = v;
+                }
+                if let (Some(b), Some(a)) = (book.best_bid(), book.best_ask())
+                    && let (Some(bid_px), Some(bid_qty), Some(ask_px), Some(ask_qty)) = (
+                        b.price.to_f64(),
+                        b.quantity.to_f64(),
+                        a.price.to_f64(),
+                        a.quantity.to_f64(),
+                    )
+                {
+                    let ext_ex = if ext.exchange_ns > 0 {
+                        ext.exchange_ns
+                    } else {
+                        ext.received_ns
+                    };
+                    run.maybe_step_strategy(
+                        self.callback_interval_ns,
+                        ext.received_ns,
+                        ext_ex,
+                        &ext.stream,
+                        bid_px,
+                        bid_qty,
+                        ask_px,
+                        ask_qty,
+                        |side, px| l3_queue_ahead(&book, side, px),
+                        &callable,
+                    )?;
+                }
+            }
+
             run.events_processed += 1;
 
             let exchange_clock_ns = if rec.exchange_ns > 0 {
@@ -1065,18 +1287,59 @@ impl PyBacktestEngine {
             }
         }
 
+        while ext_idx < ext_events.len() {
+            let ext = &ext_events[ext_idx];
+            ext_idx += 1;
+            run.events_processed += 1;
+            if let Some(a) = ext.alpha_bps {
+                run.alpha_bps = a;
+            }
+            if let Some(v) = ext.vol_bps {
+                run.vol_bps = v;
+            }
+            if let (Some(b), Some(a)) = (book.best_bid(), book.best_ask())
+                && let (Some(bid_px), Some(bid_qty), Some(ask_px), Some(ask_qty)) = (
+                    b.price.to_f64(),
+                    b.quantity.to_f64(),
+                    a.price.to_f64(),
+                    a.quantity.to_f64(),
+                )
+            {
+                let ext_ex = if ext.exchange_ns > 0 {
+                    ext.exchange_ns
+                } else {
+                    ext.received_ns
+                };
+                run.maybe_step_strategy(
+                    self.callback_interval_ns,
+                    ext.received_ns,
+                    ext_ex,
+                    &ext.stream,
+                    bid_px,
+                    bid_qty,
+                    ask_px,
+                    ask_qty,
+                    |side, px| l3_queue_ahead(&book, side, px),
+                    &callable,
+                )?;
+            }
+        }
+
         Ok(run.finish(t0.elapsed().as_secs_f64()))
     }
 
     /// Replay a Databento `.dbn` or `.dbn.zst` Market-By-Order (MBO) stream.
-    #[pyo3(signature = (path, strategy, instrument_id = None))]
+    #[pyo3(signature = (path, strategy, instrument_id = None, external_streams = None))]
     fn run_dbn(
         &self,
         path: &str,
         strategy: Bound<'_, PyAny>,
         instrument_id: Option<u32>,
+        external_streams: Option<Bound<'_, PyAny>>,
     ) -> PyResult<PyBacktestResult> {
         let callable = resolve_strategy_callable(strategy)?;
+        let ext_events = parse_external_streams(external_streams)?;
+        let mut ext_idx = 0usize;
         let reader =
             DbnMboReader::open(Path::new(path)).map_err(|e| PyIOError::new_err(e.to_string()))?;
 
@@ -1098,10 +1361,45 @@ impl PyBacktestEngine {
             {
                 continue;
             }
-            run.events_processed += 1;
-
             let ts_recv = rec.ts_recv as i64;
             let ts_event = rec.ts_event as i64;
+
+            while ext_idx < ext_events.len() && ext_events[ext_idx].received_ns <= ts_recv {
+                let ext = &ext_events[ext_idx];
+                ext_idx += 1;
+                run.events_processed += 1;
+                if let Some(a) = ext.alpha_bps {
+                    run.alpha_bps = a;
+                }
+                if let Some(v) = ext.vol_bps {
+                    run.vol_bps = v;
+                }
+                if let (Some((bid_fixed, bid_qty)), Some((ask_fixed, ask_qty))) =
+                    (book.best_bid(), book.best_ask())
+                {
+                    let bid_px = bid_fixed as f64 / FIXED_PRICE_SCALE as f64;
+                    let ask_px = ask_fixed as f64 / FIXED_PRICE_SCALE as f64;
+                    let ext_ex = if ext.exchange_ns > 0 {
+                        ext.exchange_ns
+                    } else {
+                        ext.received_ns
+                    };
+                    run.maybe_step_strategy(
+                        self.callback_interval_ns,
+                        ext.received_ns,
+                        ext_ex,
+                        &ext.stream,
+                        bid_px,
+                        bid_qty as f64,
+                        ask_px,
+                        ask_qty as f64,
+                        |side, px| mbo_queue_ahead(&book, side, px),
+                        &callable,
+                    )?;
+                }
+            }
+
+            run.events_processed += 1;
 
             if rec.action == MboAction::Trade {
                 if let Some(px) = rec.price_f64() {
@@ -1142,6 +1440,210 @@ impl PyBacktestEngine {
             }
         }
 
+        while ext_idx < ext_events.len() {
+            let ext = &ext_events[ext_idx];
+            ext_idx += 1;
+            run.events_processed += 1;
+            if let Some(a) = ext.alpha_bps {
+                run.alpha_bps = a;
+            }
+            if let Some(v) = ext.vol_bps {
+                run.vol_bps = v;
+            }
+            if let (Some((bid_fixed, bid_qty)), Some((ask_fixed, ask_qty))) =
+                (book.best_bid(), book.best_ask())
+            {
+                let bid_px = bid_fixed as f64 / FIXED_PRICE_SCALE as f64;
+                let ask_px = ask_fixed as f64 / FIXED_PRICE_SCALE as f64;
+                let ext_ex = if ext.exchange_ns > 0 {
+                    ext.exchange_ns
+                } else {
+                    ext.received_ns
+                };
+                run.maybe_step_strategy(
+                    self.callback_interval_ns,
+                    ext.received_ns,
+                    ext_ex,
+                    &ext.stream,
+                    bid_px,
+                    bid_qty as f64,
+                    ask_px,
+                    ask_qty as f64,
+                    |side, px| mbo_queue_ahead(&book, side, px),
+                    &callable,
+                )?;
+            }
+        }
+
         Ok(run.finish(t0.elapsed().as_secs_f64()))
     }
+}
+
+fn parse_external_streams(obj: Option<Bound<'_, PyAny>>) -> PyResult<Vec<ExternalEvent>> {
+    let Some(val) = obj else {
+        return Ok(Vec::new());
+    };
+    let mut events = Vec::new();
+    if let Ok(path_str) = val.extract::<String>() {
+        load_external_jsonl(Path::new(&path_str), &mut events)?;
+    } else if let Ok(seq) = val.try_iter() {
+        for item_res in seq {
+            let item = item_res?;
+            if let Ok(path_str) = item.extract::<String>() {
+                load_external_jsonl(Path::new(&path_str), &mut events)?;
+            } else if let Ok(dict) = item.cast::<PyDict>() {
+                let received_ns: i64 = dict
+                    .get_item("received_ns")?
+                    .ok_or_else(|| {
+                        PyValueError::new_err("external event dict missing 'received_ns'")
+                    })?
+                    .extract()?;
+                let exchange_ns: i64 = dict
+                    .get_item("exchange_ns")?
+                    .map(|v| v.extract())
+                    .transpose()?
+                    .unwrap_or(0);
+                let stream: String = if let Some(s) = dict.get_item("stream")? {
+                    s.extract()?
+                } else if let Some(k) = dict.get_item("kind")? {
+                    k.extract()?
+                } else {
+                    default_ext_stream()
+                };
+                let alpha_bps: Option<f64> = dict
+                    .get_item("alpha_bps")?
+                    .map(|v| v.extract())
+                    .transpose()?;
+                let vol_bps: Option<f64> =
+                    dict.get_item("vol_bps")?.map(|v| v.extract()).transpose()?;
+                events.push(ExternalEvent {
+                    received_ns,
+                    exchange_ns,
+                    stream,
+                    alpha_bps,
+                    vol_bps,
+                });
+            } else {
+                return Err(PyValueError::new_err(
+                    "external_streams items must be file paths (str) or event dicts",
+                ));
+            }
+        }
+    } else {
+        return Err(PyValueError::new_err(
+            "external_streams must be a file path (str) or an iterable of paths/dicts",
+        ));
+    }
+    // Stable sort by causal arrival time (received_ns) so look-ahead is impossible.
+    events.sort_by_key(|e| e.received_ns);
+    Ok(events)
+}
+
+fn load_external_jsonl(path: &Path, out: &mut Vec<ExternalEvent>) -> PyResult<()> {
+    let reader = open_jsonl_reader(path)?;
+    for line_res in reader.lines() {
+        let line = line_res.map_err(|e| PyIOError::new_err(e.to_string()))?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let ev: ExternalEvent = serde_json::from_str(trimmed)
+            .map_err(|e| PyValueError::new_err(format!("External JSONL parse error: {e}")))?;
+        out.push(ev);
+    }
+    Ok(())
+}
+
+fn block_bootstrap_15m(blk_map: &BTreeMap<i64, f64>) -> (f64, f64, f64) {
+    let vals: Vec<f64> = blk_map.values().copied().collect();
+    if vals.is_empty() {
+        return (0.0, 0.0, 1.0);
+    }
+    let n = vals.len();
+    let n_boot = 1000usize;
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut means = Vec::with_capacity(n_boot);
+    let mut le_zero = 0usize;
+    for _ in 0..n_boot {
+        let mut sum = 0.0;
+        for _ in 0..n {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^= z >> 31;
+            let idx = (z as usize) % n;
+            sum += vals[idx];
+        }
+        let m = sum / (n as f64);
+        if m <= 0.0 {
+            le_zero += 1;
+        }
+        means.push(m);
+    }
+    means.sort_by(|a, b| a.total_cmp(b));
+    let lo = means[(0.025 * (n_boot as f64)) as usize];
+    let hi = means[((0.975 * (n_boot as f64)) as usize).min(n_boot - 1)];
+    (lo, hi, le_zero as f64 / n_boot as f64)
+}
+
+fn render_tca_html(p: &BacktestSummaryPayload) -> String {
+    let mut markout_rows = String::new();
+    for (k, v) in &p.markouts_bps {
+        markout_rows.push_str(&format!("<tr><td>{k}</td><td>{v:+.4} bps</td></tr>"));
+    }
+    format!(
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Bruit TCA Report</title>\
+<style>body{{font-family:system-ui,-apple-system,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;color:#111}}\
+table{{border-collapse:collapse;width:100%;margin:1rem 0}}th,td{{border:1px solid #ddd;padding:8px;text-align:left}}\
+th{{background:#f5f5f5}}h1,h2{{margin-top:1.5rem}}</style></head><body>\
+<h1>Bruit Transaction Cost Analysis (TCA)</h1>\
+<h2>Execution &amp; PnL Summary</h2><table>\
+<tr><th>Metric</th><th>Value</th></tr>\
+<tr><td>Events / Callbacks</td><td>{} / {} ({:.0} ev/s)</td></tr>\
+<tr><td>Fills (Passive / Cancel-Lost / Flatten)</td><td>{} ({} / {} / {})</td></tr>\
+<tr><td>Cancel Requests / Lost / Win %</td><td>{} / {} ({:.2}%)</td></tr>\
+<tr><td>Gross PnL (USD)</td><td>${:+.2}</td></tr>\
+<tr><td>Fees (USD)</td><td>${:.2}</td></tr>\
+<tr><td>Net PnL (USD)</td><td>${:+.2}</td></tr>\
+<tr><td>Ending Equity / Max Drawdown</td><td>${:.2} / ${:.2}</td></tr>\
+<tr><td>15m Block-Bootstrap 95% CI (USD/block)</td><td>[${:+.2}, ${:+.2}] (p={:.3})</td></tr>\
+<tr><td>Volume (Maker / Taker) &amp; Ending Tier</td><td>${:.2} / ${:.2} ({}, {} transitions)</td></tr>\
+</table>\
+<h2>PnL Decomposition (Realized + Unrealized)</h2><table>\
+<tr><th>Component</th><th>USD</th></tr>\
+<tr><td>Passive Maker Fills (Realized)</td><td>${:+.2}</td></tr>\
+<tr><td>Cancel-Race Lost Fills (Realized)</td><td>${:+.2}</td></tr>\
+<tr><td>Risk Flatten Taker Fills (Realized)</td><td>${:+.2}</td></tr>\
+<tr><td>Open Inventory (Unrealized)</td><td>${:+.2}</td></tr>\
+</table>\
+<h2>Post-Fill Markouts</h2><table><tr><th>Horizon</th><th>Mean Markout</th></tr>{markout_rows}</table>\
+</body></html>",
+        p.events_processed,
+        p.callbacks_invoked,
+        p.events_per_sec,
+        p.fills,
+        p.passive_fills,
+        p.cancel_race_lost_fills,
+        p.flatten_fills,
+        p.cancel_requests,
+        p.lost_cancel_races,
+        p.cancel_win_pct,
+        p.gross_pnl_usd,
+        p.fees_usd,
+        p.net_pnl_usd,
+        p.ending_equity_usd,
+        p.max_drawdown_usd,
+        p.block_bootstrap_ci_95_usd[0],
+        p.block_bootstrap_ci_95_usd[1],
+        p.block_bootstrap_p_value,
+        p.maker_volume_usd,
+        p.taker_volume_usd,
+        p.ending_tier,
+        p.tier_transitions,
+        p.passive_realized_pnl_usd,
+        p.cancel_race_lost_realized_pnl_usd,
+        p.flatten_realized_pnl_usd,
+        p.unrealized_pnl_usd,
+    )
 }

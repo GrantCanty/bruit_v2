@@ -467,6 +467,156 @@ class TestBruitPyBindings(unittest.TestCase):
             res_no_tick = eng_no_tick.run_dbn(dbn_path, off_grid_bid)
             self.assertEqual(res_no_tick.fills, 1)
 
+    def test_async_external_streams_causal_order_and_zero_leakage(self) -> None:
+        """External stream events merge strictly by received_ns, never leaking early exchange_ns."""
+        cfg = bp.RiskConfig(max_inventory_units=100.0, order_size_units=10.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            dbn_path = os.path.join(tmp, "async_merge.dbn")
+            t0 = 1_000_000_000
+            px_bid = 100 * FIXED_PRICE_SCALE
+            px_ask = 100 * FIXED_PRICE_SCALE + 10_000_000
+            data = bytearray(_encode_dbn_header("XNAS.ITCH", 1, t0, t0 + 20_000_000))
+            data.extend(
+                _pack_mbo(
+                    ts_event=t0,
+                    ts_recv=t0 + 1_000,
+                    order_id=1,
+                    price_fixed=px_bid,
+                    size=50,
+                    action=b"A",
+                    side=b"B",
+                    sequence=1,
+                )
+            )
+            data.extend(
+                _pack_mbo(
+                    ts_event=t0 + 100_000,
+                    ts_recv=t0 + 101_000,
+                    order_id=2,
+                    price_fixed=px_ask,
+                    size=50,
+                    action=b"A",
+                    side=b"A",
+                    sequence=2,
+                )
+            )
+            data.extend(
+                _pack_mbo(
+                    ts_event=t0 + 5_000_000,
+                    ts_recv=t0 + 5_001_000,
+                    order_id=3,
+                    price_fixed=px_bid,
+                    size=75,
+                    action=b"A",
+                    side=b"B",
+                    sequence=3,
+                )
+            )
+            with open(dbn_path, "wb") as f:
+                f.write(data)
+
+            # External macro signal had early exchange_ns=t0+50_000, but arrived late at t0+6_000_000
+            ext_events = [
+                {
+                    "exchange_ns": t0 + 50_000,
+                    "received_ns": t0 + 6_000_000,
+                    "stream": "macro",
+                    "alpha_bps": 4.25,
+                    "vol_bps": 12.5,
+                }
+            ]
+
+            seen = []
+
+            def on_state(state: bp.MarketState) -> bp.QuoteAction:
+                seen.append((state.event_kind, state.alpha_bps, state.vol_bps))
+                return bp.QuoteAction.hold()
+
+            eng = bp.BacktestEngine(risk_config=cfg, latency_profile=bp.LatencyProfile.zero())
+            res = eng.run_dbn(dbn_path, on_state, external_streams=ext_events)
+            # First two book events must NOT see alpha_bps=4.25; only the final 'macro' event sees it!
+            self.assertEqual(
+                seen,
+                [
+                    ("book", 0.0, 0.0),
+                    ("book", 0.0, 0.0),
+                    ("macro", 4.25, 12.5),
+                ],
+            )
+            self.assertEqual(res.callbacks_invoked, 3)
+
+    def test_pnl_decomposition_and_tca_report_export(self) -> None:
+        """Verify 3-way PnL decomposition, 30s markout key, and standalone HTML+JSON TCA export."""
+        cfg = bp.RiskConfig(max_inventory_units=100.0, order_size_units=10.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            dbn_path = os.path.join(tmp, "tca.dbn")
+            t0 = 1_000_000_000
+            px_bid = 100 * FIXED_PRICE_SCALE
+            px_ask = 100 * FIXED_PRICE_SCALE + 100_000_000  # 100.10
+            data = bytearray(_encode_dbn_header("XNAS.ITCH", 1, t0, t0 + 10_000_000))
+            data.extend(
+                _pack_mbo(
+                    ts_event=t0,
+                    ts_recv=t0 + 100,
+                    order_id=1,
+                    price_fixed=px_bid,
+                    size=100,
+                    action=b"A",
+                    side=b"B",
+                    sequence=1,
+                )
+            )
+            data.extend(
+                _pack_mbo(
+                    ts_event=t0 + 1_000,
+                    ts_recv=t0 + 1_100,
+                    order_id=2,
+                    price_fixed=px_ask,
+                    size=100,
+                    action=b"A",
+                    side=b"A",
+                    sequence=2,
+                )
+            )
+            data.extend(
+                _pack_mbo(
+                    ts_event=t0 + 2_000_000,
+                    ts_recv=t0 + 2_000_100,
+                    order_id=0,
+                    price_fixed=px_bid - 10_000_000,
+                    size=10,
+                    action=b"T",
+                    side=b"A",
+                    sequence=3,
+                )
+            )
+            with open(dbn_path, "wb") as f:
+                f.write(data)
+
+            eng = bp.BacktestEngine(
+                risk_config=cfg,
+                latency_profile=bp.LatencyProfile.zero(),
+                fill_mode="strict_through",
+            )
+            res = eng.run_dbn(
+                dbn_path,
+                lambda s: bp.QuoteAction.quote(bid_price=s.best_bid, ask_price=s.best_ask),
+            )
+            self.assertEqual(res.fills, 1)
+            self.assertEqual(res.passive_fills, 1)
+            self.assertEqual(res.cancel_race_lost_fills, 0)
+            self.assertEqual(res.flatten_fills, 0)
+            self.assertIn("30s", res.markouts_bps)
+            self.assertEqual(len(res.block_bootstrap_ci_95_usd), 2)
+
+            html_path = os.path.join(tmp, "tca.html")
+            json_path = os.path.join(tmp, "tca.json")
+            res.save_tca_report(html_path, json_path=json_path)
+            self.assertIn("Bruit Transaction Cost Analysis", open(html_path).read())
+            payload = json.loads(open(json_path).read())
+            self.assertEqual(payload["passive_fills"], 1)
+            self.assertIn("block_bootstrap_ci_95_usd", payload)
+
 
 if __name__ == "__main__":
     unittest.main()
