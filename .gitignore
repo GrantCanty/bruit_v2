@@ -10,3 +10,7 @@ kaggle_agent/*
 /rust/validation/
 /research/**/__pycache__/
 /strategy/
+/rust/crates/bruit-py/python/*.so
+/rust/crates/bruit-py/**/__pycache__/
+
+*.DS_Store
