@@ -1,6 +1,13 @@
+import math
 import unittest
 
-from research.layer2_fee_sim import DynamicFeeAccount, THIRTY_DAYS_NS, lookup_tier
+from research.layer2_fee_sim import (
+    DynamicFeeAccount,
+    THIRTY_DAYS_NS,
+    annualized_return_pct,
+    annualized_sharpe,
+    lookup_tier,
+)
 
 
 class Layer2FeeSimTests(unittest.TestCase):
@@ -37,6 +44,22 @@ class Layer2FeeSimTests(unittest.TestCase):
         fee = acct.record_fill(ts_ns=1_000, notional_usd=100_000.0, is_maker=True, gross_pnl_usd=25.0)
         self.assertEqual(fee, 0.0)
         self.assertAlmostEqual(acct.equity_usd, 50_025.0)
+
+    def test_annualized_return_and_sharpe_summary(self):
+        self.assertAlmostEqual(annualized_return_pct(1.0, 36.5, compounded=False), 10.0)
+        self.assertAlmostEqual(annualized_return_pct(1.0, 36.5, compounded=True), 10.46221254, places=5)
+        self.assertAlmostEqual(annualized_sharpe([0.01, 0.03], periods_per_year=365.0), math.sqrt(2.0) * math.sqrt(365.0))
+
+        acct = DynamicFeeAccount(initial_balance_usd=100_000.0, starting_30d_volume_usd=10_000_000.0)
+        day_ns = 86_400 * 1_000_000_000
+        acct.record_fill(ts_ns=1_000, notional_usd=50_000.0, is_maker=True, gross_pnl_usd=500.0)
+        acct.record_fill(ts_ns=1_000 + int(13.5 * day_ns), notional_usd=50_000.0, is_maker=True, gross_pnl_usd=600.0)
+        s = acct.summary(period_returns=[0.005, 0.006], periods_per_year=4.0 * 365.0)
+        self.assertEqual(s["net_return_pct"], 1.1)
+        self.assertEqual(s["duration_days"], 13.5)
+        self.assertAlmostEqual(s["annualized_return_simple_pct"], 29.74, places=2)
+        self.assertGreater(s["annualized_return_compounded_pct"], 34.0)
+        self.assertGreater(s["annualized_sharpe"], 0.0)
 
 
 if __name__ == "__main__":

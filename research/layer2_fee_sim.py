@@ -6,11 +6,44 @@ and custom rebates remain unverified until live account validation).
 
 Fee tier is determined by `max(rolling_30d_volume_usd, assets_on_platform_usd)`.
 """
+import math
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, List, Tuple
+from typing import Deque, List, Optional, Sequence, Tuple
 
 THIRTY_DAYS_NS = 30 * 86_400 * 1_000_000_000
+NS_PER_DAY = 86_400 * 1_000_000_000
+
+
+def annualized_return_pct(
+    net_return_pct: float,
+    duration_days: float,
+    compounded: bool = True,
+) -> float:
+    """Annualize a percentage return over `duration_days` (365-day year)."""
+    if duration_days <= 0.0:
+        return 0.0
+    r = net_return_pct / 100.0
+    if not compounded:
+        return 100.0 * r * (365.0 / duration_days)
+    if 1.0 + r <= 0.0:
+        return -100.0
+    return 100.0 * ((1.0 + r) ** (365.0 / duration_days) - 1.0)
+
+
+def annualized_sharpe(
+    period_returns: Sequence[float],
+    periods_per_year: float = 4.0 * 365.0,
+) -> float:
+    """Compute sample annualized Sharpe ratio from per-period fractional returns."""
+    n = len(period_returns)
+    if n < 2 or periods_per_year <= 0.0:
+        return 0.0
+    mean_r = sum(period_returns) / n
+    var_r = sum((r - mean_r) ** 2 for r in period_returns) / (n - 1)
+    if var_r <= 1e-24:
+        return 0.0
+    return (mean_r / math.sqrt(var_r)) * math.sqrt(periods_per_year)
 
 
 @dataclass(frozen=True)
@@ -87,6 +120,8 @@ class DynamicFeeAccount:
         self.total_taker_usd = 0.0
         self.total_fees_usd = 0.0
         self.total_gross_pnl_usd = 0.0
+        self.first_fill_ns: Optional[int] = None
+        self.last_fill_ns: Optional[int] = None
         self.tier_history: List[Tuple[int, str]] = []
 
     def _expire(self, now_ns: int) -> None:
@@ -135,6 +170,10 @@ class DynamicFeeAccount:
 
         self.total_fees_usd += fee_usd
         self.total_gross_pnl_usd += gross_pnl_usd
+        if self.first_fill_ns is None or ts_ns < self.first_fill_ns:
+            self.first_fill_ns = ts_ns
+        if self.last_fill_ns is None or ts_ns > self.last_fill_ns:
+            self.last_fill_ns = ts_ns
         self.equity_usd += gross_pnl_usd - fee_usd
         if self.equity_usd > self.peak_equity_usd:
             self.peak_equity_usd = self.equity_usd
@@ -147,10 +186,20 @@ class DynamicFeeAccount:
             self.tier_history.append((ts_ns, new_tier.name))
         return fee_usd
 
-    def summary(self) -> dict:
+    def summary(
+        self,
+        duration_days: Optional[float] = None,
+        period_returns: Optional[Sequence[float]] = None,
+        periods_per_year: float = 4.0 * 365.0,
+    ) -> dict:
         end_tier = self.current_tier()
         net_pnl = self.equity_usd - self.initial_balance_usd
-        return {
+        net_ret_pct = 100.0 * net_pnl / self.initial_balance_usd
+        if duration_days is None and self.first_fill_ns is not None and self.last_fill_ns is not None:
+            span_ns = self.last_fill_ns - self.first_fill_ns
+            if span_ns > 0:
+                duration_days = span_ns / NS_PER_DAY
+        out = {
             "initial_balance_usd": round(self.initial_balance_usd, 2),
             "starting_30d_volume_usd": round(self.starting_30d_volume_usd, 2),
             "ending_equity_usd": round(self.equity_usd, 2),
@@ -162,7 +211,21 @@ class DynamicFeeAccount:
             "gross_pnl_usd": round(self.total_gross_pnl_usd, 2),
             "fees_usd": round(self.total_fees_usd, 2),
             "net_pnl_usd": round(net_pnl, 2),
-            "net_return_pct": round(100.0 * net_pnl / self.initial_balance_usd, 3),
+            "net_return_pct": round(net_ret_pct, 3),
             "max_drawdown_usd": round(self.max_drawdown_usd, 2),
+            "max_drawdown_pct": round(100.0 * self.max_drawdown_usd / self.initial_balance_usd, 3),
             "tier_transitions": len(self.tier_history),
         }
+        if duration_days is not None and duration_days > 0.0:
+            out["duration_days"] = round(duration_days, 3)
+            out["annualized_return_simple_pct"] = round(
+                annualized_return_pct(net_ret_pct, duration_days, compounded=False), 2
+            )
+            out["annualized_return_compounded_pct"] = round(
+                annualized_return_pct(net_ret_pct, duration_days, compounded=True), 2
+            )
+        if period_returns is not None:
+            out["annualized_sharpe"] = round(
+                annualized_sharpe(period_returns, periods_per_year=periods_per_year), 3
+            )
+        return out
